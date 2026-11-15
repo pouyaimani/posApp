@@ -10,6 +10,7 @@ typedef enum {
     DOC_DAILY_REPORT,
     DOC_SUMMARY_REPORT,
     DOC_DETAILED_REPORT,
+    DOC_DEVICE_INFO
 } ReceiptDocType;
 
 typedef struct {

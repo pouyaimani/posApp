@@ -21,6 +21,35 @@ static int8_t receiptSectionPsp(Receipt* rec) {
     return ERR_OK;
 }
 
+static int8_t receiptSectionMerchant(Receipt* rec) {
+    RecColumn_t row[] = {
+        {settings()->terminal.merchantId, LV_TEXT_ALIGN_LEFT, 1},
+        {phraseGetDef(PHRASE_MERCHANT_INFO), LV_TEXT_ALIGN_RIGHT, 1}};
+    RETURN_VALUE_IF_NOT(
+        OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row), ERR_OK, ;, ERR_NOK);
+    return ERR_OK;
+}
+
+static int8_t receiptSectionAppVersion(Receipt* rec) {
+    RecColumn_t row[] = {
+        {APP_VERSION, LV_TEXT_ALIGN_LEFT, 1},
+        {phraseGetDef(PHRASE_VERSION), LV_TEXT_ALIGN_RIGHT, 1}};
+    RETURN_VALUE_IF_NOT(
+        OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row), ERR_OK, ;, ERR_NOK);
+    return ERR_OK;
+}
+
+static int8_t receiptSectionDevSerial(Receipt* rec) {
+    DEFINE_STRING(sn, 32);
+    OOP_CALL(sys(), getSN, sn, sizeof(sn));
+    RecColumn_t row1[] = {
+        {sn, LV_TEXT_ALIGN_LEFT, 1},
+        {phraseGetDef(PHRASE_SERIAL), LV_TEXT_ALIGN_RIGHT, 1}};
+    RETURN_VALUE_IF_NOT(
+        OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row1), ERR_OK, ;, ERR_NOK);
+    return ERR_OK;
+}
+
 static int8_t receiptSectionTerminalInfo(Receipt* rec) {
     DEFINE_STRING(terminal, 64);
     snprintf(terminal, sizeof(terminal), "%s:%s", phraseGetDef(PHRASE_TERMINAL),
@@ -96,8 +125,30 @@ static int8_t receiptSectionBalance(Receipt* rec, const uint64_t* balance,
     return ERR_OK;
 }
 
-static int8_t receiptSectionTxnHeader(Receipt* rec, const uint64_t* dateTime,
-                                      TxnType type) {
+static int8_t receiptSectionHeader(Receipt* rec, ReceiptDocType docType,
+                                   const uint64_t* dateTime) {
+    uint32_t idate, itime;
+    unpackDateTime(dateTime, &idate, &itime);
+    DEFINE_STRING(dateStr, 24);
+    DEFINE_STRING(timeStr, 24);
+    dateToJalaliStr(idate, dateStr, sizeof(dateStr));
+    timeToStr(itime, timeStr, sizeof(timeStr));
+
+    DEFINE_STRING(header, 64);
+    DEFINE_STRING(dt, 32);
+    // TODO: use config to wether print this or not
+    if (docType == DOC_DEVICE_INFO) {
+        snprintf(header, sizeof(header), "%s",
+                 phraseGetDef(PHRASE_MERCHANT_INFO));
+    }
+    snprintf(dt, sizeof(dt), "%s-%s", dateStr, timeStr);
+    RecColumn_t row[] = {{dt, LV_TEXT_ALIGN_LEFT, 1},
+                         {header, LV_TEXT_ALIGN_RIGHT, 1}};
+    return OOP_CALL(rec, addTextWithBorder, REC_FONT_REGULAR, 2, row);
+}
+
+static int8_t receiptSectionTxnHeader(Receipt* rec, ReceiptDocType docType,
+                                      const uint64_t* dateTime, TxnType type) {
     uint32_t idate, itime;
     unpackDateTime(dateTime, &idate, &itime);
     DEFINE_STRING(dateStr, 24);
@@ -111,7 +162,10 @@ static int8_t receiptSectionTxnHeader(Receipt* rec, const uint64_t* dateTime,
     getTxnName(type, servName, sizeof(servName));
     char* customerRec = "";
     // TODO: use config to wether print this or not
-    if (type != TXN_LOGON && type != TXN_CFG) {
+    if (docType == DOC_DEVICE_INFO) {
+        snprintf(header, sizeof(header), "%s",
+                 phraseGetDef(PHRASE_MERCHANT_INFO));
+    } else if (type != TXN_LOGON && type != TXN_CFG) {
         snprintf(header, sizeof(header), "%s-%s", servName,
                  phraseGetDef(PHRASE_CUSTOMER_RECEIPT));
     } else {
@@ -220,9 +274,10 @@ static int8_t receiptSectionNfc(Receipt* rec, ReceiptData* data,
 static int8_t financialTxnCommonRwos(Receipt* rec, ReceiptData* data) {
     TxnData* txn = &data->txn;
     RETURN_VALUE_IF_NOT(receiptSectionPsp(rec), ERR_OK, ;, ERR_NOK);
-    RETURN_VALUE_IF_NOT(
-        receiptSectionTxnHeader(rec, &txn->dateTime, txn->core.txnType), ERR_OK,
-        ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionTxnHeader(rec, data->type, &txn->dateTime,
+                                                txn->core.txnType),
+                        ERR_OK,
+                        ;, ERR_NOK);
     RETURN_VALUE_IF_NOT(receiptSectionTerminalInfo(rec), ERR_OK, ;, ERR_NOK);
     RETURN_VALUE_IF_NOT(receiptSectionBankName(rec, data->txn.core.pan), ERR_OK,
                         ;, ERR_NOK);
@@ -504,16 +559,11 @@ static int8_t buildCfgReceipt(Receipt* rec, ReceiptData* data) {
     RETURN_VALUE_IF_NULL(data, ;, ERR_BAD_PARAMETER);
     TxnData* txn = &data->txn;
     RETURN_VALUE_IF_NOT(receiptSectionPsp(rec), ERR_OK, ;, ERR_NOK);
-    RETURN_VALUE_IF_NOT(
-        receiptSectionTxnHeader(rec, &txn->dateTime, txn->core.txnType), ERR_OK,
-        ;, ERR_NOK);
-    DEFINE_STRING(sn, 32);
-    OOP_CALL(sys(), getSN, sn, sizeof(sn));
-    RecColumn_t row1[] = {
-        {sn, LV_TEXT_ALIGN_LEFT, 1},
-        {phraseGetDef(PHRASE_SERIAL), LV_TEXT_ALIGN_RIGHT, 1}};
-    RETURN_VALUE_IF_NOT(
-        OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row1), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionTxnHeader(rec, data->type, &txn->dateTime,
+                                                txn->core.txnType),
+                        ERR_OK,
+                        ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionDevSerial(rec), ERR_OK, ;, ERR_NOK);
 
     DEFINE_STRING(terminal, 64);
     snprintf(terminal, sizeof(terminal), "%s:%s", phraseGetDef(PHRASE_TERMINAL),
@@ -527,7 +577,7 @@ static int8_t buildCfgReceipt(Receipt* rec, ReceiptData* data) {
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row2), ERR_OK, ;, ERR_NOK);
 
     RecColumn_t row3[] = {
-        {PNA_APP_VERSION, LV_TEXT_ALIGN_LEFT, 1},
+        {APP_VERSION, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_VERSION), LV_TEXT_ALIGN_RIGHT, 1}};
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row3), ERR_OK, ;, ERR_NOK);
@@ -738,6 +788,20 @@ static int8_t buildDetailRepReceipt(Receipt* rec, ReceiptData* data) {
     return ERR_OK;
 }
 
+static int8_t buildDevInfoReceipt(Receipt* rec, ReceiptData* data) {
+    RETURN_VALUE_IF_NOT(receiptSectionPsp(rec), ERR_OK, ;, ERR_NOK);
+    uint64_t dt = OOP_CALL(sys(), getPackedDateTime);
+    RETURN_VALUE_IF_NOT(receiptSectionHeader(rec, data->type, &dt), ERR_OK, ;
+                        , ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionDevSerial(rec), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionTerminalInfo(rec), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionMerchant(rec), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(receiptSectionAppVersion(rec), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(buildNetSpec(rec, data), ERR_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT(OOP_CALL(rec, addFooter), ERR_OK, ;, ERR_NOK);
+    return ERR_OK;
+}
+
 static int8_t buildSumRepReceipt(Receipt* rec, ReceiptData* data) {
     if (!data->headerApplied) {
         RETURN_VALUE_IF_NOT(buildSumRepHeaderReceipt(rec, data), ERR_OK, ;
@@ -809,6 +873,8 @@ ReceiptBuilder getReceiptBuilder(Receipt* rec, ReceiptData* data) {
             return buildSumRepReceipt;
         case DOC_DETAILED_REPORT:
             return buildDetailRepReceipt;
+        case DOC_DEVICE_INFO:
+            return buildDevInfoReceipt;
         default:
             return NULL;
         }

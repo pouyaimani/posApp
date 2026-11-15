@@ -527,17 +527,17 @@ static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData) {
             }
         }
         sprintf(code, "%s%d%ld", opCode, count, amount);
-        setVoucherLtv(sn, PNA_APP_VERSION, 0 /*language*/, code, privateData);
+        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData);
     } else if (data->core.processCode == PRC_TOPUP) {
         sprintf(code, "%s0", opCode);
         LOG_ISO("Phone number = %s", data->extention.charge.phoneNumber);
-        setTopupLtv(sn, PNA_APP_VERSION, 0 /*language*/, code,
+        setTopupLtv(sn, APP_VERSION, 0 /*language*/, code,
                     data->extention.charge.phoneNumber, privateData);
     }
 }
 
 static int8_t buildBillF48(TxnData* data, const char* sn, char* privateData) {
-    setBillLtv(sn, PNA_APP_VERSION, 0 /*language*/, data->extention.bill.billId,
+    setBillLtv(sn, APP_VERSION, 0 /*language*/, data->extention.bill.billId,
                data->extention.bill.paymentId, privateData);
 }
 
@@ -552,7 +552,7 @@ static int8_t setBit48(TxnData* data, void* userData) {
                data->core.processCode == PRC_TOPUP) {
         buildChargeF48(data, sn, privateData);
     } else {
-        setCommonLtv(sn, PNA_APP_VERSION, 0 /*language*/, privateData);
+        setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData);
     }
     iso8583()->setStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
                       (const DL_UINT8*)privateData);

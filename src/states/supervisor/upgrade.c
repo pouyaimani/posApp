@@ -277,14 +277,14 @@ STATE_DEF_ENTER(Upgrade) {
 
     bool valid = true;
     valid &= pnaTmsCopyField(identity.model, sizeof(identity.model),
-                             POS_MODEL_NAME, strlen(POS_MODEL_NAME) + 1u);
+                             DEVICE_MODEL, strlen(DEVICE_MODEL) + 1u);
     valid &= pnaTmsCopyField(identity.serial, sizeof(identity.serial), sn,
                              sizeof(sn));
     valid &= pnaTmsCopyField(identity.terminal, sizeof(identity.terminal),
                              settings()->terminal.terminalId,
                              sizeof(settings()->terminal.terminalId));
     valid &= pnaTmsCopyField(identity.appVersion, sizeof(identity.appVersion),
-                             PNA_APP_VERSION, strlen(PNA_APP_VERSION) + 1u);
+                             APP_VERSION, strlen(APP_VERSION) + 1u);
 
     if (!valid) {
         LOG_TMS("TMS UI: invalid device identity");

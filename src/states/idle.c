@@ -44,9 +44,28 @@ static lv_obj_t* merchantName;
 static Timer*    timer;
 static SwipeHint swipe;
 
+static int8_t printDevInfo() {
+    ReceiptData receiptData = {.type = DOC_DEVICE_INFO};
+    Receipt     rec;
+    Result_t    res = buildReceipt(&rec, &receiptData);
+    RETURN_VALUE_IF_NOT(res.err, ERR_DSC_OK, ;, false);
+    res = OOP_CALL(&rec, flush);
+    LOG_VALUE_IF_NOT(res.err, ERR_DSC_OK, ;);
+    OOP_CALL(&rec, destroy);
+    return true;
+}
+
+void devInfoDone(InfoResult result, void* userData) {
+    if (result == INFO_RES_FINISH) {
+        printDevInfo();
+    }
+    SM_GOTO(STATE_IDLE);
+}
+
 static void showDevInfo(void* arg) {
     State* state = (State*)arg;
     infoMgrsetCommon(state, state);
+    infoFinishCtx.done = devInfoDone;
     infoMgr()->runDevInfo(&infoFinishCtx);
 }
 

@@ -31,8 +31,6 @@ void infoMgrsetCommon(State* onFinish, State* onCancel) {
     infoFinishCtx.done     = infoDoneCommon;
 }
 
-STATE_DEF_ENTER(InfoMgr) {}
-
 STATE_DEF_HANDLE(InfoMgr, KeypadEvent) {
     InfoResult res;
     if (ev->key == KEY_ENTER) {
@@ -85,6 +83,7 @@ static void runDevInfo(InfoFinishCtx* ctx) {
     ui_dev_info_show(devInfoPage);
     SM_GOTO(__infomgr.state);
 }
+
 static void runDigitalReceipt(InfoFinishCtx* ctx, TxnData* txnData) {
     if (!ctx || !txnData) {
         LOG_ERROR("InfoMgr: missing receipt context or transaction data");
@@ -110,7 +109,6 @@ OOP_CTOR(InfoMgr) {
     self->run                         = run;
     self->runDevInfo                  = runDevInfo;
     self->runDigitalReceipt           = runDigitalReceipt;
-    self->state->vtable.enter         = STATE_ENTER(InfoMgr);
     self->state->vtable.handleKeypad  = STATE_HANDLE(InfoMgr, KeypadEvent);
     self->state->vtable.handleTimeout = STATE_HANDLE(InfoMgr, TimeOutEvent);
 }

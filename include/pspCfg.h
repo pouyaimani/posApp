@@ -1,6 +1,10 @@
 #ifndef PSPCFG_H_
 #define PSPCFG_H_
 
+/* Convert a macro's expanded value to a string literal. */
+#define STRINGIFY_IMPL(x) #x
+#define STRINGIFY(x)      STRINGIFY_IMPL(x)
+
 /**
  * @file pspCfg.h
  * @brief Build-time configuration for the selected Payment Service Provider
@@ -68,7 +72,7 @@
 
 /* Default host and port. Host may be an IPv4/IPv6 literal or DNS name. */
 #define PSP_CFG_PRIMARY_HOST "87.107.134.151"
-#define PSP_CFG_PRIMARY_PORT 4080U
+#define PSP_CFG_PRIMARY_PORT 4080
 
 /* Disable failover until the PSP provides a valid secondary endpoint. */
 #define PSP_CFG_FAILOVER_ENABLED 0
@@ -184,7 +188,7 @@
 #endif
 
 #ifndef DEFAULT_SERVER_PORT
-#define DEFAULT_SERVER_PORT PSP_CFG_PRIMARY_PORT
+#define DEFAULT_SERVER_PORT STRINGIFY(PSP_CFG_PRIMARY_PORT)
 #endif
 
 #endif /* PSPCFG_H_ */
