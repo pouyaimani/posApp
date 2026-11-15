@@ -11,7 +11,7 @@
 #define BUTTON_RADIUS 8
 
 #define BG_COLOR   0xFFFFFF
-#define BLUE_COLOR MAIN_THEME_COLOR
+#define BLUE_COLOR UI_COLOR_PRIMARY
 #define TEXT_COLOR 0xFFFFFF
 
 void ui_button_create(Button* btn, lv_obj_t* parent) {

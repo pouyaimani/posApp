@@ -87,7 +87,7 @@ static void timerCb(lv_timer_t* timer) {
 static lv_obj_t* createChevron(lv_obj_t* parent) {
     lv_obj_t* label = lv_label_create(parent);
     LV_SET_TEXT_FONT(label, lv_font_montserrat_16);
-    LV_SET_TEXT_COLOR(label, MAIN_THEME_COLOR);
+    LV_SET_TEXT_COLOR(label, UI_COLOR_PRIMARY);
     LV_SET_TEXT(label, LV_SYMBOL_DOWN);
 
     return label;

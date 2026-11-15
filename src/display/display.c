@@ -58,6 +58,37 @@ void lvLogCb(lv_log_level_t level, const char* buf) {
 }
 #endif
 
+static void testPurpleColors(lv_obj_t* parent) {
+    static const uint32_t colors[] = {
+        0x652D90, // Original
+        0x8545B5, // Brighter
+        0x9855CC, // Vivid
+        0xA66AD6, // Light
+        0xB785DF  // Lavender
+    };
+
+    if (parent == NULL) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < 5; i++) {
+        lv_obj_t* obj = lv_obj_create(parent);
+
+        lv_obj_set_pos(obj, i * 64, 0);
+        lv_obj_set_size(obj, 64, 240);
+
+        lv_obj_set_style_bg_color(obj, lv_color_hex(colors[i]), 0);
+        lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+
+        lv_obj_set_style_border_width(obj, 0, 0);
+        lv_obj_set_style_radius(obj, 0, 0);
+        lv_obj_set_style_pad_all(obj, 0, 0);
+        lv_obj_set_style_shadow_width(obj, 0, 0);
+
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    }
+}
+
 static void displayInit() {
     LOG_TRACE("Initializing display starts ...");
 
@@ -97,18 +128,21 @@ static void displayInit() {
     display.statusbar = lv_obj_create(display.fscreen);
     LV_SET_SIZE(display.statusbar, STATUS_BAR_WIDTH + 10,
                 STATUS_BAR_HEIGHT + 10);
-    LV_SET_BG_COLOR(display.statusbar, MAIN_THEME_COLOR);
+    LV_SET_BG_COLOR(display.statusbar, UI_COLOR_PRIMARY);
+
     LV_ALIGN(display.statusbar, LV_ALIGN_TOP_MID, 5, -10);
     LV_SET_RADIUS(display.statusbar, 10);
     LV_SCROLL_DISABLE(display.statusbar);
     LV_CLICK_DISABLE(display.statusbar);
+    LV_SET_BG_OPA(display.statusbar, LV_OPA_30);
+    LV_SET_BORDER_OPA(display.statusbar, LV_OPA_30);
 
-    lv_obj_set_style_shadow_opa(display.statusbar, LV_OPA_20, 0);
-    lv_obj_set_style_shadow_color(display.statusbar, lv_color_black(), 0);
-    lv_obj_set_style_shadow_offset_x(display.statusbar, -4, 0);
-    lv_obj_set_style_shadow_offset_y(display.statusbar, 4, 0);
-    lv_obj_set_style_shadow_spread(display.statusbar, 0, 0);
-    lv_obj_set_style_shadow_width(display.statusbar, 4, 0);
+    // lv_obj_set_style_shadow_opa(display.statusbar, LV_OPA_20, 0);
+    // lv_obj_set_style_shadow_color(display.statusbar, lv_color_black(), 0);
+    // lv_obj_set_style_shadow_offset_x(display.statusbar, -4, 0);
+    // lv_obj_set_style_shadow_offset_y(display.statusbar, 4, 0);
+    // lv_obj_set_style_shadow_spread(display.statusbar, 0, 0);
+    // lv_obj_set_style_shadow_width(display.statusbar, 4, 0);
 
     display.screen = lv_obj_create(display.fscreen);
     LV_SET_SIZE(display.screen, DISP_HOR_RES, DISP_VER_RES - STATUS_BAR_HEIGHT);
@@ -116,6 +150,11 @@ static void displayInit() {
     LV_ALIGN(display.screen, LV_ALIGN_TOP_MID, 0, 34);
     LV_SCROLL_DISABLE(display.screen);
     LV_CLICK_DISABLE(display.screen);
+    // lv_obj_set_style_bg_grad_color(display.screen,
+    //                                lv_color_hex(UI_COLOR_PRIMARY), 0);
+    // lv_obj_set_style_bg_grad_dir(display.screen, LV_GRAD_DIR_VER, 0);
+
+    // testPurpleColors(display.screen);
 
     LOG_TRACE("Initializing display finished ...");
 }

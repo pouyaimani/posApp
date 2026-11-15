@@ -78,7 +78,7 @@ lv_obj_t* createShiftMenu(lv_obj_t* parent) {
     LV_SET_SIZE(main, lv_pct(90), lv_pct(70));
     LV_ALIGN(main, LV_ALIGN_CENTER, 0, 0);
     LV_SET_BORDER_WIDTH(main, 5);
-    LV_SET_BORDER_COLOR(main, MAIN_THEME_COLOR);
+    LV_SET_BORDER_COLOR(main, UI_COLOR_PRIMARY);
     LV_SET_RADIUS(main, 8);
     LV_SET_BORDER_OPA(main, LV_OPA_COVER);
 

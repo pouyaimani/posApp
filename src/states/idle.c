@@ -29,17 +29,20 @@
 #include "txnMgr.h"
 #include "infoMgr/infoMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
+#include "ui/ui_menu_reveal.h"
 
 #define MENU_BAR_HEIGHT 46
 
-static lv_obj_t* menuBar;
+#define MENU_PULSE_ZOOM_MIN 256  /* 100% */
+#define MENU_PULSE_ZOOM_MAX 294  /* ~115% */
+#define MENU_PULSE_DURATION 1500 /* ms per direction */
+
 static lv_obj_t* swipCardText;
 static lv_obj_t* swipCardCont;
 static lv_obj_t* mainIcon;
-static lv_obj_t* menuButton;
-static lv_obj_t* menuIcon;
-static lv_obj_t* menuText;
 static lv_obj_t* merchantName;
+
+static UiMenuReveal menuIcon;
 
 static Timer*    timer;
 static SwipeHint swipe;
@@ -179,9 +182,10 @@ STATE_DEF_ENTER(Idle) {
                      settings()->terminal.isCfgDone
                          ? settings()->terminal.merchantName
                          : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
-    LV_SHOW(menuBar);
+    LV_SHOW(menuIcon.container);
+    LV_SHOW(merchantName);
     // LV_SHOW(swipCardCont);
-    LV_SHOW(mainIcon);
+    // LV_SHOW(mainIcon);
     statusBar()->enDateTimeMode();
     shifts();
     swipeHintShow(&swipe);
@@ -189,9 +193,10 @@ STATE_DEF_ENTER(Idle) {
 
 STATE_DEF_EXIT(Idle) {
     getEventloop()->unregisterChecker(magreader()->ioRead);
-    LV_HIDE(menuBar);
+    LV_HIDE(menuIcon.container);
+    LV_HIDE(merchantName);
     // LV_HIDE(swipCardCont);
-    LV_HIDE(mainIcon);
+    // LV_HIDE(mainIcon);
     swipeHintHide(&swipe);
 }
 
@@ -223,47 +228,29 @@ STATE_DEF_HANDLE(Idle, MagEvent) {
 }
 
 static void createUi() {
-    menuBar = lv_obj_create(disp()->screen);
-    LV_SET_SIZE(menuBar, DISP_HOR_RES + 20, MENU_BAR_HEIGHT + 20);
-    LV_SET_BG_COLOR(menuBar, MAIN_THEME_COLOR);
-    LV_ALIGN(menuBar, LV_ALIGN_BOTTOM_MID, 10, 20);
-    LV_SET_RADIUS(menuBar, 20);
-    LV_SCROLL_DISABLE(menuBar);
-    lv_obj_set_scroll_dir(menuBar, LV_DIR_NONE);
-    LV_CLICK_DISABLE(menuBar);
-
-    merchantName = lv_label_create(menuBar);
+    merchantName = lv_label_create(disp()->screen);
     LV_SET_TEXT_FONT(merchantName, FONT_16);
     LV_SET_TEXT_COLOR(merchantName, COLOR_WHITE);
     LV_SET_TEXT(merchantName, settings()->terminal.isCfgDone
                                   ? settings()->terminal.merchantName
                                   : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
-    LV_ALIGN(merchantName, LV_ALIGN_CENTER, -15, -10);
+    LV_ALIGN(merchantName, LV_ALIGN_BOTTOM_MID, 0, -10);
 
     mainIcon = lv_img_create(disp()->screen);
     lv_img_set_src(mainIcon, ICON_IDLE_MAIN);
     LV_ALIGN(mainIcon, LV_ALIGN_CENTER, 20, -30);
     LV_SCROLL_DISABLE(mainIcon);
     LV_CLICK_DISABLE(mainIcon);
+    LV_HIDE(mainIcon);
 
-    menuButton = lv_button_create(menuBar);
-    LV_CLICKABLE(menuButton);
-    LV_SET_BG_OPA(menuButton, LV_OPA_0);
-    LV_SET_BORDER_OPA(menuButton, LV_OPA_0);
-    LV_SET_SIZE(menuButton, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    LV_ALIGN(menuButton, LV_ALIGN_TOP_RIGHT, -40, 5);
-    LV_ADD_EV_CB(menuButton, menuEventCb, LV_EVENT_CLICKED, NULL);
-    LV_SCROLL_DISABLE(menuButton);
+    uiMenuRevealCreate(disp()->screen, &menuIcon, 42, 42);
+    LV_CLICKABLE(menuIcon.container);
+    LV_ALIGN(menuIcon.container, LV_ALIGN_BOTTOM_RIGHT, -15, -15);
+    LV_ADD_EV_CB(menuIcon.container, menuEventCb, LV_EVENT_CLICKED, NULL);
+    LV_SCROLL_DISABLE(menuIcon.container);
 
-    menuIcon = lv_img_create(menuButton);
-    lv_img_set_src(menuIcon, ICON_MENU);
-    LV_ALIGN(menuIcon, LV_ALIGN_TOP_MID, 0, 0);
-
-    menuText = lv_label_create(menuButton);
-    LV_SET_TEXT_FONT(menuText, FONT_16);
-    LV_SET_TEXT_COLOR(menuText, COLOR_WHITE);
-    LV_SET_TEXT(menuText, phraseGetDef(PHRASE_MENU));
-    LV_ALIGN_TO(menuText, menuIcon, LV_ALIGN_OUT_BOTTOM_MID, 0, -5);
+    /* Play animation once. */
+    uiMenuRevealStart(&menuIcon);
 
     swipeHintCreate(&swipe,
                     disp()->screen, // parent

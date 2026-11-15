@@ -203,7 +203,7 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent) {
     lv_obj_set_style_base_dir(menu->main, LV_BASE_DIR_RTL, 0);
 
     menu->selector = lv_obj_create(menu->main);
-    LV_SET_BG_COLOR(menu->selector, MAIN_THEME_COLOR);
+    LV_SET_BG_COLOR(menu->selector, UI_COLOR_ACCENT);
     LV_SET_BG_OPA(menu->selector, LV_OPA_20);
     lv_obj_move_background(menu->selector);
     lv_obj_add_flag(menu->selector, LV_OBJ_FLAG_IGNORE_LAYOUT);

@@ -11,7 +11,7 @@ void ui_inBox_create(InputBox* inBox, lv_obj_t* parent) {
     RETURN_IF_NULL(inBox, ;);
     inBox->main = lv_obj_create(disp()->screen);
     LV_SET_SIZE(inBox->main, INPUT_BOX_WIDTH, INPUT_BOX_HEIGHT);
-    LV_SET_BORDER_COLOR(inBox->main, MAIN_THEME_COLOR);
+    LV_SET_BORDER_COLOR(inBox->main, UI_COLOR_PRIMARY);
     LV_SET_BORDER_WIDTH(inBox->main, 3);
     LV_SET_RADIUS(inBox->main, 8);
     lv_obj_set_style_shadow_opa(inBox->main, LV_OPA_20, 0);

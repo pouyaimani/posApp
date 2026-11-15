@@ -19,13 +19,13 @@ static bool styleInitialized = false;
  * Initialize shared progress bar styles.
  *
  * Based on LVGL lv_example_bar_2.
- * Uses MAIN_THEME_COLOR instead of LV_PALETTE_BLUE.
+ * Uses UI_COLOR_PRIMARY instead of LV_PALETTE_BLUE.
  */
 static void initStyles(void) {
     if (styleInitialized)
         return;
 
-    lv_color_t themeColor = lv_color_hex(MAIN_THEME_COLOR);
+    lv_color_t themeColor = lv_color_hex(UI_COLOR_PRIMARY);
 
     /* Background / track */
     lv_style_init(&style_bg);

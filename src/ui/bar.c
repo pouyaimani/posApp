@@ -105,7 +105,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
     static lv_style_t style_indic;
 
     lv_style_init(&style_bg);
-    lv_style_set_border_color(&style_bg, lv_color_hex(MAIN_THEME_COLOR));
+    lv_style_set_border_color(&style_bg, lv_color_hex(UI_COLOR_PRIMARY));
     lv_style_set_border_width(&style_bg, 2);
     lv_style_set_pad_all(&style_bg, 6); /*To make the indicator smaller*/
     lv_style_set_radius(&style_bg, 6);
@@ -113,7 +113,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
 
     lv_style_init(&style_indic);
     lv_style_set_bg_opa(&style_indic, LV_OPA_COVER);
-    lv_style_set_bg_color(&style_indic, lv_color_hex(MAIN_THEME_COLOR));
+    lv_style_set_bg_color(&style_indic, lv_color_hex(UI_COLOR_PRIMARY));
     lv_style_set_radius(&style_indic, 3);
 
     bar->bar = lv_bar_create(parent);
@@ -150,7 +150,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
     lv_obj_set_size(bar->btnDec, 55, 42);
     lv_obj_set_style_radius(bar->btnDec, 8, 0);
     lv_obj_set_style_bg_color(bar->btnDec, lv_color_hex(COLOR_WHITE), 0);
-    lv_obj_set_style_border_color(bar->btnDec, lv_color_hex(MAIN_THEME_COLOR),
+    lv_obj_set_style_border_color(bar->btnDec, lv_color_hex(UI_COLOR_PRIMARY),
                                   0);
     lv_obj_set_style_border_width(bar->btnDec, 2, 0);
 
@@ -159,7 +159,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
     lv_obj_t* lblDec = lv_label_create(bar->btnDec);
     lv_label_set_text(lblDec, "-");
     LV_SET_TEXT_FONT(lblDec, FONT_20);
-    LV_SET_TEXT_COLOR(lblDec, MAIN_THEME_COLOR);
+    LV_SET_TEXT_COLOR(lblDec, UI_COLOR_PRIMARY);
     lv_obj_center(lblDec);
 
     bar->valueLabel = lv_label_create(controls);
@@ -176,7 +176,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
     lv_obj_set_size(bar->btnInc, 55, 42);
     lv_obj_set_style_radius(bar->btnInc, 8, 0);
     lv_obj_set_style_bg_color(bar->btnInc, lv_color_hex(COLOR_WHITE), 0);
-    lv_obj_set_style_border_color(bar->btnInc, lv_color_hex(MAIN_THEME_COLOR),
+    lv_obj_set_style_border_color(bar->btnInc, lv_color_hex(UI_COLOR_PRIMARY),
                                   0);
     lv_obj_set_style_border_width(bar->btnInc, 2, 0);
 
@@ -184,7 +184,7 @@ void ui_bar_create(Bar* bar, lv_obj_t* parent, UiBarCallback cb, void* cbData,
 
     lv_obj_t* lblInc = lv_label_create(bar->btnInc);
     lv_label_set_text(lblInc, "+");
-    LV_SET_TEXT_COLOR(lblInc, MAIN_THEME_COLOR);
+    LV_SET_TEXT_COLOR(lblInc, UI_COLOR_PRIMARY);
     LV_SET_TEXT_FONT(lblInc, FONT_20);
     lv_obj_center(lblInc);
 }
