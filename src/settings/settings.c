@@ -3,6 +3,7 @@
 #include "logger.h"
 #include "storage/storage.h"
 #include "dcfg.h"
+#include "pspCfg.h"
 
 static DevSettings  __settings;
 static TxnTraceInfo __txnTraceInfo;
@@ -10,8 +11,6 @@ static TxnTraceInfo __txnTraceInfo;
 #define SETTINGS_FILE_ADDR  USER_DATA_ROOT_DIR "settings.bin"
 #define TXN_TRACE_FILE_ADDR USER_DATA_ROOT_DIR "txn_t_info.bin"
 
-#define DEFAULT_SERVER_IP            ""
-#define DEFAULT_SERVER_PORT          "0"
 #define DEFAULT_BACKUP_SERVER_IP     ""
 #define DEFAULT_BACKUP_SERVER_PORT   "0"
 #define DEFAULT_TMS_IP               ""
