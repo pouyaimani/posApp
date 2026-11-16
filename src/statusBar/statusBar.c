@@ -13,6 +13,7 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "common.h"
+#include <string.h>
 
 static StatusBar*          __statusBar;
 static Timer*              timer;
@@ -31,7 +32,7 @@ lv_obj_t*                  operator;
 
 static void setIconIfChanged(lv_obj_t* img, const void* src,
                              const void** cache) {
-    if (*cache == src)
+    if (img == NULL || cache == NULL || src == NULL || *cache == src)
         return;
 
     lv_img_set_src(img, src);
@@ -39,6 +40,8 @@ static void setIconIfChanged(lv_obj_t* img, const void* src,
 }
 
 static void setTextIfChanged(lv_obj_t* label, const char* txt) {
+    if (label == NULL || txt == NULL)
+        return;
     if (strcmp(lv_label_get_text(label), txt) == 0) {
         return;
     }
@@ -50,13 +53,13 @@ static void anim_y_cb(void* var, int32_t v) { lv_obj_set_y((lv_obj_t*)var, v); }
 
 void dtScroll(lv_obj_t* label1, lv_obj_t* label2) {
     lv_anim_t a1, a2;
-    int32_t   height = LV_GET_HEIGHT(disp()->statusbar);
+    int32_t   height = lv_obj_get_height(infoBox);
 
     lv_anim_init(&a1);
     lv_anim_set_var(&a1, label1);
     lv_anim_set_exec_cb(&a1, anim_y_cb);
     lv_anim_set_values(&a1, 0, -height);
-    lv_anim_set_time(&a1, 300);
+    lv_anim_set_time(&a1, STBAR_SCROLL_TIME_MS);
     lv_anim_set_path_cb(&a1, lv_anim_path_ease_in_out);
     lv_anim_start(&a1);
 
@@ -64,7 +67,7 @@ void dtScroll(lv_obj_t* label1, lv_obj_t* label2) {
     lv_anim_set_var(&a2, label2);
     lv_anim_set_exec_cb(&a2, anim_y_cb);
     lv_anim_set_values(&a2, height, 0);
-    lv_anim_set_time(&a2, 300);
+    lv_anim_set_time(&a2, STBAR_SCROLL_TIME_MS);
     lv_anim_set_path_cb(&a2, lv_anim_path_ease_in_out);
     lv_anim_start(&a2);
 }
@@ -87,6 +90,8 @@ static void updateBatteryIcon() {
     static char* current = NULL;
     char*        icon    = NULL;
     BatteryStat* bat     = OOP_CALL(sys(), getBatteryStatus);
+    if (bat == NULL)
+        return;
     if (bat->isCharging) {
         icon = ICON_BAT_CHARGING;
     } else {
@@ -278,87 +283,152 @@ static void setSoundVolume(int volume) {
     }
 }
 
-OOP_CTOR(StatusBar) {
-    timer = TIMER_CREATE(update, SECS(2), false);
-    lv_obj_update_layout(disp()->statusbar);
+/* --------------------------------------------------------------------------
+ * UI-only helpers. All sizing and positioning is owned by the status bar.
+ * The caller only needs to create disp()->statusbar and call statusBar().
+ * -------------------------------------------------------------------------- */
 
+static lv_obj_t* dividerLine;
+
+static void uiStyleBase(lv_obj_t* obj) {
+    lv_obj_set_style_border_width(obj, 0, 0);
+    lv_obj_set_style_shadow_width(obj, 0, 0);
+    lv_obj_set_style_pad_all(obj, 0, 0);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+static void uiStyleLabel(lv_obj_t* label, lv_text_align_t align) {
+    uiStyleBase(label);
+    lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, 0);
+    LV_SET_TEXT_FONT(label, FONT_16);
+    lv_obj_set_style_text_color(label, lv_color_hex(STBAR_TEXT_COLOR), 0);
+    lv_obj_set_style_text_align(label, align, 0);
+}
+
+static void uiStyleIcon(lv_obj_t* img) {
+    lv_obj_clear_flag(img, LV_OBJ_FLAG_SCROLLABLE);
+#if STBAR_RECOLOR_ICONS
+    lv_obj_set_style_img_recolor(img, lv_color_hex(STBAR_ICON_COLOR), 0);
+    lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
+#endif
+}
+
+/* The caller owns the root object; status bar owns its geometry. */
+static void uiConfigureRoot(void) {
+    lv_obj_t* root = disp()->statusbar;
+    uiStyleBase(root);
+    lv_obj_set_style_bg_color(root, lv_color_hex(STBAR_ROOT_BG), 0);
+    lv_obj_set_style_bg_opa(root, LV_OPA_100, 0);
+    lv_obj_set_style_radius(root, 5, 0);
+    lv_obj_set_size(root, lv_pct(100), STBAR_HEIGHT);
+    // lv_obj_align(root, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_update_layout(root);
+}
+
+/* Decorative divider only: never changes the legacy element arrangement. */
+static void uiLayoutDivider(void) {
+    if (dividerLine == NULL)
+        return;
+    lv_obj_t*  root  = disp()->statusbar;
+    lv_coord_t w     = lv_obj_get_width(root);
+    lv_coord_t lineW = w - 2 * STBAR_DIVIDER_MARGIN_X;
+    if (lineW < 1)
+        lineW = 1;
+    lv_obj_set_size(dividerLine, lineW, STBAR_DIVIDER_THICKNESS);
+    lv_obj_align(dividerLine, LV_ALIGN_BOTTOM_MID, 0,
+                 STBAR_DIVIDER_BOTTOM_OFFSET);
+    // lv_obj_move_background(dividerLine);
+}
+
+static void uiRootEvent(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_SIZE_CHANGED)
+        uiLayoutDivider();
+}
+
+static void uiCreateDivider(void) {
+    dividerLine = lv_obj_create(disp()->statusbar);
+    uiStyleBase(dividerLine);
+    lv_obj_set_style_bg_color(dividerLine, lv_color_hex(STBAR_DIVIDER_COLOR),
+                              0);
+    lv_obj_set_style_bg_opa(dividerLine, LV_OPA_50, 0);
+    lv_obj_set_style_radius(dividerLine, STBAR_DIVIDER_RADIUS, 0);
+    lv_obj_clear_flag(dividerLine, LV_OBJ_FLAG_CLICKABLE);
+    uiLayoutDivider();
+    lv_obj_add_event_cb(disp()->statusbar, uiRootEvent, LV_EVENT_SIZE_CHANGED,
+                        NULL);
+}
+
+static lv_obj_t* uiCreateScrollLabel(lv_obj_t* parent) {
+    lv_obj_t* label = lv_label_create(parent);
+    lv_obj_set_size(label, lv_pct(100), lv_pct(100));
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 0);
+    uiStyleLabel(label, LV_TEXT_ALIGN_CENTER);
+    return label;
+}
+
+static void uiCreateDateTime(void) {
     infoBox = lv_obj_create(disp()->statusbar);
-    LV_SET_SIZE(infoBox, lv_pct(60), lv_pct(90));
-    LV_ALIGN(infoBox, LV_ALIGN_CENTER, 0, 10);
-    LV_SET_BG_OPA(infoBox, LV_OPA_0);
-    LV_SET_BORDER_OPA(infoBox, LV_OPA_0);
-    LV_SCROLL_DISABLE(infoBox);
-    LV_SET_PAD_ALL(infoBox, 0);
+    lv_obj_set_size(infoBox, lv_pct(STBAR_INFO_WIDTH_PCT),
+                    lv_pct(STBAR_INFO_HEIGHT_PCT));
+    lv_obj_align(infoBox, LV_ALIGN_CENTER, 0, STBAR_INFO_OFFSET_Y);
+    uiStyleBase(infoBox);
+    lv_obj_set_style_bg_opa(infoBox, LV_OPA_TRANSP, 0);
     lv_obj_set_style_clip_corner(infoBox, true, 0);
+    lv_obj_update_layout(infoBox);
 
-    int32_t height = LV_GET_HEIGHT(disp()->statusbar);
-    ltime          = lv_label_create(infoBox);
-    LV_SET_SIZE(ltime, lv_pct(100), lv_pct(100));
-    LV_ALIGN(ltime, LV_ALIGN_TOP_MID, 0, 0);
-    LV_SET_BG_OPA(ltime, LV_OPA_0);
-    LV_SET_BORDER_OPA(ltime, LV_OPA_0);
-    LV_SET_TEXT_FONT(ltime, FONT_16);
-    LV_SET_TEXT_COLOR(ltime, COLOR_WHITE);
-    LV_SET_TEXT_ALIGN(ltime, LV_TEXT_ALIGN_CENTER);
+    lv_coord_t height = lv_obj_get_height(infoBox);
+    ltime             = uiCreateScrollLabel(infoBox);
+    ldate             = uiCreateScrollLabel(infoBox);
+    lday              = uiCreateScrollLabel(infoBox);
+    info              = uiCreateScrollLabel(infoBox);
+
     lv_obj_set_y(ltime, height);
-
-    ldate = lv_label_create(infoBox);
-    LV_SET_SIZE(ldate, lv_pct(100), lv_pct(100));
-    LV_ALIGN(ldate, LV_ALIGN_TOP_MID, 0, 0);
-    LV_SET_BG_OPA(ldate, LV_OPA_0);
-    LV_SET_BORDER_OPA(ldate, LV_OPA_0);
-    LV_SET_TEXT_FONT(ldate, FONT_16);
-    LV_SET_TEXT_COLOR(ldate, COLOR_WHITE);
-    LV_SET_TEXT_ALIGN(ldate, LV_TEXT_ALIGN_CENTER);
-
-    lday = lv_label_create(infoBox);
-    LV_SET_SIZE(lday, lv_pct(100), lv_pct(100));
-    LV_ALIGN(lday, LV_ALIGN_TOP_MID, 0, 0);
-    LV_SET_BG_OPA(lday, LV_OPA_0);
-    LV_SET_BORDER_OPA(lday, LV_OPA_0);
-    LV_SET_TEXT_FONT(lday, FONT_16);
-    LV_SET_TEXT_COLOR(lday, COLOR_WHITE);
-    LV_SET_TEXT_ALIGN(lday, LV_TEXT_ALIGN_CENTER);
     lv_obj_set_y(lday, -height);
+    LV_HIDE(info);
+}
 
-    info = lv_label_create(infoBox);
-    LV_SET_SIZE(info, lv_pct(100), lv_pct(100));
-    LV_ALIGN(info, LV_ALIGN_TOP_MID, 0, 0);
-    LV_SET_BG_OPA(info, LV_OPA_0);
-    LV_SET_BORDER_OPA(info, LV_OPA_0);
-    LV_SET_TEXT_FONT(info, FONT_16);
-    LV_SET_TEXT_COLOR(info, COLOR_WHITE);
-    LV_SET_TEXT_ALIGN(info, LV_TEXT_ALIGN_CENTER);
+static lv_obj_t* uiCreateImage(lv_align_t align, lv_coord_t x, lv_coord_t y) {
+    lv_obj_t* img = lv_img_create(disp()->statusbar);
+    uiStyleIcon(img);
+    lv_obj_align(img, align, x, y);
+    return img;
+}
 
-    batteryIcon = lv_img_create(disp()->statusbar);
-    LV_ALIGN(batteryIcon, LV_ALIGN_RIGHT_MID, -15, 5);
-
-    wifiIcon = lv_img_create(disp()->statusbar);
-    LV_ALIGN(wifiIcon, LV_ALIGN_RIGHT_MID, -45, 4);
-
-    soundIcon = lv_img_create(disp()->statusbar);
-    LV_ALIGN(soundIcon, LV_ALIGN_RIGHT_MID, -68, 5);
+/* Legacy order and alignment values are retained exactly. */
+static void uiCreateIndicators(void) {
+    batteryIcon =
+        uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_BATTERY_X, STBAR_BATTERY_Y);
+    wifiIcon  = uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_WIFI_X, STBAR_WIFI_Y);
+    soundIcon = uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_SOUND_X, STBAR_SOUND_Y);
 
     operator = lv_label_create(disp()->statusbar);
-    LV_SET_SIZE(operator, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    LV_ALIGN(operator, LV_ALIGN_LEFT_MID, 30, 7);
-    LV_SET_BG_OPA(operator, LV_OPA_0);
-    LV_SET_BORDER_OPA(operator, LV_OPA_0);
-    LV_SET_TEXT_FONT(operator, FONT_16);
-    LV_SET_TEXT_COLOR(operator, COLOR_WHITE);
-    LV_SET_TEXT_ALIGN(operator, LV_TEXT_ALIGN_LEFT);
+    lv_obj_set_size(operator, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    uiStyleLabel(operator, LV_TEXT_ALIGN_LEFT);
+    lv_obj_align(operator, LV_ALIGN_LEFT_MID, STBAR_OPERATOR_X,
+                 STBAR_OPERATOR_Y);
     LV_SET_TEXT(operator, "NoSim");
-    // lv_label_set_long_mode(operator, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
-    cellularIcon = lv_img_create(disp()->statusbar);
-    LV_ALIGN(cellularIcon, LV_ALIGN_LEFT_MID, 5, 7);
+    cellularIcon = uiCreateImage(LV_ALIGN_LEFT_MID, STBAR_CELL_X, STBAR_CELL_Y);
+}
+
+static void uiCreate(void) {
+    uiConfigureRoot();
+    uiCreateDivider();
+    uiCreateDateTime();
+    uiCreateIndicators();
+}
+
+OOP_CTOR(StatusBar) {
+    uiCreate();
 
     __statusBar->setInfo        = setInfo;
     __statusBar->enDateTimeMode = enDateTimeMode;
     __statusBar->setSoundVolume = setSoundVolume;
     enDateTimeMode();
 
-    TIMER_START(timer);
+    timer = TIMER_CREATE(update, SECS(2), false);
+    if (timer != NULL)
+        TIMER_START(timer);
 }
 
 StatusBar* statusBar() {

@@ -29,7 +29,7 @@
 #include "txnMgr.h"
 #include "infoMgr/infoMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
-#include "ui/ui_menu_reveal.h"
+#include "ui/splash.h"
 
 #define MENU_BAR_HEIGHT 46
 
@@ -40,9 +40,9 @@
 static lv_obj_t* swipCardText;
 static lv_obj_t* swipCardCont;
 static lv_obj_t* mainIcon;
-static lv_obj_t* merchantName;
 
-static UiMenuReveal menuIcon;
+static MerchantFooter merchantFooter;
+static UiMenuReveal   menuIcon;
 
 static Timer*    timer;
 static SwipeHint swipe;
@@ -178,14 +178,15 @@ STATE_DEF_ENTER(Idle) {
     getEventloop()->registerChecker(magreader()->ioRead);
     LOG_DEBUG("settings()->terminal.isCfgDone  = %d",
               settings()->terminal.isCfgDone);
-    setTextIfChanged(merchantName,
+
+    setTextIfChanged(merchantFooter.label,
                      settings()->terminal.isCfgDone
                          ? settings()->terminal.merchantName
                          : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
     LV_SHOW(menuIcon.container);
-    LV_SHOW(merchantName);
+    merchantFooterSetVisible(&merchantFooter, true);
     // LV_SHOW(swipCardCont);
-    // LV_SHOW(mainIcon);
+    LV_SHOW(mainIcon);
     statusBar()->enDateTimeMode();
     shifts();
     swipeHintShow(&swipe);
@@ -194,9 +195,9 @@ STATE_DEF_ENTER(Idle) {
 STATE_DEF_EXIT(Idle) {
     getEventloop()->unregisterChecker(magreader()->ioRead);
     LV_HIDE(menuIcon.container);
-    LV_HIDE(merchantName);
+    merchantFooterSetVisible(&merchantFooter, false);
     // LV_HIDE(swipCardCont);
-    // LV_HIDE(mainIcon);
+    LV_HIDE(mainIcon);
     swipeHintHide(&swipe);
 }
 
@@ -228,24 +229,25 @@ STATE_DEF_HANDLE(Idle, MagEvent) {
 }
 
 static void createUi() {
-    merchantName = lv_label_create(disp()->screen);
-    LV_SET_TEXT_FONT(merchantName, FONT_16);
-    LV_SET_TEXT_COLOR(merchantName, COLOR_WHITE);
-    LV_SET_TEXT(merchantName, settings()->terminal.isCfgDone
-                                  ? settings()->terminal.merchantName
-                                  : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
-    LV_ALIGN(merchantName, LV_ALIGN_BOTTOM_MID, 0, -10);
 
     mainIcon = lv_img_create(disp()->screen);
     lv_img_set_src(mainIcon, ICON_IDLE_MAIN);
     LV_ALIGN(mainIcon, LV_ALIGN_CENTER, 20, -30);
     LV_SCROLL_DISABLE(mainIcon);
     LV_CLICK_DISABLE(mainIcon);
-    LV_HIDE(mainIcon);
 
-    uiMenuRevealCreate(disp()->screen, &menuIcon, 42, 42);
+    lv_obj_set_style_img_recolor(mainIcon, lv_color_hex(UI_COLOR_PRIMARY), 0);
+    lv_obj_set_style_img_recolor_opa(mainIcon, LV_OPA_COVER, 0);
+
+    merchantFooterCreate(&merchantFooter, disp()->screen);
+    merchantFooterSetName(&merchantFooter,
+                          settings()->terminal.isCfgDone
+                              ? settings()->terminal.merchantName
+                              : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
+
+    uiMenuRevealCreate(disp()->screen, &menuIcon, 36, 36);
     LV_CLICKABLE(menuIcon.container);
-    LV_ALIGN(menuIcon.container, LV_ALIGN_BOTTOM_RIGHT, -15, -15);
+    LV_ALIGN(menuIcon.container, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
     LV_ADD_EV_CB(menuIcon.container, menuEventCb, LV_EVENT_CLICKED, NULL);
     LV_SCROLL_DISABLE(menuIcon.container);
 

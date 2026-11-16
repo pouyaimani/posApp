@@ -1,12 +1,25 @@
-#include "ui_menu_reveal.h"
+#include "splash.h"
 
 #include <stddef.h>
 #include <string.h>
 #include "myColor.h"
+#include "lvgl.h"
+#include "font/myFont.h"
+#include "logger.h"
+
+#define MERCHANT_FOOTER_HEIGHT 36
+#define MERCHANT_FOOTER_LEFT   12
+#define MERCHANT_FOOTER_RIGHT  72
+#define MERCHANT_ACCENT_WIDTH  3
+#define MERCHANT_ACCENT_HEIGHT 29
+#define MERCHANT_TEXT_GAP      13
+
+#define MERCHANT_TEXT_COLOR   UI_COLOR_TEXT
+#define MERCHANT_ACCENT_COLOR UI_COLOR_PRIMARY
 
 /* Theme */
-#define MENU_BG_COLOR   UI_COLOR_ACCENT
-#define MENU_LINE_COLOR 0x9855CC
+#define MENU_BG_COLOR   UI_COLOR_PRIMARY
+#define MENU_LINE_COLOR UI_COLOR_BG
 
 /* Relative geometry (percent of container size). */
 #define MENU_LINE_WIDTH_PCT   60
@@ -197,7 +210,7 @@ bool uiMenuRevealCreate(lv_obj_t* parent, UiMenuReveal* icon, lv_coord_t width,
 
     lv_obj_set_style_bg_color(icon->container, lv_color_hex(MENU_BG_COLOR), 0);
 
-    lv_obj_set_style_bg_opa(icon->container, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(icon->container, LV_OPA_100, 0);
 
     for (uint32_t i = 0; i < UI_MENU_LINE_COUNT; ++i) {
 
@@ -316,4 +329,52 @@ void uiMenuRevealDestroy(UiMenuReveal* icon) {
     }
 
     memset(icon, 0, sizeof(*icon));
+}
+
+bool merchantFooterCreate(MerchantFooter* footer, lv_obj_t* parent) {
+    if (footer == NULL || parent == NULL) {
+        return false;
+    }
+
+    memset(footer, 0, sizeof(*footer));
+
+    footer->label = lv_label_create(parent);
+    if (footer->label == NULL) {
+        return false;
+    }
+
+    lv_obj_set_width(footer->label, 260);
+    lv_label_set_long_mode(footer->label, LV_LABEL_LONG_DOT);
+
+    lv_obj_set_style_text_font(footer->label, &FONT_20, 0);
+    lv_obj_set_style_text_color(footer->label, lv_color_hex(UI_COLOR_PRIMARY),
+                                0);
+
+    lv_obj_set_style_text_align(footer->label, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_set_style_base_dir(footer->label, LV_BASE_DIR_RTL, 0);
+
+    lv_obj_align(footer->label, LV_ALIGN_BOTTOM_MID, 0, -10);
+
+    return true;
+}
+
+void merchantFooterSetName(MerchantFooter* footer, const char* name) {
+    if (footer == NULL || footer->label == NULL) {
+        return;
+    }
+
+    lv_label_set_text(footer->label, name != NULL ? name : "");
+}
+
+void merchantFooterSetVisible(MerchantFooter* footer, bool visible) {
+    if (footer == NULL) {
+        return;
+    }
+
+    if (visible) {
+        lv_obj_clear_flag(footer->label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(footer->label, LV_OBJ_FLAG_HIDDEN);
+    }
 }

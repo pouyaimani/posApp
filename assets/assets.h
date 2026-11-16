@@ -50,4 +50,6 @@ void* getImgAddr(const char* name);
 #define ICON_EOP       getImgAddr("img_eop")
 #define ICON_TAP_PHONE getImgAddr("img_tap_phone")
 
+#define IMG_SPLASH getImgAddr("img_splash")
+
 #endif

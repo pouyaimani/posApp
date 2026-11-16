@@ -118,43 +118,81 @@ static void displayInit() {
     display.lvDispDrv = lv_disp;
 
     LOG_TRACE("Loading main screen ...");
+
+    /* Main LVGL screen */
     display.fscreen = lv_obj_create(NULL);
     lv_screen_load(display.fscreen);
-    LV_SET_SIZE(display.fscreen, DISP_HOR_RES, DISP_VER_RES);
-    LV_SET_BG_COLOR(display.fscreen, COLOR_WHITE);
+
+    lv_obj_set_size(display.fscreen, DISP_HOR_RES, DISP_VER_RES);
+    lv_obj_set_style_bg_color(display.fscreen, lv_color_hex(UI_COLOR_PRIMARY),
+                              0);
+    lv_obj_set_style_pad_all(display.fscreen, 0, 0);
+    lv_obj_set_style_border_width(display.fscreen, 0, 0);
+
     LV_SCROLL_DISABLE(display.fscreen);
     LV_CLICK_DISABLE(display.fscreen);
 
-    display.statusbar = lv_obj_create(display.fscreen);
-    LV_SET_SIZE(display.statusbar, STATUS_BAR_WIDTH + 10,
-                STATUS_BAR_HEIGHT + 10);
-    LV_SET_BG_COLOR(display.statusbar, UI_COLOR_PRIMARY);
+    /* Rounded display background */
+    lv_obj_t* clippedCorner = lv_obj_create(display.fscreen);
 
-    LV_ALIGN(display.statusbar, LV_ALIGN_TOP_MID, 5, -10);
-    LV_SET_RADIUS(display.statusbar, 10);
+    lv_obj_set_size(clippedCorner, DISP_HOR_RES - 4, DISP_VER_RES - 4);
+
+    lv_obj_center(clippedCorner);
+
+    LV_SET_BG_COLOR(clippedCorner, UI_COLOR_BG);
+    LV_SET_BORDER_COLOR(clippedCorner, UI_COLOR_BG);
+
+    lv_obj_set_style_radius(clippedCorner, 5, 0);
+    lv_obj_set_style_pad_all(clippedCorner, 0, 0);
+
+    LV_SCROLL_DISABLE(clippedCorner);
+    LV_CLICK_DISABLE(clippedCorner);
+
+    /*
+     * Vertical layout:
+     *
+     * +----------------------------+
+     * | Status bar                 | Fixed height
+     * +----------------------------+
+     * |                            |
+     * | Main content               | Remaining height
+     * |                            |
+     * +----------------------------+
+     */
+    lv_obj_set_flex_flow(clippedCorner, LV_FLEX_FLOW_COLUMN);
+
+    lv_obj_set_style_pad_row(clippedCorner, 0, 0);
+
+    /* Status bar */
+    display.statusbar = lv_obj_create(clippedCorner);
+
+    lv_obj_set_width(display.statusbar, lv_pct(100));
+    lv_obj_set_height(display.statusbar, STATUS_BAR_HEIGHT);
+
+    lv_obj_set_style_pad_all(display.statusbar, 0, 0);
+    lv_obj_set_style_border_width(display.statusbar, 0, 0);
+
     LV_SCROLL_DISABLE(display.statusbar);
     LV_CLICK_DISABLE(display.statusbar);
-    LV_SET_BG_OPA(display.statusbar, LV_OPA_30);
-    LV_SET_BORDER_OPA(display.statusbar, LV_OPA_30);
 
-    // lv_obj_set_style_shadow_opa(display.statusbar, LV_OPA_20, 0);
-    // lv_obj_set_style_shadow_color(display.statusbar, lv_color_black(), 0);
-    // lv_obj_set_style_shadow_offset_x(display.statusbar, -4, 0);
-    // lv_obj_set_style_shadow_offset_y(display.statusbar, 4, 0);
-    // lv_obj_set_style_shadow_spread(display.statusbar, 0, 0);
-    // lv_obj_set_style_shadow_width(display.statusbar, 4, 0);
+    /* Your statusBar constructor configures its appearance */
+    statusBar();
 
-    display.screen = lv_obj_create(display.fscreen);
-    LV_SET_SIZE(display.screen, DISP_HOR_RES, DISP_VER_RES - STATUS_BAR_HEIGHT);
-    LV_SET_BG_COLOR(display.screen, COLOR_WHITE);
-    LV_ALIGN(display.screen, LV_ALIGN_TOP_MID, 0, 34);
+    /* Main content screen */
+    display.screen = lv_obj_create(clippedCorner);
+
+    lv_obj_set_width(display.screen, lv_pct(100));
+
+    /* Automatically occupy all remaining vertical space */
+    lv_obj_set_flex_grow(display.screen, 1);
+
+    lv_obj_set_style_bg_color(display.screen, lv_color_hex(UI_COLOR_BG), 0);
+
+    lv_obj_set_style_border_width(display.screen, 0, 0);
+    lv_obj_set_style_pad_all(display.screen, 0, 0);
+
     LV_SCROLL_DISABLE(display.screen);
     LV_CLICK_DISABLE(display.screen);
-    // lv_obj_set_style_bg_grad_color(display.screen,
-    //                                lv_color_hex(UI_COLOR_PRIMARY), 0);
-    // lv_obj_set_style_bg_grad_dir(display.screen, LV_GRAD_DIR_VER, 0);
-
-    // testPurpleColors(display.screen);
 
     LOG_TRACE("Initializing display finished ...");
 }

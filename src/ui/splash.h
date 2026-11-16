@@ -1,12 +1,16 @@
 
-#ifndef UI_MENU_REVEAL_H
-#define UI_MENU_REVEAL_H
+#ifndef UI_SPLASH_H
+#define UI_SPLASH_H
 
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stdint.h>
 
 #define UI_MENU_LINE_COUNT 3
+
+typedef struct {
+    lv_obj_t* label;
+} MerchantFooter;
 
 typedef struct {
     lv_obj_t* container;
@@ -55,5 +59,11 @@ void uiMenuRevealStop(UiMenuReveal* icon);
  * @brief Delete icon and its children.
  */
 void uiMenuRevealDestroy(UiMenuReveal* icon);
+
+bool merchantFooterCreate(MerchantFooter* footer, lv_obj_t* parent);
+
+void merchantFooterSetName(MerchantFooter* footer, const char* name);
+
+void merchantFooterSetVisible(MerchantFooter* footer, bool visible);
 
 #endif
