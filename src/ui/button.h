@@ -26,4 +26,6 @@ void ui_button_set_color(Button* btn, lv_color_t color);
 
 lv_obj_t* ui_button_obj(Button* btn);
 
+void ui_button_animate_press(Button* btn);
+
 #endif

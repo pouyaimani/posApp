@@ -27,57 +27,94 @@ static Key_t getKey(Keypad* self) {
 
 static bool isPressed(Keypad* self) { return self->key != KEY_NONE; }
 
-static void ioRead() {
-    OOP_CALL(__keypad, readKey);
-    if (isPressed(__keypad)) {
-        KeypadEvent* ev = (KeypadEvent*)createEvent(SM_EVENT_KEYPAD);
-        RETURN_IF_NULL(ev, ;);
-        ev->key = getKey(__keypad);
-        switch (ev->key) {
-        case KEY_0:
-            ev->keyStr = '0';
-            break;
-        case KEY_1:
-            ev->keyStr = '1';
-            break;
-        case KEY_2:
-            ev->keyStr = '2';
-            break;
-        case KEY_3:
-            ev->keyStr = '3';
-            break;
-        case KEY_4:
-            ev->keyStr = '4';
-            break;
-        case KEY_5:
-            ev->keyStr = '5';
-            break;
-        case KEY_6:
-            ev->keyStr = '6';
-            break;
-        case KEY_7:
-            ev->keyStr = '7';
-            break;
-        case KEY_8:
-            ev->keyStr = '8';
-            break;
-        case KEY_9:
-            ev->keyStr = '9';
-            break;
-        default:
-            break;
-        }
-        DISPATCH_EVENT(ev);
+/* Last key observed during polling. */
+static Key_t s_previousKey = KEY_NONE;
+
+/**
+ * @brief Convert a numeric key to its ASCII character.
+ *
+ * @param key Key identifier.
+ * @return ASCII digit, or '\0' for non-numeric keys.
+ */
+static char keyToChar(Key_t key) {
+    if (key >= KEY_0 && key <= KEY_9) {
+        return (char)('0' + (key - KEY_0));
     }
+
+    return '\0';
 }
 
-static void registerIo() { getEventloop()->registerChecker(ioRead); }
+/**
+ * @brief Create and dispatch a keypad event.
+ *
+ * @param key   Key identifier.
+ * @param state Key press/release state.
+ */
+static void dispatchKeyEvent(Key_t key, KeyState_t state) {
+    if (key == KEY_NONE) {
+        return;
+    }
 
-static void unregisterIo() { getEventloop()->unregisterChecker(ioRead); }
+    KeypadEvent* ev = (KeypadEvent*)createEvent(SM_EVENT_KEYPAD);
+    RETURN_IF_NULL(ev, ;);
+
+    ev->key    = key;
+    ev->state  = state;
+    ev->keyStr = keyToChar(key);
+
+    LOG_TRACE("Keypad event: key=%d state=%s", (int)key,
+              state == KEY_STATE_PRESSED ? "PRESSED" : "RELEASED");
+
+    DISPATCH_EVENT(ev);
+}
+
+/**
+ * @brief Poll keypad and dispatch state transition events.
+ *
+ * The device driver must report:
+ * - KEY_NONE when no key is physically pressed.
+ * - The currently held key on every poll while pressed.
+ *
+ * Duplicate states do not generate events.
+ */
+static void ioRead(void) {
+    if (__keypad == NULL) {
+        return;
+    }
+
+    OOP_CALL(__keypad, readKey);
+
+    /*
+     * KEY_NONE means there is no pending keypad event.
+     * It does NOT indicate a physical release.
+     */
+    if (__keypad->key == KEY_NONE) {
+        return;
+    }
+
+    Key_t      key   = __keypad->key;
+    KeyState_t state = __keypad->keyState;
+
+    /* Consume the pending event. */
+    __keypad->key = KEY_NONE;
+
+    dispatchKeyEvent(key, state);
+}
+
+static void registerIo(void) {
+    s_previousKey = KEY_NONE;
+    getEventloop()->registerChecker(ioRead);
+}
+
+static void unregisterIo(void) {
+    getEventloop()->unregisterChecker(ioRead);
+    s_previousKey = KEY_NONE;
+}
 
 OOP_CTOR(Keypad) {
     LOG_TRACE("Constructing keypad ...");
     self->key              = KEY_NONE;
+    self->keyState         = KEY_STATE_RELEASED;
     self->registerIo       = registerIo;
     self->unregisterIo     = unregisterIo;
     self->vtable.getKey    = getKey;

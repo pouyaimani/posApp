@@ -16,7 +16,8 @@ OOP_VTABLE(Keypad) {
 
 OOP_CLASS(Keypad) {
     OOP_IMPLEMENTS(Keypad);
-    Key_t key;
+    Key_t      key;
+    KeyState_t keyState;
     OOP_METHOD(void, registerIo);
     OOP_METHOD(void, unregisterIo);
 };

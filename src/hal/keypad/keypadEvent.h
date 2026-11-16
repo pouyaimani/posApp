@@ -25,6 +25,8 @@ typedef enum Key_t {
     KEY_POWER
 } Key_t;
 
+typedef enum { KEY_STATE_PRESSED = 0, KEY_STATE_RELEASED } KeyState_t;
+
 typedef struct {
     Key_t key;
     void (*handle)(void* arg);
@@ -34,8 +36,10 @@ const KeyHandler* findKeyHandler(KeyHandler* handler, size_t size, Key_t key);
 
 OOP_CLASS(KeypadEvent) {
     OOP_EXTENDS(Event);
-    Key_t key;
-    char  keyStr;
+
+    Key_t      key;
+    KeyState_t state;
+    char       keyStr;
 };
 
 /* ctor */

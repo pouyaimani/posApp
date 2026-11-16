@@ -181,6 +181,11 @@ static void handleEvent(InputEvent* event) {
     if (!active || !entered || !providerStarted || !manager.ctrl || !event)
         return;
     InputResult result = inputUpdate(manager.ctrl, event);
+    // if (result == INPUT_RES_FINISHED) {
+    //     ui_button_animate_press(&confirmBut);
+    // } else if (result == INPUT_RES_CANCELED) {
+    //     ui_button_animate_press(&cancelBut);
+    // }
     if (result == INPUT_RES_FINISHED || result == INPUT_RES_CANCELED) {
         finish(result, false);
         return;
