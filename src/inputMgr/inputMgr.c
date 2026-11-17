@@ -238,6 +238,7 @@ STATE_DEF_HANDLE(Input, KeypadEvent) {
     event.type       = INPUT_EV_KEYPAD;
     event.keypad     = *ev;
     handleEvent(&event);
+    OOP_CALL(manager.state, updateTimeOut);
 }
 
 /** Forward PED events only to an active PED request. */
@@ -248,6 +249,7 @@ STATE_DEF_HANDLE(Input, PedEvent) {
     event.type       = INPUT_EV_PED;
     event.ped        = *ev;
     handleEvent(&event);
+    OOP_CALL(manager.state, updateTimeOut);
 }
 
 /** Timeout is terminal cancellation with the configured timeout callback

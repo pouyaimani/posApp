@@ -254,7 +254,7 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
     /*
      * BACK_IDLE_TMO is an inactivity timeout, so user activity must restart it.
      */
-    OOP_CALL(state, setTimeOut, __menuMgr.cfg.timeout);
+    OOP_CALL(state, updateTimeOut);
 
     /*
      * Let Menu update its highlighted index for navigation keys first.

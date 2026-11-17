@@ -36,6 +36,11 @@ static void setTimeOut(State* state, uint32_t timeout) {
     STM_LOG("State time out duration = %lu is set.", timeout);
 }
 
+static void updateTimeOut(State* state, uint32_t timeout) {
+    state->timeOutRef = GET_TICK();
+    STM_LOG("State time out is updated.");
+}
+
 static bool enableTimer(State* state) {
     if (!state) {
         return false;
@@ -178,6 +183,7 @@ OOP_CTOR(State, State* parent, const char* name) {
     self->vtable.resetTimerTimeOut = resetTimerTimeOut;
     self->vtable.updateTimers      = updateTimers;
     self->vtable.setTimeOut        = setTimeOut;
+    self->vtable.updateTimeOut     = updateTimeOut;
     self->parent                   = parent;
     self->next                     = NULL;
     self->prev                     = NULL;

@@ -60,6 +60,7 @@ OOP_VTABLE(State) {
     OOP_IMETHOD(void, State, setNext, State*);
     OOP_IMETHOD(void, State, setPrev, State*);
     OOP_IMETHOD(void, State, setTimeOut, uint32_t);
+    OOP_IMETHOD(void, State, updateTimeOut);
     OOP_IMETHOD(bool, State, enableTimer);
     OOP_IMETHOD(bool, State, disableTimer);
     OOP_IMETHOD(bool, State, addTimer, StateCallback timerCb, uint32_t timeOut,
