@@ -7,6 +7,8 @@
 
 OOP_DECLARE_CLASS(Keypad)
 
+typedef void (*BeepCb)();
+
 OOP_VTABLE(Keypad) {
     OOP_IMETHOD(void, Keypad, init);
     OOP_IMETHOD(void, Keypad, readKey);
@@ -18,6 +20,8 @@ OOP_CLASS(Keypad) {
     OOP_IMPLEMENTS(Keypad);
     Key_t      key;
     KeyState_t keyState;
+    BeepCb     beep;
+    OOP_METHOD(void, setBeepCb, BeepCb beepCb);
     OOP_METHOD(void, registerIo);
     OOP_METHOD(void, unregisterIo);
 };

@@ -424,6 +424,7 @@ OOP_CTOR(StatusBar) {
     __statusBar->setInfo        = setInfo;
     __statusBar->enDateTimeMode = enDateTimeMode;
     __statusBar->setSoundVolume = setSoundVolume;
+    __statusBar->updateVolume   = updateVolume;
     enDateTimeMode();
 
     timer = TIMER_CREATE(update, SECS(2), false);

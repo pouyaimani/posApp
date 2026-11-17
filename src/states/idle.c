@@ -85,12 +85,21 @@ int removeFiles(void) {
     OOP_CALL(file(), remove, "/mtd0/tms_stage10_probe_00.bin");
 }
 
+int handleMute(void) {
+    if (settings()->terminal.devVolume)
+        settings()->terminal.devVolume = 0;
+    else
+        settings()->terminal.devVolume = sys()->maxSound;
+    statusBar()->updateVolume();
+    settings()->save();
+}
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
     {KEY_1, disconnectWifi},
     {KEY_2, NULL},
     {KEY_3, NULL},
-    {KEY_4, NULL},
+    {KEY_4, handleMute},
     {KEY_5, NULL},
     {KEY_6, NULL},
     {KEY_7, NULL},

@@ -49,6 +49,7 @@ OOP_CLASS(StatusBar) {
     OOP_METHOD(void, enDateTimeMode);
     OOP_METHOD(void, setInfo, const char*);
     OOP_METHOD(void, setSoundVolume, int);
+    OOP_METHOD(void, updateVolume);
 };
 
 OOP_CTOR(StatusBar);

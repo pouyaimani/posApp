@@ -72,6 +72,12 @@ static bool initWifiAutoConnector(void) {
     return true;
 }
 
+static void beepOnceIfNotMuted() {
+    if (settings()->terminal.devVolume) {
+        OOP_CALL(sys(), beepOnce);
+    }
+}
+
 STATE_DEF_ENTER(Startup) {
     KEYPAD_INIT();
     MAG_INIT();
@@ -110,6 +116,9 @@ STATE_DEF_ENTER(Startup) {
     OOP_CALL(sys(), setVolume, settings()->terminal.devVolume);
     OOP_CALL(sys(), setBrightness, settings()->terminal.brightness);
     statusBar();
+
+    keypad()->setBeepCb(beepOnceIfNotMuted);
+
     GOTO_IDLE();
 }
 

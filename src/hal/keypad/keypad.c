@@ -95,6 +95,10 @@ static void ioRead(void) {
     Key_t      key   = __keypad->key;
     KeyState_t state = __keypad->keyState;
 
+    if (__keypad->beep) {
+        __keypad->beep();
+    }
+
     /* Consume the pending event. */
     __keypad->key = KEY_NONE;
 
@@ -111,6 +115,8 @@ static void unregisterIo(void) {
     s_previousKey = KEY_NONE;
 }
 
+static void setBeepCb(BeepCb beepCb) { __keypad->beep = beepCb; }
+
 OOP_CTOR(Keypad) {
     LOG_TRACE("Constructing keypad ...");
     self->key              = KEY_NONE;
@@ -119,6 +125,7 @@ OOP_CTOR(Keypad) {
     self->unregisterIo     = unregisterIo;
     self->vtable.getKey    = getKey;
     self->vtable.isPressed = isPressed;
+    self->setBeepCb        = setBeepCb;
     keypadEventRegister();
     registerIo();
 }
