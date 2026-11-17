@@ -106,7 +106,7 @@ static void ui_show(void) {
     LV_SET_TEXT(inputBox.textBox, ctrl->finput);
     LV_SET_TEXT(title, ctrl->cfg.title ? ctrl->cfg.title : "");
     LV_SET_TEXT(info, ctrl->cfg.info ? ctrl->cfg.info : "");
-    LV_SHOW(inputBox.main);
+    ui_inBox_set_visible(&inputBox, true);
     LV_SHOW(ui_button_obj(&confirmBut));
     LV_SHOW(ui_button_obj(&cancelBut));
     LV_SHOW(title);
@@ -115,7 +115,7 @@ static void ui_show(void) {
 
 /** Hide the manager-owned UI. Safe to repeat after creation. */
 static void ui_hide(void) {
-    LV_HIDE(inputBox.main);
+    ui_inBox_set_visible(&inputBox, false);
     LV_HIDE(ui_button_obj(&confirmBut));
     LV_HIDE(ui_button_obj(&cancelBut));
     LV_HIDE(title);
@@ -351,6 +351,12 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
         return;
     }
 
+    if (cfg->mode == INMD_ENTER_ALPHAB) {
+        ui_inBox_setMode(&inputBox, INPUT_MODE_GENERAL);
+    } else {
+        ui_inBox_setMode(&inputBox, INPUT_MODE_NUMBERS);
+    }
+
     /* Copy first, allowing cfg to refer to this controller's existing cfg. */
     InputCfg request = *cfg;
     ctrl->cfg        = request;
@@ -391,4 +397,8 @@ InputMgr* inmgr(void) {
     ui_create();
     initialized = true;
     return &manager;
+}
+
+void updateInputModeIndicator(AlphabeticMode mode) {
+    ui_inBox_setMode(&inputBox, mode);
 }

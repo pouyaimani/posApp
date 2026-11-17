@@ -4,12 +4,23 @@
 #include "oop.h"
 #include "lvgl.h"
 
+typedef enum {
+    INPUT_MODE_GENERAL,
+    INPUT_MODE_NUMBERS,
+    INPUT_MODE_UPPERCASE,
+    INPUT_MODE_LOWERCASE
+} UiInputMode;
+
 OOP_CLASS(InputBox) {
     lv_obj_t* main;
     lv_obj_t* textBox;
-    lv_obj_t* cursorLine;
+    lv_obj_t* modeBadge;
 };
 
 void ui_inBox_create(InputBox* inBox, lv_obj_t* parent);
+
+void ui_inBox_setMode(InputBox* inBox, UiInputMode mode);
+
+void ui_inBox_set_visible(InputBox* inBox, bool visible);
 
 #endif

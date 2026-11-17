@@ -14,6 +14,8 @@ typedef struct {
 
 extern InputController keypadCtrl;
 
+static AlphebaticContext alphebCtx;
+
 static inline uint8_t maxLen(void) { return keypadCtrl.cfg.maxLen; };
 
 static const char* input  = keypadCtrl.input;
@@ -27,7 +29,11 @@ static bool isNumeric(Key_t key) {
 
 static bool poll(InputProvider* self, InputEvent* ev) {}
 
-static bool start() { return true; }
+static bool start() {
+    alphebaticInit(&alphebCtx, 1000);
+    alphebaticSetMode(&alphebCtx, ALPHABETIC_MODE_GENERAL);
+    return true;
+}
 
 static void stop() {}
 
@@ -69,7 +75,15 @@ static void handleNumbers(KeypadEvent* ev) { strcpy(finput, input); }
 
 static void handleAlphaB(KeypadEvent* ev) {
     if (ev->key != KEY_CLEAR) {
-        alphebatic()->addKey(input, maxLen(), ev->key);
+        AlphabeticEvent event =
+            alphebaticAddKey(&alphebCtx, input, maxLen(), ev->key);
+
+        if (event == ALPHABETIC_EVENT_TEXT_CHANGED) {
+            // Update LVGL text widget
+        } else if (event == ALPHABETIC_EVENT_MODE_CHANGED) {
+            // Update input-mode indicator
+            updateInputModeIndicator(alphebCtx.mode);
+        }
     }
     strcpy(finput, input);
 }

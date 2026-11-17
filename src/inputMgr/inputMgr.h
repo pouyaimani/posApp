@@ -5,6 +5,7 @@
 #include "state.h"
 #include "inputCtrl.h"
 #include "timeout.h"
+#include "utility/alphabetic.h"
 
 /** Optional adapter context for inputComplete(). Keep alive until completion.
  */
@@ -92,5 +93,7 @@ extern InputFinishCtx inFinishCtx;
 void inputComplete(InputResult result, void* userData);
 
 void inputCompleteCbOnFinish(InputResult result, void* userData);
+
+void updateInputModeIndicator(AlphabeticMode mode);
 
 #endif
