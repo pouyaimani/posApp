@@ -167,6 +167,7 @@ Logger* logger();
 #define LOGGER_ENABLE_EVL     0
 #define LOGGER_ENABLE_WAC     0
 #define LOGGER_ENABLE_EDB     1
+#define LOGGER_ENABLE_MENUMGR 1
 
 #if LOGGER_ENABLE_PED
 #define LOG_PED(...) LOG_TRACE(__VA_ARGS__)
@@ -226,6 +227,12 @@ Logger* logger();
 #define LOG_EDB(...) LOG_TRACE(__VA_ARGS__)
 #else
 #define LOG_EDB(...) ;
+#endif
+
+#if LOGGER_ENABLE_MENUMGR
+#define LOG_MENUMGR(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_MENUMGR(...) ;
 #endif
 
 #endif
