@@ -699,8 +699,10 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
     if (cfg->mode == INMD_ENTER_ALPHAB) {
         LOG_INPMGR("inputMgr.run: configuring alphanumeric input-box mode");
         ui_inBox_setMode(&inputBox, INPUT_MODE_GENERAL);
+        ui_inBox_badge_set_visible(&inputBox, true);
     } else {
         LOG_INPMGR("inputMgr.run: configuring numeric input-box mode");
+        ui_inBox_badge_set_visible(&inputBox, false);
         ui_inBox_setMode(&inputBox, INPUT_MODE_NUMBERS);
     }
 

@@ -200,11 +200,13 @@ static bool start(void) {
     LOG_TRACE("inputKeypad.start: begin, mode=%d, maxLen=%u",
               (int)keypadCtrl.cfg.mode, (unsigned)maxLen());
 
-    alphebaticInit(&alphebCtx, 1000);
-    LOG_TRACE("inputKeypad.start: alphabetic context initialized");
+    if (keypadCtrl.cfg.mode == INMD_ENTER_ALPHAB) {
+        alphebaticInit(&alphebCtx, 1000);
+        LOG_TRACE("inputKeypad.start: alphabetic context initialized");
 
-    alphebaticSetMode(&alphebCtx, ALPHABETIC_MODE_GENERAL);
-    LOG_TRACE("inputKeypad.start: alphabetic mode=GENERAL, ready");
+        alphebaticSetMode(&alphebCtx, ALPHABETIC_MODE_GENERAL);
+        LOG_TRACE("inputKeypad.start: alphabetic mode=GENERAL, ready");
+    }
     return true;
 }
 
