@@ -36,7 +36,11 @@ static void setTimeOut(State* state, uint32_t timeout) {
     STM_LOG("State time out duration = %lu is set.", timeout);
 }
 
-static void updateTimeOut(State* state, uint32_t timeout) {
+static void updateTimeOut(State* state) {
+    if (state == NULL) {
+        return;
+    }
+
     state->timeOutRef = GET_TICK();
     STM_LOG("State time out is updated.");
 }

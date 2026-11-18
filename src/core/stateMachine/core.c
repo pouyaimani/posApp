@@ -91,17 +91,25 @@ static void runCycle() {
 
     case STATE_EVENT:
         for (size_t i = 0; i < __core.qsize;) {
+            if (s->inner != STATE_EVENT) {
+                break;
+            }
+
             Event* ev = __core.queue[i];
+
             if (ev->target == s) {
-                STM_LOG("SM: Event came to %s %s", s->name, " state.");
                 OOP_CALL(ev, dispatchTo, s);
                 OOP_CALL(sys(), freeMemory, ev);
                 __core.queue[i] = __core.queue[--__core.qsize];
-                STM_LOG("SM: Event dispatched to %s %s", s->name, " state.");
             } else {
-                i++;
+                ++i;
             }
         }
+
+        if (s->inner != STATE_EVENT) {
+            break;
+        }
+
         if (s->timeout) {
             uint32_t tick = GET_TICK();
             if (tick > s->timeOutRef + s->timeout) {
@@ -116,6 +124,11 @@ static void runCycle() {
                 OOP_CALL(sys(), freeMemory, ev);
             }
         }
+
+        if (s->inner != STATE_EVENT) {
+            break;
+        }
+
         if (s->isTimerEn) {
             list_foreach(s->timerList, handleStateTimer, NULL);
         }
