@@ -34,7 +34,7 @@ static TxnTraceInfo __txnTraceInfo;
 #define DEFAULT_SHIFT_ENABLE         "0"
 #define DEFAULT_SHIFT_ACTIVE         "0"
 #define DEFAULT_MAX_AMNT_EN          "0"
-#define DEFAULT_MAX_AMNT             "999999999999/0"
+#define DEFAULT_MAX_AMNT             "999999999999"
 #define DEFAULT_DIRECT_SALE_EN       "0"
 #define DEFAULT_FIXED_AMNT_ITEM      "0"
 #define DEFAULT_FIXED_AMNT_COEF      "0"

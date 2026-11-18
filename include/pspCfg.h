@@ -71,7 +71,7 @@
 #define PSP_CFG_NAME "PNA"
 
 /* Default host and port. Host may be an IPv4/IPv6 literal or DNS name. */
-#define PSP_CFG_PRIMARY_HOST "87.107.134.151"
+#define PSP_CFG_PRIMARY_HOST "087107134151"
 #define PSP_CFG_PRIMARY_PORT 4080
 
 /* Disable failover until the PSP provides a valid secondary endpoint. */

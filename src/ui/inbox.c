@@ -98,7 +98,7 @@ void ui_inBox_create(InputBox* inBox, lv_obj_t* parent) {
 
     lv_obj_set_width(inBox->textBox, INPUT_BOX_WIDTH - 16);
 
-    lv_label_set_long_mode(inBox->textBox, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(inBox->textBox, LV_LABEL_LONG_SCROLL);
 
     lv_obj_set_style_text_font(inBox->textBox, &FONT_20, 0);
 
