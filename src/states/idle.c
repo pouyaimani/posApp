@@ -95,8 +95,12 @@ int handleMute(void) {
 
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
+    Key_t* key = (Key_t*)userData;
     switch (result) {
     case PIN_MGR_VALID:
+        if (*key == KEY_UP) {
+            SM_GOTO(getState(STATE_ID_SETTINGS));
+        }
         break;
 
     case PIN_MGR_INVALID:
@@ -140,7 +144,10 @@ static void getMerchantPin(Key_t k) {
                           verifyPin, NULL, onPinDone, &key);
 }
 
-static void goToSettings() { getMerchantPin(KEY_UP); }
+static void goToSettings() {
+    OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, getState(STATE_ID_IDLE));
+    getMerchantPin(KEY_UP);
+}
 
 static void goToLatestPrint() { getMerchantPin(KEY_DOWN); }
 
@@ -159,8 +166,8 @@ static const KeyHandler keyHandler[] = {
     {KEY_CLEAR, showDevInfo},
     {KEY_ESC, NULL},
     {KEY_FUNCTION, go2Supporter},
-    {KEY_UP, go2Supporter},
-    {KEY_DOWN, go2Supporter},
+    {KEY_UP, goToSettings},
+    {KEY_DOWN, goToLatestPrint},
 };
 
 static void cellAutoConnect() {

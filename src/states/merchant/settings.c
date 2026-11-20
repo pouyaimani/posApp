@@ -493,7 +493,7 @@ static void createUi() {
 
 STATE_DEF_ENTER(Settings) {
     createUi();
-    menuMgr()->run(settingsMenu, state->parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(settingsMenu, state->prev, &menuCfgBack2idleOBM);
 }
 
 OOP_CTOR(Settings, State* parent, const char* name) {
