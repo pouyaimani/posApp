@@ -1,29 +1,26 @@
+/*
+ * Replacement for the old Reports state implementation.
+ * Only menu navigation, input, localization and display live here.
+ * Query, aggregation, receipt construction and printing live in reportMgr.c.
+ */
 #include "merchant.h"
 #include "states/states.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
 #include "logger.h"
 #include "display.h"
-#include "eventAll.h"
 #include "ui/menu.h"
-#include "sys/sys.h"
-#include "storage/storage.h"
-#include "record/txnRecs.h"
 #include "utility/utility.h"
-#include "receipt/receiptTemplates.h"
-#include "printer/printer.h"
 #include "phrases/phrases.h"
 #include "ui/infoPage.h"
 #include "inputMgr/inputMgr.h"
-#include "record/txnQuery.h"
 #include "menuMgr/menuMgr.h"
 #include "infoMgr/infoMgr.h"
-
-static ReceiptDocType docType;
-
-static TxnQueryDsc rquery;
-
-static TxnQueryFilter qfilter;
-
-#define REPORT_RESULT_TXN(x) (x = REP_RESULT_TXN)
+#include "reportMgr/reportMgr.h"
 
 typedef enum {
     REP_ITEM_REPRINT = 0,
@@ -33,63 +30,6 @@ typedef enum {
     REP_ITEM_ALL
 } ReportsItem_t;
 
-static ReportsItem_t rItem;
-
-static SubState* subReports[REP_ITEM_ALL];
-static SubState* extractData;
-static SubState* getStartDate;
-static SubState* getStartTime;
-static SubState* getEndDate;
-static SubState* getEndTime;
-
-static State* prev;
-static State* mainMenu;
-
-static const Phrases_t reportsItemTxt[REP_ITEM_ALL] = {
-    PHRASE_REPRINT, PHRASE_DAILY_REPORT, PHRASE_SUMMARY_REPORT,
-    PHRASE_TRANACTION_DETAILS};
-
-static uint64_t            rrn;
-static uint32_t            trace;
-static QueryDateTimeFilter dtFilter;
-
-/*********************************************************************************************
- *                                                                                           *
- *                                      Helpers
- *                                                                                           *
- ********************************************************************************************/
-
-static void startReprintByTxnType(TxnType txnType) {
-    rquery.txnType = txnType;
-    queryFilterSet(&qfilter, REP_FILTER_TXN_TYPE);
-    SM_GOTO(extractData);
-}
-
-static void runReportInput(InputMode mode, const char* title, char* output,
-                           size_t outputSize, uint16_t max, SubState* next,
-                           CallBack_t cb, void* userData) {
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = next;
-    inFinishCtx.onCancel = mainMenu;
-    inFinishCtx.cb       = cb;
-    inFinishCtx.userData = userData;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = mode,
-                             .title   = title,
-                             .info    = "",
-                             .maxLen  = max,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 inputCompleteCbOnFinish, &inFinishCtx);
-
-    inmgr()->commit(output, NULL, outputSize);
-}
-
-/*********************************************************************************************
- *                                                                                           *
- *                                Re print sub state
- *                                                                                           *
- ********************************************************************************************/
 typedef enum {
     REPRINT_ALL = 0,
     REPRINT_PURCHASE,
@@ -101,408 +41,381 @@ typedef enum {
     REPRINT_END
 } PrintItem_t;
 
-static PrintItem_t pItem;
+static const Phrases_t reportsItemTxt[REP_ITEM_ALL] = {
+    PHRASE_REPRINT, PHRASE_DAILY_REPORT, PHRASE_SUMMARY_REPORT,
+    PHRASE_TRANACTION_DETAILS};
 
-void setReprintItem(int idx, void* userData) {
-    VAR_UNUSED(userData);
-    pItem = (PrintItem_t)idx;
-    LOG_TRACE("Print Item = %d", pItem);
-    switch (pItem) {
-    case REPRINT_TRACE:
-        queryFilterSet(&qfilter, REP_FILTER_TRACE);
-        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_TRACE),
-                       rquery.trace, sizeof(rquery.trace), LEN_MAX_TRACE_IN,
-                       extractData, NULL, NULL);
-        break;
-    case REPRINT_REF:
-        queryFilterSet(&qfilter, REP_FILTER_REF_NUM);
-        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_REF_NUM),
-                       rquery.refNum, sizeof(rquery.refNum), LEN_MAX_REF_NUM_IN,
-                       extractData, NULL, NULL);
-        break;
-    case REPRINT_BILL:
-        startReprintByTxnType(TXN_BILL);
-        break;
-    case REPRINT_VOUCHER:
-        startReprintByTxnType(TXN_VOUCHER);
-        break;
-    case REPRINT_PURCHASE:
-        startReprintByTxnType(TXN_PURCHASE);
-        break;
-    case REPRINT_TOPUP:
-        startReprintByTxnType(TXN_TOPUP);
-        break;
-    default:
-        if (rItem != REP_ITEM_DETAILS) {
-            SM_GOTO(extractData);
-        } else {
-            SM_GOTO(getStartDate);
-        }
-        break;
-    }
-}
-
-static SubState* startReprint;
-
+/* The indices MUST match PrintItem_t. The legacy code swapped two labels. */
 static const Phrases_t printItemTxt[REPRINT_END] = {
     PHRASE_TXN_ALL,         PHRASE_TXN_PURCHASE, PHRASE_TXN_BILL,
-    PHRASE_TXN_TOPUP,       PHRASE_TXN_VOUCHER,  PHRASE_BASED_ON_TRACE,
+    PHRASE_TXN_VOUCHER,     PHRASE_TXN_TOPUP,    PHRASE_BASED_ON_TRACE,
     PHRASE_BASED_ON_REF_NUM};
 
+static State*    mainMenu;
+static SubState* subReports[REP_ITEM_ALL];
+static SubState* extractData;
+static SubState* getStartDate;
+static SubState* getStartTime;
+static SubState* getEndDate;
+static SubState* getEndTime;
+
+static ReportsItem_t    selectedReport;
+static ReportMgrRequest request;
+static TxnQueryDsc      inputValues; /* Buffers for keypad text only. */
+
+/* These allocations preserve the ownership scheme in the original menu code.
+ * Confirm whether menuMgr takes responsibility for freeing them. */
+static Menu* reportsMenu;
 static Menu* printMenu;
 
-STATE_DEF_ENTER(RePrint) {
-    docType = DOC_TXN;
-    queryFilterSet(&qfilter, REP_FILTER_LATEST);
-    REPORT_RESULT_TXN(rquery.resMode);
-    printMenu = MEM_ALLOC(sizeof(*printMenu));
+static void resetRequest(ReportMgrOperation operation) {
+    memset(&request, 0, sizeof(request));
+    memset(&inputValues, 0, sizeof(inputValues));
+    request.operation = operation;
+    request.txnType   = TXN_ALL;
+}
+
+static SubState* newSubState(State* parent, const char* name) {
+    SubState* sub = (SubState*)MEM_ALLOC(sizeof(*sub));
+    if (sub != NULL) {
+        OOP_CALL_CTOR(State, sub, parent, name);
+    } else {
+        LOG_ERROR("reportsUI: can't allocate substate %s", name);
+    }
+    return sub;
+}
+
+static void showInputError(SubState* retry, bool isDate) {
+    infoMgrsetCommon(retry, retry);
+    infoMgr()->run(
+        INFO_ERROR, &infoFinishCtx,
+        phraseGetDef(isDate ? PHRASE_INVALID_DATE : PHRASE_INVALID_TIME), "");
+}
+
+void showReportResultError(const ReportMgrResult* result, State* prev) {
+    Phrases_t   phrase;
+    const char* detail = "";
+    switch (result->status) {
+    case REPORT_MGR_NO_RECORDS:
+        phrase = PHRASE_TXN_NOT_FND;
+        break;
+    case REPORT_MGR_INVALID_PERIOD:
+        phrase = PHRASE_INVALID_DATE_TIME;
+        break;
+    case REPORT_MGR_PRINTER_NOT_READY:
+        phrase = PHRASE_NO_RESULT;
+        /* Replace with your project's localized printer-error phrase. */
+        detail = "Printer not ready";
+        break;
+    default:
+        phrase = PHRASE_NO_RESULT;
+        break;
+    }
+    LOG_ERROR("reportsUI: status=%d, backend=%d, printer=%d, records=%llu",
+              (int)result->status, (int)result->cause,
+              (int)result->printerStatus, (unsigned long long)result->records);
+    infoMgrsetCommon(prev, prev);
+    infoMgr()->run(INFO_ERROR, &infoFinishCtx, phraseGetDef(phrase), detail);
+}
+
+static void runReportInput(InputMode mode, const char* title, char* output,
+                           size_t outputSize, uint16_t max, SubState* next,
+                           CallBack_t cb, void* userData) {
+    memset(&inFinishCtx, 0, sizeof(inFinishCtx));
+    inFinishCtx.onFinish = next;
+    inFinishCtx.onCancel = mainMenu;
+    inFinishCtx.cb       = cb;
+    inFinishCtx.userData = userData;
+
+    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
+                             .mode    = mode,
+                             .title   = title,
+                             .info    = "",
+                             .maxLen  = max,
+                             .timeout = BACK_IDLE_TMO,
+                             .tocb    = back2idle},
+                 inputCompleteCbOnFinish, &inFinishCtx);
+    inmgr()->commit(output, NULL, outputSize);
+}
+
+/** Bounded unsigned decimal parser; rejects overflow and unterminated data. */
+static bool parseU64(const char* text, size_t capacity, uint64_t* out) {
+    uint64_t value      = 0;
+    bool     foundDigit = false;
+    if (text == NULL || out == NULL || capacity == 0U) {
+        return false;
+    }
+    for (size_t i = 0; i < capacity; ++i) {
+        const unsigned char digit = (unsigned char)text[i];
+        if (digit == '\0') {
+            if (foundDigit) {
+                *out = value;
+            }
+            return foundDigit;
+        }
+        if (digit < '0' || digit > '9') {
+            return false;
+        }
+        const unsigned int n = (unsigned int)(digit - '0');
+        if (value > (UINT64_MAX - n) / 10U) {
+            return false;
+        }
+        value      = value * 10U + n;
+        foundDigit = true;
+    }
+    return false;
+}
+
+static ReportMgrStatus prepareRequest(void) {
+    uint64_t value;
+    switch (request.operation) {
+    case REPORT_MGR_REPRINT_TRACE:
+        if (!parseU64(inputValues.trace, sizeof(inputValues.trace), &value) ||
+            value > UINT32_MAX) {
+            return REPORT_MGR_INVALID_ARGUMENT;
+        }
+        request.trace = (uint32_t)value;
+        break;
+    case REPORT_MGR_REPRINT_REF:
+        if (!parseU64(inputValues.refNum, sizeof(inputValues.refNum), &value)) {
+            return REPORT_MGR_INVALID_ARGUMENT;
+        }
+        request.refNum = value;
+        break;
+    case REPORT_MGR_SUMMARY:
+    case REPORT_MGR_DETAILED:
+        if (jalaliDateStrToGregorianUint(inputValues.startDate,
+                                         &request.period.fdate) != 0 ||
+            jalaliDateStrToGregorianUint(inputValues.endDate,
+                                         &request.period.tdate) != 0 ||
+            timeStrToUint(inputValues.startTime, &request.period.ftime) != 0 ||
+            timeStrToUint(inputValues.endTime, &request.period.ttime) != 0) {
+            return REPORT_MGR_INVALID_ARGUMENT;
+        }
+        break;
+    default:
+        break;
+    }
+    return REPORT_MGR_OK;
+}
+
+/* ------------------------------ Reprint UI ------------------------------ */
+
+static void setReprintItem(int idx, void* userData) {
+    (void)userData;
+    if (idx < 0 || idx >= (int)REPRINT_END) {
+        LOG_ERROR("reportsUI: invalid print item %d", idx);
+        return;
+    }
+
+    const PrintItem_t item = (PrintItem_t)idx;
+    LOG_TRACE("reportsUI: report=%d, option=%d", (int)selectedReport, idx);
+
+    if (selectedReport == REP_ITEM_DETAILS) {
+        request.operation = REPORT_MGR_DETAILED;
+        switch (item) {
+        case REPRINT_ALL:
+            request.txnType = TXN_ALL;
+            break;
+        case REPRINT_PURCHASE:
+            request.txnType = TXN_PURCHASE;
+            break;
+        case REPRINT_BILL:
+            request.txnType = TXN_BILL;
+            break;
+        case REPRINT_VOUCHER:
+            request.txnType = TXN_VOUCHER;
+            break;
+        case REPRINT_TOPUP:
+            request.txnType = TXN_TOPUP;
+            break;
+        default:
+            return; /* Trace/ref options not displayed in detail menu. */
+        }
+        SM_GOTO(getStartDate);
+        return;
+    }
+
+    switch (item) {
+    case REPRINT_ALL:
+        request.operation = REPORT_MGR_REPRINT_LATEST;
+        break;
+    case REPRINT_PURCHASE:
+    case REPRINT_BILL:
+    case REPRINT_VOUCHER:
+    case REPRINT_TOPUP:
+        request.operation = REPORT_MGR_REPRINT_TYPE;
+        switch (item) {
+        case REPRINT_PURCHASE:
+            request.txnType = TXN_PURCHASE;
+            break;
+        case REPRINT_BILL:
+            request.txnType = TXN_BILL;
+            break;
+        case REPRINT_VOUCHER:
+            request.txnType = TXN_VOUCHER;
+            break;
+        case REPRINT_TOPUP:
+            request.txnType = TXN_TOPUP;
+            break;
+        default:
+            break;
+        }
+        break;
+    case REPRINT_TRACE:
+        request.operation = REPORT_MGR_REPRINT_TRACE;
+        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_TRACE),
+                       inputValues.trace, sizeof(inputValues.trace),
+                       LEN_MAX_TRACE_IN, extractData, NULL, NULL);
+        return;
+    case REPRINT_REF:
+        request.operation = REPORT_MGR_REPRINT_REF;
+        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_REF_NUM),
+                       inputValues.refNum, sizeof(inputValues.refNum),
+                       LEN_MAX_REF_NUM_IN, extractData, NULL, NULL);
+        return;
+    default:
+        return;
+    }
+    SM_GOTO(extractData);
+}
+
+static bool startPrintMenu(State* parent, uint8_t count) {
+    printMenu = (Menu*)MEM_ALLOC(sizeof(*printMenu));
+    if (printMenu == NULL) {
+        LOG_ERROR("reportsUI: can't allocate print menu");
+        return false;
+    }
     ui_menu_create(printMenu, disp()->screen);
-    for (uint8_t i = 0; i < REPRINT_END; i++) {
+    for (uint8_t i = 0; i < count; ++i) {
         ui_menu_addItem(printMenu, phraseGetDef(printItemTxt[i]),
                         LV_TEXT_ALIGN_RIGHT, NULL, setReprintItem, NULL);
     }
-    menuMgr()->run(printMenu, state->parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(printMenu, parent, &menuCfgBack2idleOBM);
+    return true;
+}
+
+STATE_DEF_ENTER(RePrint) {
+    resetRequest(REPORT_MGR_REPRINT_LATEST);
+    if (!startPrintMenu(state->parent, REPRINT_END)) {
+        SM_GOTO(mainMenu);
+    }
 }
 
 static void RePrint(State* parent) {
-    subReports[REP_ITEM_REPRINT] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReports[REP_ITEM_REPRINT], parent, "reprint");
-    subReports[REP_ITEM_REPRINT]->vtable.enter = STATE_ENTER(RePrint);
+    SubState* sub                = newSubState(parent, "reprint");
+    subReports[REP_ITEM_REPRINT] = sub;
+    if (sub != NULL) {
+        sub->vtable.enter = STATE_ENTER(RePrint);
+    }
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                                Daily reports sub state
- *                                                                                           *
- ********************************************************************************************/
+/* ------------------------------- Reports UI ----------------------------- */
 
 STATE_DEF_ENTER(DailyReport) {
-    docType = DOC_DAILY_REPORT;
-    queryFilterSet(&qfilter, REP_FILTER_DATE_TIME);
-    dtFilter.fdate = OOP_CALL(sys(), getDate);
-    dtFilter.tdate = OOP_CALL(sys(), getDate);
-    dtFilter.ftime = 0;
-    dtFilter.ttime = 235959;
+    resetRequest(REPORT_MGR_DAILY);
     SM_GOTO(extractData);
 }
 
 static void DailyReport(State* parent) {
-    subReports[REP_ITEM_DAILY] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReports[REP_ITEM_DAILY], parent, "daily reports");
-    subReports[REP_ITEM_DAILY]->vtable.enter = STATE_ENTER(DailyReport);
+    SubState* sub              = newSubState(parent, "daily report");
+    subReports[REP_ITEM_DAILY] = sub;
+    if (sub != NULL) {
+        sub->vtable.enter = STATE_ENTER(DailyReport);
+    }
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                                Summary report sub state
- *                                                                                           *
- ********************************************************************************************/
-
 STATE_DEF_ENTER(SummaryReport) {
-    docType = DOC_SUMMARY_REPORT;
-    queryFilterSet(&qfilter, REP_FILTER_DATE_TIME);
+    resetRequest(REPORT_MGR_SUMMARY);
     SM_GOTO(getStartDate);
 }
 
 static void SummaryReport(State* parent) {
-    subReports[REP_ITEM_SUMMARY] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReports[REP_ITEM_SUMMARY], parent,
-                  "summary report");
-    subReports[REP_ITEM_SUMMARY]->vtable.enter = STATE_ENTER(SummaryReport);
-}
-
-/*********************************************************************************************
- *                                                                                           *
- *                                Detail report sub state
- *                                                                                           *
- ********************************************************************************************/
-STATE_DEF_ENTER(DetailsReport) {
-    docType = DOC_DETAILED_REPORT;
-    queryFilterSet(&qfilter, REP_FILTER_DATE_TIME);
-    printMenu = MEM_ALLOC(sizeof(*printMenu));
-    ui_menu_create(printMenu, disp()->screen);
-    for (uint8_t i = 0; i < REPRINT_TRACE; i++) {
-        ui_menu_addItem(printMenu, phraseGetDef(printItemTxt[i]),
-                        LV_TEXT_ALIGN_RIGHT, NULL, setReprintItem, NULL);
+    SubState* sub                = newSubState(parent, "summary report");
+    subReports[REP_ITEM_SUMMARY] = sub;
+    if (sub != NULL) {
+        sub->vtable.enter = STATE_ENTER(SummaryReport);
     }
-    menuMgr()->run(printMenu, state->parent, &menuCfgBack2idleOBM);
 }
 
-STATE_DEF_EXIT(DetailsReport) {}
-
-STATE_DEF_HANDLE(DetailsReport, KeypadEvent) {}
+STATE_DEF_ENTER(DetailsReport) {
+    resetRequest(REPORT_MGR_DETAILED);
+    if (!startPrintMenu(state->parent, REPRINT_TRACE)) {
+        SM_GOTO(mainMenu);
+    }
+}
 
 static void DetailsReport(State* parent) {
-    subReports[REP_ITEM_DETAILS] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReports[REP_ITEM_DETAILS], parent, "details reprt");
-    subReports[REP_ITEM_DETAILS]->vtable.enter = STATE_ENTER(DetailsReport);
-    subReports[REP_ITEM_DETAILS]->vtable.exit  = STATE_EXIT(DetailsReport);
-    subReports[REP_ITEM_DETAILS]->vtable.handleKeypad =
-        STATE_HANDLE(DetailsReport, KeypadEvent);
+    SubState* sub                = newSubState(parent, "detailed report");
+    subReports[REP_ITEM_DETAILS] = sub;
+    if (sub != NULL) {
+        sub->vtable.enter = STATE_ENTER(DetailsReport);
+    }
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                                Get Start Date sub state
- *                                                                                           *
- ********************************************************************************************/
+/* ---------------------- Jalali date/time input UI ----------------------- */
 
-static void validateFdate(void* userData) {
-    if (jalaliDateStrToGregorianUint(rquery.startDate, &dtFilter.fdate) != 0) {
-        /* invalid start date */
-        infoMgrsetCommon(getStartDate, getStartDate);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INVALID_DATE), "");
-        return;
+static void validateStartDate(void* userData) {
+    (void)userData;
+    if (jalaliDateStrToGregorianUint(inputValues.startDate,
+                                     &request.period.fdate) != 0) {
+        showInputError(getStartDate, true);
     }
 }
 
 STATE_DEF_ENTER(GetStartDate) {
     runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_FROM_DATE),
-                   rquery.startDate, sizeof(rquery.startDate), LEN_MAX_DATE_IN,
-                   getStartTime, validateFdate, NULL);
+                   inputValues.startDate, sizeof(inputValues.startDate),
+                   LEN_MAX_DATE_IN, getStartTime, validateStartDate, NULL);
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                               Get End Date sub state
- *                                                                                           *
- ********************************************************************************************/
-
-static void validateEdate(void* userData) {
-    if (jalaliDateStrToGregorianUint(rquery.endDate, &dtFilter.tdate) != 0) {
-        /* invalid start date */
-        infoMgrsetCommon(getEndDate, getEndDate);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INVALID_DATE), "");
-        return;
-    }
-}
-
-STATE_DEF_ENTER(GetEndDate) {
-    runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_TO_DATE),
-                   rquery.endDate, sizeof(rquery.endDate), LEN_MAX_DATE_IN,
-                   getEndTime, validateEdate, NULL);
-}
-
-/*********************************************************************************************
- *                                                                                           *
- *                               Get Start Time sub state
- *                                                                                           *
- ********************************************************************************************/
-
-static void validateStime(void* userData) {
-    if (timeStrToUint(rquery.startTime, &dtFilter.ftime) != 0) {
-        /* invalid start date */
-        infoMgrsetCommon(getStartTime, getStartTime);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INVALID_TIME), "");
-        return;
+static void validateStartTime(void* userData) {
+    (void)userData;
+    if (timeStrToUint(inputValues.startTime, &request.period.ftime) != 0) {
+        showInputError(getStartTime, false);
     }
 }
 
 STATE_DEF_ENTER(GetStartTime) {
     runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_FROM_TIME),
-                   rquery.startTime, sizeof(rquery.startTime), LEN_MAX_TIME_IN,
-                   getEndDate, validateStime, NULL);
+                   inputValues.startTime, sizeof(inputValues.startTime),
+                   LEN_MAX_TIME_IN, getEndDate, validateStartTime, NULL);
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                               Get End Time sub state
- *                                                                                           *
- ********************************************************************************************/
+static void validateEndDate(void* userData) {
+    (void)userData;
+    if (jalaliDateStrToGregorianUint(inputValues.endDate,
+                                     &request.period.tdate) != 0) {
+        showInputError(getEndDate, true);
+    }
+}
 
-static void validateEtime(void* userData) {
-    if (timeStrToUint(rquery.endTime, &dtFilter.ttime) != 0) {
-        /* invalid start date */
-        infoMgrsetCommon(getEndTime, getEndTime);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INVALID_TIME), "");
-        return;
+STATE_DEF_ENTER(GetEndDate) {
+    runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_TO_DATE),
+                   inputValues.endDate, sizeof(inputValues.endDate),
+                   LEN_MAX_DATE_IN, getEndTime, validateEndDate, NULL);
+}
+
+static void validateEndTime(void* userData) {
+    (void)userData;
+    if (timeStrToUint(inputValues.endTime, &request.period.ttime) != 0) {
+        showInputError(getEndTime, false);
     }
 }
 
 STATE_DEF_ENTER(GetEndTime) {
-    if (jalaliDateStrToGregorianUint(rquery.endDate, &dtFilter.tdate) != 0) {
-        /* invalid start date */
-        infoMgrsetCommon(getEndDate, getEndDate);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INVALID_DATE), "");
-        return;
-    }
     runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_TO_TIME),
-                   rquery.endTime, sizeof(rquery.endTime), LEN_MAX_TIME_IN,
-                   extractData, validateEtime, NULL);
+                   inputValues.endTime, sizeof(inputValues.endTime),
+                   LEN_MAX_TIME_IN, extractData, validateEndTime, NULL);
 }
 
-/*********************************************************************************************
- *                                                                                           *
- *                               extract data sub state
- *                                                                                           *
- ********************************************************************************************/
-
-typedef ErrorDsc_t (*ExtractHandlerFn)(ReceiptData* rec, QueryOperator* op);
-
-typedef struct {
-    ReceiptDocType   doc;
-    ExtractHandlerFn handler;
-} ExtractHandler;
-
-static bool handleTxnExtractedData(const TxnData* txn, void* userData) {
-    logTxnCore(txn);
-    ReceiptData* data = (ReceiptData*)userData;
-    memcpy(&data->txn, txn, sizeof(*txn));
-    Receipt  rec;
-    Result_t res = buildReceipt(&rec, data);
-    RETURN_VALUE_IF_NOT(res.err, ERR_DSC_OK, ;, false);
-    res = OOP_CALL(&rec, flush);
-    LOG_VALUE_IF_NOT(res.err, ERR_DSC_OK, ;);
-    OOP_CALL(&rec, destroy);
-    return true;
-}
-
-static bool handleSummaryExtractedData(TxnType               txnType,
-                                       const AggDataSummary* aggDataSum,
-                                       void*                 userData) {
-    ReceiptElements* recElm = (ReceiptElements*)userData;
-    recElm->builder(recElm->receipt, recElm->data);
-    for (size_t i = 0; i < aggDataSum->txnCount; i++) {
-        LOG_TRACE("aggregate: txn type = %d, txn count = %llu, txn sum = %llu",
-                  aggDataSum->data[i].txn, aggDataSum->data[i].count,
-                  aggDataSum->data[i].sum);
-        recElm->data->summaryBody.txnType = aggDataSum->data[i].txn;
-        recElm->data->summaryBody.count   = aggDataSum->data[i].count;
-        recElm->data->summaryBody.amntSum = aggDataSum->data[i].sum;
-        recElm->builder(recElm->receipt, recElm->data);
-    }
-    return true;
-}
-
-static bool handleDetailedExtractedData(const TxnData* txn, void* userData) {
-    ReceiptElements* recElm = (ReceiptElements*)userData;
-    memcpy(&recElm->data->txn, txn, sizeof(*txn));
-    recElm->builder(recElm->receipt, recElm->data);
-    return true;
-}
-
-static int8_t checkPrinterStatus() {
-    PrinterStatus_t st = OOP_CALL(printer(), getStatus);
-    if (st == PRNT_STAT_READY) {
-        return ERR_OK;
-    }
-    if (st == PRNT_STAT_NO_PAPER) {
-
-    } else if (st == PRNT_STAT_OVER_HEAT) {
-
-    } else {
-    }
-}
-
-static ErrorDsc_t handleTxnExtracting(ReceiptData* rec, QueryOperator* op) {
-    Result_t res = txnrecord()->select(op, handleTxnExtractedData, (void*)rec);
-    return res.err;
-}
-
-static ErrorDsc_t handleSummaryExtracting(ReceiptData*   recData,
-                                          QueryOperator* op) {
-    recData->summaryHeader.dateFrom = dtFilter.fdate;
-    recData->summaryHeader.dateTo   = dtFilter.tdate;
-    recData->summaryHeader.timeFrom = dtFilter.ftime;
-    recData->summaryHeader.timeTo   = dtFilter.ttime;
-    recData->summaryHeader.dateNow  = OOP_CALL(sys(), getDate);
-    recData->summaryHeader.timeNow  = OOP_CALL(sys(), getTime);
-    Receipt         receipt;
-    ReceiptElements recElm = {.data    = recData,
-                              .receipt = &receipt,
-                              .builder = getReceiptBuilder(&receipt, recData)};
-    Result_t        res    = txnrecord()->aggregate(
-        op, TXN_ALL, handleSummaryExtractedData, (void*)&recElm);
-    if (res.err == ERR_DSC_OK) {
-        OOP_CALL(&receipt, addFooter);
-        res = OOP_CALL(&receipt, flush);
-    }
-    OOP_CALL(&receipt, destroy);
-    return res.err;
-}
-
-static ErrorDsc_t handleDetailExtracting(ReceiptData*   recData,
-                                         QueryOperator* op) {
-    recData->detailedHeader.dateFrom = dtFilter.fdate;
-    recData->detailedHeader.dateTo   = dtFilter.tdate;
-    recData->detailedHeader.timeFrom = dtFilter.ftime;
-    recData->detailedHeader.timeTo   = dtFilter.ttime;
-    recData->detailedHeader.dateNow  = OOP_CALL(sys(), getDate);
-    recData->detailedHeader.timeNow  = OOP_CALL(sys(), getTime);
-    Receipt         receipt;
-    ReceiptElements recElm = {.data    = recData,
-                              .receipt = &receipt,
-                              .builder = getReceiptBuilder(&receipt, recData)};
-    Result_t        res =
-        txnrecord()->select(op, handleDetailedExtractedData, (void*)&recElm);
-    if (res.err == ERR_DSC_OK) {
-        OOP_CALL(&receipt, addFooter);
-        res = OOP_CALL(&receipt, flush);
-    }
-    OOP_CALL(&receipt, destroy);
-    return res.err;
-}
-
-static const ExtractHandler exTemplates[] = {
-    /******************************************************************/
-    /*Txn Reports*/
-    /******************************************************************/
-    {.doc = DOC_TXN, .handler = handleTxnExtracting},
-    /******************************************************************/
-    /*Summary Reports*/
-    /******************************************************************/
-    {.doc = DOC_SUMMARY_REPORT, .handler = handleSummaryExtracting},
-    /******************************************************************/
-    /*Daily Reports*/
-    /******************************************************************/
-    {.doc = DOC_DAILY_REPORT, .handler = handleSummaryExtracting},
-    /******************************************************************/
-    /*Detialed Reports*/
-    /******************************************************************/
-    {.doc = DOC_DETAILED_REPORT, .handler = handleDetailExtracting},
-};
-
-const ExtractHandler* findExtracter(ReceiptDocType doc) {
-    for (size_t i = 0; i < ARRAY_SIZE(exTemplates); i++) {
-        if (exTemplates[i].doc == doc) {
-            return &exTemplates[i];
-        }
-    }
-    return NULL;
-}
+/* ----------------------------- Execute UI ------------------------------- */
 
 STATE_DEF_ENTER(ExtractData) {
-    if (queryFilterIsSet(qfilter, REP_FILTER_DATE_TIME)) {
-        if (compareDateTimeUint(dtFilter.fdate, dtFilter.ftime, dtFilter.tdate,
-                                dtFilter.ttime) > 0) {
-
-            /* FROM > TO */
-            infoMgrsetCommon(getEndDate, getEndDate);
-            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                           phraseGetDef(PHRASE_INVALID_DATE_TIME), "");
-            return;
-        }
-    }
-
-    ReceiptData recData;
-    recData.headerApplied = false;
-    recData.type          = docType;
-    LOG_TRACE("Extract report data: doc type = %d", docType);
-    LOG_TRACE("start date = %s, start time = %s, end date = %s, end time = %s",
-              rquery.startDate, rquery.startTime, rquery.endDate,
-              rquery.endTime);
-
-    QueryOperator op;
-    Result_t      res = txnquery()->init(&op);
-    if (res.err != ERR_DSC_OK) {
-        LOG_ERROR("query initialization failed.");
-        txnquery()->close(&op);
-        SM_GOTO(mainMenu);
+    const ReportMgrStatus validation = prepareRequest();
+    if (validation != REPORT_MGR_OK) {
+        const ReportMgrResult error = {.status = validation};
+        showReportResultError(&error, mainMenu);
         return;
     }
 
@@ -510,75 +423,45 @@ STATE_DEF_ENTER(ExtractData) {
               phraseGetDef(PHRASE_PLEASE_WAIT));
     infoPage()->forceUpdate();
 
-    STRING_TO_U64(rquery.refNum, &rrn);
-    STRING_TO_U32(rquery.trace, &trace);
-    STRING_TO_U64(rquery.refNum, &rrn);
-
-    LOG_TRACE("fdate = %lu, ftime = %lu, tdate = %lu, ttime = %lu,",
-              dtFilter.fdate, dtFilter.ftime, dtFilter.tdate, dtFilter.ttime);
-
-    applyFilter(REP_FILTER_DATE_TIME, qfilter, &op, &dtFilter);
-    applyFilter(REP_FILTER_REF_NUM, qfilter, &op, &rrn);
-    applyFilter(REP_FILTER_TRACE, qfilter, &op, &trace);
-    applyFilter(REP_FILTER_TXN_TYPE, qfilter, &op, &rquery.txnType);
-    applyFilter(REP_FILTER_LATEST, qfilter, &op, NULL);
-
-    ExtractHandler* extracter = findExtracter(docType);
-    if (!extracter) {
-        LOG_TRACE("extracter not found");
-        infoMgrsetCommon(getEndDate, mainMenu);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_TXN_NOT_FND), "");
-        return;
-    }
-    res.err = extracter->handler(&recData, &op);
-    txnquery()->close(&op);
+    const ReportMgrResult result = reportMgrRun(&request);
     infoPage()->hide();
-    if (res.err != ERR_DSC_OK) {
-        infoMgrsetCommon(mainMenu, mainMenu);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_TXN_NOT_FND), "");
+
+    if (result.status != REPORT_MGR_OK) {
+        showReportResultError(&result, mainMenu);
         return;
     }
     SM_GOTO(mainMenu);
 }
 
-STATE_DEF_HANDLE(ExtractData, KeypadEvent) {
-    if (ev->key == KEY_ESC) {
-        infoMgrsetCommon(prev, prev);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_NO_RESULT), "");
+static void ExtractData(State* parent) {
+    extractData = newSubState(parent, "extract data");
+    if (extractData != NULL) {
+        extractData->vtable.enter = STATE_ENTER(ExtractData);
     }
 }
 
-static void ExtractData(State* parent) {
-    extractData = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, extractData, parent, "extract data");
-    extractData->vtable.enter        = STATE_ENTER(ExtractData);
-    extractData->vtable.handleKeypad = STATE_HANDLE(ExtractData, KeypadEvent);
-}
-
-/*********************************************************************************************
- *                                                                                           *
- *                               Settings sub state
- *                                                                                           *
- ********************************************************************************************/
-static Menu* reportsMenu;
+/* ----------------------------- Root Reports ----------------------------- */
 
 static void setReportItem(int idx, void* userData) {
-    VAR_UNUSED(userData);
-    rItem = (PrintItem_t)idx;
-    prev  = subReports[rItem];
+    (void)userData;
+    if (idx >= 0 && idx < (int)REP_ITEM_ALL) {
+        selectedReport = (ReportsItem_t)idx;
+    }
 }
 
 STATE_DEF_ENTER(Reports) {
-    queryFilterClear(&qfilter);
-    reportsMenu = MEM_ALLOC(sizeof(*reportsMenu));
+    reportsMenu = (Menu*)MEM_ALLOC(sizeof(*reportsMenu));
+    if (reportsMenu == NULL) {
+        LOG_ERROR("reportsUI: can't allocate reports menu");
+        return;
+    }
     ui_menu_create(reportsMenu, disp()->screen);
-    for (uint8_t i = 0; i < REP_ITEM_ALL; i++) {
-        ui_menu_addItem(reportsMenu, phraseGetDef(reportsItemTxt[i]),
-                        LV_TEXT_ALIGN_RIGHT, subReports[i], setReportItem,
-                        (void*)(uintptr_t)i);
+    for (uint8_t i = 0; i < REP_ITEM_ALL; ++i) {
+        if (subReports[i] != NULL) {
+            ui_menu_addItem(reportsMenu, phraseGetDef(reportsItemTxt[i]),
+                            LV_TEXT_ALIGN_RIGHT, subReports[i], setReportItem,
+                            (void*)(uintptr_t)i);
+        }
     }
     menuMgr()->run(reportsMenu, state->parent, &menuCfgBack2idleOBM);
 }
@@ -594,19 +477,17 @@ OOP_CTOR(Reports, State* parent, const char* name) {
     DetailsReport(self);
     ExtractData(self);
 
-    getStartDate = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, getStartDate, parent, "get Start Date");
-    getStartDate->vtable.enter = STATE_ENTER(GetStartDate);
-
-    getStartTime = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, getStartTime, parent, "get Start Time");
-    getStartTime->vtable.enter = STATE_ENTER(GetStartTime);
-
-    getEndDate = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, getEndDate, parent, "get End Date");
-    getEndDate->vtable.enter = STATE_ENTER(GetEndDate);
-
-    getEndTime = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, getEndTime, parent, "get End Time");
-    getEndTime->vtable.enter = STATE_ENTER(GetEndTime);
+    /* Make date/time inputs children of Reports, just like extractData. */
+    getStartDate = newSubState(self, "get start date");
+    getStartTime = newSubState(self, "get start time");
+    getEndDate   = newSubState(self, "get end date");
+    getEndTime   = newSubState(self, "get end time");
+    if (getStartDate != NULL)
+        getStartDate->vtable.enter = STATE_ENTER(GetStartDate);
+    if (getStartTime != NULL)
+        getStartTime->vtable.enter = STATE_ENTER(GetStartTime);
+    if (getEndDate != NULL)
+        getEndDate->vtable.enter = STATE_ENTER(GetEndDate);
+    if (getEndTime != NULL)
+        getEndTime->vtable.enter = STATE_ENTER(GetEndTime);
 }

@@ -31,6 +31,7 @@
 #include "wifiMgr/wifiAutoConnector.h"
 #include "ui/splash.h"
 #include "pinMgr/pinMgr.h"
+#include "reportMgr/reportMgr.h"
 
 #define MENU_BAR_HEIGHT 46
 
@@ -47,6 +48,8 @@ static UiMenuReveal   menuIcon;
 
 static Timer*    timer;
 static SwipeHint swipe;
+
+void showReportResultError(const ReportMgrResult* result, State* prev);
 
 static int8_t printDevInfo() {
     ReceiptData receiptData = {.type = DOC_DEVICE_INFO};
@@ -93,6 +96,20 @@ int handleMute(void) {
     settings()->save();
 }
 
+static void reprint() {
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_EXTRACTING_DATA),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
+    infoPage()->forceUpdate();
+    ReportMgrResult result = reportMgrReprintLatest();
+    infoPage()->hide();
+
+    if (result.status != REPORT_MGR_OK) {
+        showReportResultError(&result, getState(STATE_ID_IDLE));
+        return;
+    }
+    SM_GOTO(getState(STATE_ID_IDLE));
+}
+
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
     Key_t* key = (Key_t*)userData;
@@ -100,6 +117,8 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
     case PIN_MGR_VALID:
         if (*key == KEY_UP) {
             SM_GOTO(getState(STATE_ID_SETTINGS));
+        } else if (*key == KEY_DOWN) {
+            reprint();
         }
         break;
 

@@ -66,7 +66,7 @@ static int8_t receiptSectionTerminalInfo(Receipt* rec) {
 
 static int8_t receiptSectionBankName(Receipt* rec, const char* pan) {
     RETURN_VALUE_IF_NULL(pan, ;, ERR_NOK);
-    LOG_TRACE("Receipt: extracting bank name for pan = %s", pan);
+    LOG_TRACE("Receipt: extracting bank name from PAN");
     DEFINE_STRING(bin, LEN_MAX_BIN + 1);
     extractBin(pan, bin, sizeof(bin), LEN_MAX_BIN);
     DEFINE_STRING(maskedPan, LEN_MAX_PAN + 1);
@@ -452,10 +452,12 @@ static int8_t buildLogonReceipt(Receipt* rec, ReceiptData* data) {
         OOP_CALL(rec, addTextWithBorder, REC_FONT_REGULAR, 1, row), ERR_OK, ;
         , ERR_NOK);
     DEFINE_STRING(kcv, 8);
-    DEFINE_STRING(skcv, 8);
+    DEFINE_STRING(skcv, 16);
     // KCV Master
     OOP_CALL(ped(), getKcv, PED_KEY_MASTER, kcv, sizeof(kcv));
-    sprintf(skcv, "%02X-%02X-%02X-%02X", kcv[0], kcv[1], kcv[2], kcv[3]);
+    snprintf(skcv, sizeof(skcv), "%02X-%02X-%02X-%02X", (unsigned char)kcv[0],
+             (unsigned char)kcv[1], (unsigned char)kcv[2],
+             (unsigned char)kcv[3]);
     RecColumn_t row1[] = {
         {skcv, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_KEY_MASTER), LV_TEXT_ALIGN_RIGHT, 2}};
@@ -466,7 +468,9 @@ static int8_t buildLogonReceipt(Receipt* rec, ReceiptData* data) {
 
     // KCV Pin
     OOP_CALL(ped(), getKcv, PED_KEY_PIN, kcv, sizeof(kcv));
-    sprintf(skcv, "%02X-%02X-%02X-%02X", kcv[0], kcv[1], kcv[2], kcv[3]);
+    snprintf(skcv, sizeof(skcv), "%02X-%02X-%02X-%02X", (unsigned char)kcv[0],
+             (unsigned char)kcv[1], (unsigned char)kcv[2],
+             (unsigned char)kcv[3]);
     RecColumn_t row2[] = {
         {skcv, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_KEY_PIN), LV_TEXT_ALIGN_RIGHT, 2}};
@@ -477,7 +481,9 @@ static int8_t buildLogonReceipt(Receipt* rec, ReceiptData* data) {
 
     // KCV Mac
     OOP_CALL(ped(), getKcv, PED_KEY_MAC, kcv, sizeof(kcv));
-    sprintf(skcv, "%02X-%02X-%02X-%02X", kcv[0], kcv[1], kcv[2], kcv[3]);
+    snprintf(skcv, sizeof(skcv), "%02X-%02X-%02X-%02X", (unsigned char)kcv[0],
+             (unsigned char)kcv[1], (unsigned char)kcv[2],
+             (unsigned char)kcv[3]);
     RecColumn_t row3[] = {
         {skcv, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_KEY_MAC), LV_TEXT_ALIGN_RIGHT, 2}};
@@ -488,7 +494,9 @@ static int8_t buildLogonReceipt(Receipt* rec, ReceiptData* data) {
 
     // KCV Data
     OOP_CALL(ped(), getKcv, PED_KEY_DATA, kcv, sizeof(kcv));
-    sprintf(skcv, "%02X-%02X-%02X-%02X", kcv[0], kcv[1], kcv[2], kcv[3]);
+    snprintf(skcv, sizeof(skcv), "%02X-%02X-%02X-%02X", (unsigned char)kcv[0],
+             (unsigned char)kcv[1], (unsigned char)kcv[2],
+             (unsigned char)kcv[3]);
     RecColumn_t row4[] = {
         {skcv, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_KEY_PIN), LV_TEXT_ALIGN_RIGHT, 2}};
@@ -552,6 +560,7 @@ static int8_t buildNetSpec(Receipt* rec, ReceiptData* data) {
                           {phraseGetDef(PHRASE_IMEI), LV_TEXT_ALIGN_RIGHT, 1}};
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row4), ERR_OK, ;, ERR_NOK);
+    return ERR_OK;
 }
 
 static int8_t buildCfgReceipt(Receipt* rec, ReceiptData* data) {
@@ -837,59 +846,101 @@ static void handleError(Result_t res) {
     }
 }
 
+/* Resolve the builder BEFORE creating the receipt. A NULL builder therefore
+ * never leaves a live receipt that the caller cannot safely destroy. */
 ReceiptBuilder getReceiptBuilder(Receipt* rec, ReceiptData* data) {
-    RETURN_VALUE_IF_NULL(rec, ;, NULL);
-    RETURN_VALUE_IF_NULL(data, ;, NULL);
-    RETURN_VALUE_IF_NOT(createReceipt(rec), ERR_OK, ;, NULL);
-    LOG_TRACE("Digital receipt: amount = %llu", data->txn.core.amount);
+    if (rec == NULL || data == NULL) {
+        return NULL;
+    }
+
+    ReceiptBuilder builder = NULL;
     if (data->type == DOC_TXN) {
         switch (data->txn.core.txnType) {
         case TXN_LOGON:
-            return buildLogonReceipt;
+            builder = buildLogonReceipt;
+            break;
         case TXN_CFG:
-            return buildCfgReceipt;
+            builder = buildCfgReceipt;
+            break;
         case TXN_PURCHASE:
-            return buildPurchaseReceipt;
+            builder = buildPurchaseReceipt;
+            break;
         case TXN_KAHROBA_PURCHASE:
-            return buildKahrobaPurchaseReceipt;
+            builder = buildKahrobaPurchaseReceipt;
+            break;
         case TXN_BILL:
-            return buildBillReceipt;
+            builder = buildBillReceipt;
+            break;
         case TXN_TOPUP:
-            return buildTopupReceipt;
+            builder = buildTopupReceipt;
+            break;
         case TXN_BALANCE:
-            return buildBalanceReceipt;
+            builder = buildBalanceReceipt;
+            break;
         case TXN_KAHROBA_BALANCE:
-            return buildKahrobaBalanceReceipt;
+            builder = buildKahrobaBalanceReceipt;
+            break;
         case TXN_PAY:
-            return buildPaymentReceipt;
+            builder = buildPaymentReceipt;
+            break;
+        /* TXN_VOUCHER: no confirmed complete voucher receipt builder. */
         default:
-            return NULL;
+            break;
         }
     } else {
         switch (data->type) {
-        case DOC_DAILY_REPORT:
-            return buildSumRepReceipt;
+        case DOC_DAILY_REPORT: /* Legacy behavior: daily = summary. */
         case DOC_SUMMARY_REPORT:
-            return buildSumRepReceipt;
+            builder = buildSumRepReceipt;
+            break;
         case DOC_DETAILED_REPORT:
-            return buildDetailRepReceipt;
+            builder = buildDetailRepReceipt;
+            break;
         case DOC_DEVICE_INFO:
-            return buildDevInfoReceipt;
+            builder = buildDevInfoReceipt;
+            break;
         default:
-            return NULL;
+            break;
         }
     }
-    return NULL;
+
+    if (builder == NULL) {
+        LOG_ERROR("Receipt: unsupported doc=%d txnType=%d", (int)data->type,
+                  (int)data->txn.core.txnType);
+        return NULL;
+    }
+
+    /* A successful createReceipt() transfers destroy() responsibility to the
+     * caller; a failed create must clean its own partial resources. */
+    if (createReceipt(rec) != ERR_OK) {
+        LOG_ERROR("Receipt: createReceipt failed");
+        return NULL;
+    }
+    return builder;
 }
 
 Result_t buildReceipt(Receipt* rec, ReceiptData* data) {
     Result_t res = {.err = ERR_DSC_OK};
-    RETURN_VALUE_IF_NULL(rec, res.err = ERR_DSC_INVALID_ARG;, res);
-    RETURN_VALUE_IF_NULL(data, res.err = ERR_DSC_INVALID_ARG;, res);
-    ReceiptBuilder builder = getReceiptBuilder(rec, data);
+    if (rec == NULL || data == NULL) {
+        res.err = ERR_DSC_INVALID_ARG;
+        return res;
+    }
 
-    RETURN_VALUE_IF_NULL(builder, res.err = ERR_DSC_NOT_SUPPORTED;, res);
-    RETURN_VALUE_IF_NOT(builder(rec, data), ERR_OK, ;, res);
+    ReceiptBuilder builder = getReceiptBuilder(rec, data);
+    if (builder == NULL) {
+        res.err = ERR_DSC_NOT_SUPPORTED;
+        return res;
+    }
+
+    const int8_t buildStatus = builder(rec, data);
+    if (buildStatus != ERR_OK) {
+        LOG_ERROR("Receipt: build failed, rc=%d", (int)buildStatus);
+        /* A failed build is not a usable receipt; release it here.
+         * TODO: introduce a dedicated ERR_DSC_RECEIPT_BUILD in ErrorDsc_t.
+         * ERR_DSC_PRINTER is a fallback from the currently supplied codes. */
+        OOP_CALL(rec, destroy);
+        res.err = ERR_DSC_PRINTER;
+    }
     return res;
 }
 
@@ -1009,7 +1060,6 @@ static void DigRecfillCommon(TxnData* data) {
     lv_label_set_text(digitalReceipt.detailValue[1], refTrace);
     lv_label_set_text(digitalReceipt.detailTitle[2], bankNameGetDef(bin));
     lv_label_set_text(digitalReceipt.detailValue[2], maskedPan);
-    return ERR_OK;
 }
 
 static int8_t digRecBuildFailure(const TxnData* data) {
@@ -1090,7 +1140,11 @@ static int8_t digRecBuildBalance(const TxnData* data) {
 }
 
 Result_t showDigitalRec(TxnData* data) {
-    /* After checking data for NULL: */
+    Result_t res = {.err = ERR_DSC_OK};
+    if (data == NULL) {
+        res.err = ERR_DSC_INVALID_ARG;
+        return res;
+    }
     LOG_TRACE("DigitalRec: before initialization; data=%p, pan buffer=%p",
               (void*)data, (void*)data->core.pan);
 
@@ -1134,6 +1188,7 @@ Result_t showDigitalRec(TxnData* data) {
     }
     ui_receipt_update(&digitalReceipt, &header, &details, &buttons);
     LV_SHOW(digitalReceipt.root);
+    return res;
 }
 
 void hideDigitalRec() {
