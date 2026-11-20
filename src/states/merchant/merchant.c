@@ -13,15 +13,7 @@
 #include "inputMgr/inputMgr.h"
 #include "menuMgr/menuMgr.h"
 #include "infoMgr/infoMgr.h"
-
-static bool validatePass(char* pass0, char* pass1, uint8_t len) {
-    for (size_t i = 0; i < len; i++) {
-        if (pass0[i] != pass1[i]) {
-            return false;
-        }
-    }
-    return true;
-}
+#include "pinMgr/pinMgr.h"
 
 typedef enum {
     SUBS_REPORTS = 0,
@@ -36,173 +28,138 @@ typedef enum {
 
 static SubState* subStates[SUBS_ALL];
 
-static SubState* enterPass;
-static SubState* merchantMenu;
-static SubState* changeMerPin;
+State* stateSettings;
 
-STATE_DEF_ENTER(Merchant) { SM_GOTO(enterPass); }
+static Menu* menu;
 
-STATE_DEF_EXIT(Merchant) {}
+InputCfg inCfgEnterPin = {.type    = INPUT_TYPE_KEYPAD,
+                          .mode    = INMD_ENTER_PIN,
+                          .info    = "",
+                          .maxLen  = LEN_MAX_PASSWORD,
+                          .minLen  = LEN_MAX_PASSWORD,
+                          .timeout = BACK_IDLE_TMO,
+                          .tocb    = back2idle};
 
-/******************** Enter pass sub state **********************/
-static SubState* checkPass;
+/******************** Merchant menu sub state **********************/
 
-STATE_DEF_ENTER(CheckPassword) {
-    bool isPassVlaid =
-        validatePass(settings()->terminal.merchantPin, inmgr()->input, 4);
-    if (isPassVlaid) {
-        SM_GOTO(merchantMenu);
-    } else {
+static const Phrases_t dsc[SUBS_ALL] = {PHRASE_REPORT,
+                                        PHRASE_SHIFT,
+                                        PHRASE_MERCHANT_INFO,
+                                        PHRASE_SPECEFIC_PROJECT,
+                                        PHRASE_SETTINGS,
+                                        PHRASE_CONNECTION,
+                                        PHRASE_MERCHANT_PIN_CHANGE};
+
+static void changePin();
+
+static void createMerchantMenuUi() {
+    menu = MEM_ALLOC(sizeof(*menu));
+    ui_menu_create(menu, disp()->screen);
+    for (uint8_t i = 0; i < SUBS_CHANGE_MERCHANT_PIN; i++) {
+        ui_menu_addItem(menu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT,
+                        subStates[i], NULL, NULL);
+    }
+    ui_menu_addItem(menu, phraseGetDef(PHRASE_MERCHANT_PIN_CHANGE),
+                    LV_TEXT_ALIGN_RIGHT, NULL, changePin, NULL);
+}
+
+static bool validatePass(char* pass0, char* pass1, uint8_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (pass0[i] != pass1[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void goToMerchantMenu() {
+    createMerchantMenuUi();
+    menuMgr()->run(menu, getState(STATE_ID_SUPPORTER), &menuCfgBack2idleOBM);
+}
+
+static bool verifyPin(const char* pin, uint16_t len, void* userData) {
+    return validatePass(settings()->terminal.merchantPin, pin, len);
+}
+
+void updateDone(InfoResult result, void* userData) { goToMerchantMenu(); }
+
+static bool updatePin(const char* pin, uint16_t len, void* userData) {
+    snprintf(settings()->terminal.merchantPin, LEN_MERCHANT_PIN + 1, "%s", pin);
+    return (settings()->save() == ERR_OK);
+}
+
+static void onChangeDone(PinMgrResult result, const char* pin, uint16_t len,
+                         void* userData) {
+    LOG_TRACE("Change pin result = %d, pin = %s", result, pin);
+    memset(&infoFinishCtx, 0, sizeof(InfoFinishCtx));
+    infoFinishCtx.done = updateDone;
+    switch (result) {
+    case PIN_MGR_INVALID:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
+        break;
+    case PIN_MGR_CHANGED:
+        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_CHANGED_SUC), "");
+        break;
+    case PIN_MGR_MISMATCH:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_CONFIRM_ERR), "");
+        break;
+    case PIN_MGR_UPDATE_FAILED:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_UNSUCCESSFUL_OPERATION), "");
+        break;
+    case PIN_MGR_ERROR:
+    case PIN_MGR_CANCELED:
+    case PIN_MGR_TIMEOUT:
+    default:
+        goToMerchantMenu();
+        break;
+    }
+}
+
+static void changePin() {
+    PinMgrChangeCfg cfg = {
+        .current = inCfgEnterPin,
+        .newPin  = inCfgEnterPin,
+        .confirm = inCfgEnterPin,
+    };
+
+    cfg.current.title = phraseGetDef(PHRASE_CURRENT_PIN);
+    cfg.newPin.title  = phraseGetDef(PHRASE_NEW_PIN);
+    cfg.confirm.title = phraseGetDef(PHRASE_REPEAT_NEW_PIN);
+
+    inCfgEnterPin.title = phraseGetDef(PHRASE_PASS_ENTRY);
+    pinMgr()->changePin(&cfg, verifyPin, NULL, updatePin, NULL, onChangeDone,
+                        NULL);
+}
+
+static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
+                      void* userData) {
+    switch (result) {
+    case PIN_MGR_VALID:
+        goToMerchantMenu();
+        break;
+
+    case PIN_MGR_INVALID:
         infoMgrsetCommon(getState(STATE_ID_SUPPORTER),
                          getState(STATE_ID_SUPPORTER));
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
+        break;
+
+    case PIN_MGR_CANCELED:
+    case PIN_MGR_TIMEOUT:
+    default:
+        SM_GOTO(STATE_IDLE);
+        break;
     }
 }
 
-STATE_DEF_ENTER(EnterPassword) {
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = checkPass;
-    inFinishCtx.onCancel = STATE_IDLE;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_PASS_ENTRY),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
-}
-
-static void EnterPassword(State* parent) {
-    enterPass = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, enterPass, parent, "enter password");
-    enterPass->vtable.enter = STATE_ENTER(EnterPassword);
-
-    checkPass = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, checkPass, parent, "check password");
-    checkPass->vtable.enter = STATE_ENTER(CheckPassword);
-}
-
-static void D_EnterPassword() { MEM_FREE(enterPass); }
-
-/******************** change merchant pin sub state **********************/
-static SubState* checkPin;
-static SubState* enterNewPin;
-static SubState* reEnterNewPin;
-static SubState* checkNewPin;
-
-static char newPin[4 + 1];
-
-STATE_DEF_ENTER(CheckPin) {
-    bool isPassVlaid =
-        validatePass(settings()->terminal.merchantPin, inmgr()->input, 4);
-    if (isPassVlaid) {
-        SM_GOTO(enterNewPin);
-    } else {
-        infoMgrsetCommon(merchantMenu, merchantMenu);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
-    }
-}
-
-STATE_DEF_ENTER(EnterNewPin) {
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = reEnterNewPin;
-    inFinishCtx.onCancel = state->parent;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_NEW_PIN),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
-    // GOTO_INPUT(state->parent, reEnterNewPin, phraseGetDef(PHRASE_NEW_PIN),
-    // "",
-    //            4, IN_MODE_PASSWORD, NULL);
-}
-
-STATE_DEF_ENTER(ReEnterNewPin) {
-    for (size_t i = 0; i < 4; i++) {
-        newPin[i] = inmgr()->input[i];
-    }
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = checkNewPin;
-    inFinishCtx.onCancel = merchantMenu;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_REPEAT_NEW_PIN),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
-    // GOTO_INPUT(merchantMenu, checkNewPin,
-    // phraseGetDef(PHRASE_REPEAT_NEW_PIN),
-    //            "", 4, IN_MODE_PASSWORD, NULL);
-}
-
-STATE_DEF_ENTER(CheckNewPin) {
-    bool isPassVlaid = validatePass(newPin, inmgr()->input, 4);
-    if (isPassVlaid) {
-        snprintf(settings()->terminal.merchantPin, LEN_MERCHANT_PIN + 1, "%s",
-                 newPin);
-        settings()->save();
-        infoMgrsetCommon(merchantMenu, merchantMenu);
-        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
-                       phraseGetDef(PHRASE_PIN_CHANGED_SUC), "");
-    } else {
-        infoMgrsetCommon(merchantMenu, merchantMenu);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_PIN_CONFIRM_ERR), "");
-    }
-}
-
-STATE_DEF_ENTER(ChangeMerPin) {
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = checkPin;
-    inFinishCtx.onCancel = state->parent;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_CURRENT_PIN),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
-    // GOTO_INPUT(state->parent, checkPin, phraseGetDef(PHRASE_CURRENT_PIN), "",
-    // 4,
-    //            IN_MODE_PASSWORD, NULL);
-}
-
-static void ChangeMerPin(State* parent) {
-    subStates[SUBS_CHANGE_MERCHANT_PIN] =
-        (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subStates[SUBS_CHANGE_MERCHANT_PIN], parent,
-                  "change merchant pin");
-    subStates[SUBS_CHANGE_MERCHANT_PIN]->vtable.enter =
-        STATE_ENTER(ChangeMerPin);
-
-    checkPin = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, checkPin, subStates[SUBS_CHANGE_MERCHANT_PIN],
-                  "change merchant pin");
-    checkPin->vtable.enter = STATE_ENTER(CheckPin);
-
-    enterNewPin = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, enterNewPin, subStates[SUBS_CHANGE_MERCHANT_PIN],
-                  "enter new merchant pin");
-    enterNewPin->vtable.enter = STATE_ENTER(EnterNewPin);
-
-    reEnterNewPin = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, reEnterNewPin, subStates[SUBS_CHANGE_MERCHANT_PIN],
-                  "re enter new merchant pin");
-    reEnterNewPin->vtable.enter = STATE_ENTER(ReEnterNewPin);
-
-    checkNewPin = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, checkNewPin, subStates[SUBS_CHANGE_MERCHANT_PIN],
-                  "check new merchant pin");
-    checkNewPin->vtable.enter = STATE_ENTER(CheckNewPin);
+STATE_DEF_ENTER(Merchant) {
+    inCfgEnterPin.title = phraseGetDef(PHRASE_PASS_ENTRY);
+    pinMgr()->runVerified(&inCfgEnterPin, verifyPin, NULL, onPinDone, NULL);
 }
 
 /******************** Merchant data sub state **********************/
@@ -217,68 +174,33 @@ OOP_CTOR(MerchantData, State* parent, const char* name) {
     self->base.vtable.enter = STATE_ENTER(MerchantData);
 }
 
-/******************** Merchant menu sub state **********************/
-
-static const Phrases_t dsc[SUBS_ALL] = {PHRASE_REPORT,
-                                        PHRASE_SHIFT,
-                                        PHRASE_MERCHANT_INFO,
-                                        PHRASE_SPECEFIC_PROJECT,
-                                        PHRASE_SETTINGS,
-                                        PHRASE_CONNECTION,
-                                        PHRASE_MERCHANT_PIN_CHANGE};
-
-static Menu* menu;
-
-static void createUi() {
-    menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen);
-    for (uint8_t i = 0; i < SUBS_ALL; i++) {
-        ui_menu_addItem(menu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT,
-                        subStates[i], NULL, NULL);
-    }
-}
-
-STATE_DEF_ENTER(MerchantMenu) {
-    createUi();
-    menuMgr()->run(menu, getState(STATE_ID_SUPPORTER), &menuCfgBack2idleOBM);
-}
-
-static void MerchantMenu(State* parent) {
-    merchantMenu = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, merchantMenu, parent, "merchant menu");
-    merchantMenu->vtable.enter = STATE_ENTER(MerchantMenu);
-}
-
 /******************************************************************/
 
 OOP_CTOR(Merchant, State* parent, const char* name) {
     OOP_CALL_CTOR(State, self, parent, name);
-    self->base.vtable.enter = STATE_ENTER(Merchant);
-    self->base.vtable.exit  = STATE_EXIT(Merchant);
-    EnterPassword(self);
-    MerchantMenu(self);
-    ChangeMerPin(self);
+    self->base.vtable.enter     = STATE_ENTER(Merchant);
     subStates[SUBS_CONNECTIONS] = (Connections*)MEM_ALLOC(sizeof(Connections));
-    OOP_CALL_CTOR(Connections, subStates[SUBS_CONNECTIONS], merchantMenu,
+    OOP_CALL_CTOR(Connections, subStates[SUBS_CONNECTIONS], self,
                   "connections");
-    subStates[SUBS_SETTINGS] = (Settings*)MEM_ALLOC(sizeof(Settings));
-    OOP_CALL_CTOR(Settings, subStates[SUBS_SETTINGS], merchantMenu, "settings");
+    subStates[SUBS_SETTINGS] = getState(STATE_ID_SETTINGS);
+    OOP_CALL_CTOR(Settings, subStates[SUBS_SETTINGS], self, "settings");
     subStates[SUBS_REPORTS] = (Reports*)MEM_ALLOC(sizeof(Reports));
-    OOP_CALL_CTOR(Reports, subStates[SUBS_REPORTS], merchantMenu, "reports");
+    OOP_CALL_CTOR(Reports, subStates[SUBS_REPORTS], self, "reports");
     subStates[SUBS_SHIFT] = (Shift*)MEM_ALLOC(sizeof(Shift));
-    OOP_CALL_CTOR(Shift, subStates[SUBS_SHIFT], merchantMenu, "shift");
+    OOP_CALL_CTOR(Shift, subStates[SUBS_SHIFT], self, "shift");
     subStates[SUBS_OTHER_PROJECTS] =
         (OtherProjects*)MEM_ALLOC(sizeof(OtherProjects));
-    OOP_CALL_CTOR(OtherProjects, subStates[SUBS_OTHER_PROJECTS], merchantMenu,
+    OOP_CALL_CTOR(OtherProjects, subStates[SUBS_OTHER_PROJECTS], self,
                   "other projects");
     subStates[SUBS_MERCHANT_DATA] =
         (MerchantData*)MEM_ALLOC(sizeof(MerchantData));
-    OOP_CALL_CTOR(MerchantData, subStates[SUBS_MERCHANT_DATA], merchantMenu,
+    OOP_CALL_CTOR(MerchantData, subStates[SUBS_MERCHANT_DATA], self,
                   "merchant data");
 
-    self->subState.connection    = subStates[SUBS_CONNECTIONS];
-    self->subState.settings      = subStates[SUBS_SETTINGS];
-    self->subState.reports       = subStates[SUBS_REPORTS];
-    self->subState.shifts        = subStates[SUBS_SHIFT];
-    self->subState.otherProjects = subStates[SUBS_OTHER_PROJECTS];
+    self->subState.connection           = subStates[SUBS_CONNECTIONS];
+    self->subState.settings             = subStates[SUBS_SETTINGS];
+    self->subState.reports              = subStates[SUBS_REPORTS];
+    self->subState.shifts               = subStates[SUBS_SHIFT];
+    self->subState.otherProjects        = subStates[SUBS_OTHER_PROJECTS];
+    subStates[SUBS_CHANGE_MERCHANT_PIN] = NULL;
 }

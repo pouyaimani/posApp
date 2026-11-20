@@ -654,7 +654,7 @@ static void commit(char* oraw, char* oformated, uint16_t len) {
 
 /** Configure one request. Formatting helpers may impose additional mode limits.
  */
-static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
+static bool run(InputCfg* cfg, InPutComplete cb, void* cbData) {
     InputController* ctrl;
 
     LOG_INPMGR("inputMgr.run: request, cfg=%p, callbackRegistered=%d, "
@@ -664,7 +664,7 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
 
     if (!cfg) {
         LOG_WARN("inputMgr.run: rejected, NULL configuration");
-        return;
+        return false;
     }
 
     LOG_INPMGR("inputMgr.run: config type=%d, mode=%d, minLen=%u, "
@@ -674,7 +674,7 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
 
     if (active || entered) {
         LOG_WARN("inputMgr.run: rejected, prior request still active/entered");
-        return;
+        return false;
     }
 
     ctrl = controllerFor(cfg->type);
@@ -693,7 +693,7 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
                   ctrl->provider->stop != NULL),
             (int)(ctrl != NULL && ctrl->cb != NULL && ctrl->cb->handle != NULL),
             (unsigned)cfg->minLen, (unsigned)cfg->maxLen, (int)cfg->mode);
-        return;
+        return false;
     }
 
     if (cfg->mode == INMD_ENTER_ALPHAB) {
@@ -734,6 +734,7 @@ static void run(InputCfg* cfg, InPutComplete cb, void* cbData) {
 
     SM_GOTO(manager.state);
     LOG_INPMGR("inputMgr.run: state transition call returned");
+    return true;
 }
 
 /** Lazily initialize the singleton; allocation failure remains retryable. */

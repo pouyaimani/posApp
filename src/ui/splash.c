@@ -343,8 +343,8 @@ bool merchantFooterCreate(MerchantFooter* footer, lv_obj_t* parent) {
         return false;
     }
 
-    lv_obj_set_width(footer->label, 260);
-    lv_label_set_long_mode(footer->label, LV_LABEL_LONG_SCROLL);
+    lv_obj_set_width(footer->label, 200);
+    lv_label_set_long_mode(footer->label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
 
     lv_obj_set_style_text_font(footer->label, &FONT_20, 0);
     lv_obj_set_style_text_color(footer->label, lv_color_hex(UI_COLOR_PRIMARY),

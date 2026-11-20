@@ -8,6 +8,7 @@ static CardHolder*  cardHolder;
 static Dialogue*    dialogue;
 static Supporter*   supporter;
 static FixedAmount* fixedAmount;
+static State*       settings;
 
 State* getState(StateId_t id) {
     switch (id) {
@@ -35,6 +36,10 @@ State* getState(StateId_t id) {
         CALL_ONCE(fixedAmount = MEM_ALLOC(sizeof(FixedAmount)); OOP_CALL_CTOR(
                       FixedAmount, fixedAmount, idle, "fixed Amount"););
         return (State*)fixedAmount;
+    case STATE_ID_SETTINGS:
+        CALL_ONCE(settings = MEM_ALLOC(sizeof(FixedAmount));
+                  OOP_CALL_CTOR(FixedAmount, settings, idle, "fixed Amount"););
+        return (State*)settings;
     default:
         break;
     }

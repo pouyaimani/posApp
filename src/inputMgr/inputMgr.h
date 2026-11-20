@@ -36,7 +36,7 @@ typedef struct {
      * Clears previous commit destinations. Call commit() after run().
      * Completion may be synchronous if provider startup fails.
      */
-    void (*run)(InputCfg* cfg, InPutComplete cb, void* cbData);
+    bool (*run)(InputCfg* cfg, InPutComplete cb, void* cbData);
 
     /** Set raw text (NULL means empty), bounded to buffer/configured capacity.
      * Refreshes displayed text for an active keypad request. PED display is

@@ -72,7 +72,7 @@ static lv_obj_t* createRow(Menu* menu) {
     lv_obj_add_style(row, &menuRowStyle, 0);
     lv_obj_set_style_base_dir(row, LV_BASE_DIR_RTL, 0);
     lv_label_set_long_mode(row, LV_LABEL_LONG_CLIP);
-    lv_obj_set_size(row, lv_pct(90), MENU_ROW_HEIGHT);
+    lv_obj_set_size(row, lv_pct(100), MENU_ROW_HEIGHT);
     lv_obj_align(row, LV_ALIGN_CENTER, 0, 0);
 
     /* Flex on menu->main positions the row; no LV_ALIGN is necessary. */
@@ -149,7 +149,7 @@ static void showSelector(Menu* menu) {
     lv_obj_t*     row    = menu->item[menu->idx];
     const int32_t height = lv_obj_get_height(row);
 
-    lv_obj_set_size(menu->selector, lv_pct(100), height + MENU_SELECTOR_EXTRA);
+    lv_obj_set_size(menu->selector, lv_pct(103), height + MENU_SELECTOR_EXTRA);
     lv_obj_align_to(menu->selector, row, LV_ALIGN_CENTER, 0, 0);
     lv_obj_clear_flag(menu->selector, LV_OBJ_FLAG_HIDDEN);
 }

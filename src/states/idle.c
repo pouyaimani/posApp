@@ -30,6 +30,7 @@
 #include "infoMgr/infoMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
 #include "ui/splash.h"
+#include "pinMgr/pinMgr.h"
 
 #define MENU_BAR_HEIGHT 46
 
@@ -79,8 +80,6 @@ static void go2Supporter(void* arg) {
 
 void showKahrobaMenu(void* arg);
 
-void disconnectWifi(void* arg) { wifi()->disconnect(); }
-
 int removeFiles(void) {
     OOP_CALL(file(), remove, "/mtd0/tms_stage10_probe_00.bin");
 }
@@ -94,9 +93,60 @@ int handleMute(void) {
     settings()->save();
 }
 
+static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
+                      void* userData) {
+    switch (result) {
+    case PIN_MGR_VALID:
+        break;
+
+    case PIN_MGR_INVALID:
+        infoMgrsetCommon(getState(STATE_ID_IDLE), getState(STATE_ID_IDLE));
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
+        break;
+
+    case PIN_MGR_CANCELED:
+    case PIN_MGR_TIMEOUT:
+    default:
+        SM_GOTO(getState(STATE_ID_IDLE));
+        break;
+    }
+}
+
+static bool validatePass(char* pass0, char* pass1, uint8_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (pass0[i] != pass1[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool verifyPin(const char* pin, uint16_t len, void* userData) {
+    return validatePass(settings()->terminal.merchantPin, pin, len);
+}
+
+static void getMerchantPin(Key_t k) {
+    static Key_t key;
+    key = k;
+    pinMgr()->runVerified(&(InputCfg){.type   = INPUT_TYPE_KEYPAD,
+                                      .mode   = INMD_ENTER_PIN,
+                                      .info   = "",
+                                      .title  = phraseGetDef(PHRASE_PASS_ENTRY),
+                                      .maxLen = LEN_MAX_PASSWORD,
+                                      .minLen = LEN_MAX_PASSWORD,
+                                      .timeout = BACK_IDLE_TMO,
+                                      .tocb    = back2idle},
+                          verifyPin, NULL, onPinDone, &key);
+}
+
+static void goToSettings() { getMerchantPin(KEY_UP); }
+
+static void goToLatestPrint() { getMerchantPin(KEY_DOWN); }
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
-    {KEY_1, disconnectWifi},
+    {KEY_1, NULL},
     {KEY_2, NULL},
     {KEY_3, NULL},
     {KEY_4, handleMute},
@@ -109,6 +159,8 @@ static const KeyHandler keyHandler[] = {
     {KEY_CLEAR, showDevInfo},
     {KEY_ESC, NULL},
     {KEY_FUNCTION, go2Supporter},
+    {KEY_UP, go2Supporter},
+    {KEY_DOWN, go2Supporter},
 };
 
 static void cellAutoConnect() {
