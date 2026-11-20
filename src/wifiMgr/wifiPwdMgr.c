@@ -51,7 +51,7 @@ static WifiPwdMgr __wifiPwdMgr;
 
 /* Storage layer keeps the referenced address for this call only. */
 static const DataDescriptor g_wifiDsc[] = {
-    DSC_BIN_ID(WIFI_PM_STORAGE_ID, g_pm.image)};
+    DSC_BIN_ID(WIFI_PM_STORAGE_ID, g_pm.image, 0u)};
 
 void wifiPmSecureZero(void* buffer, size_t bytes) {
     volatile uint8_t* p = (volatile uint8_t*)buffer;

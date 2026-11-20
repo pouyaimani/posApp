@@ -47,8 +47,8 @@ typedef struct {
     {(uint16_t)(id_), T_STRING,      0u, (uint16_t)(sizeof(item_) - 1u),       \
      (default_),      (void*)(item_)}
 
-#define DSC_BIN_ID(id_, item_)                                                 \
-    {(uint16_t)(id_),         T_BINARY, 0u,                                    \
+#define DSC_BIN_ID(id_, item_, def)                                            \
+    {(uint16_t)(id_),         T_BINARY, def,                                   \
      (uint16_t)sizeof(item_), NULL,     (void*)&(item_)}
 
 typedef struct {
