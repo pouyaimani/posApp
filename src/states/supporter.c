@@ -39,13 +39,18 @@ static void onExit(int idx, void* userData) {
     GOTO_DIAL(STATE_SUPPORTER, STATE_SUPPORTER, phraseGetDef(PHRASE_WANNA_EXIT),
               "", poweroff, NULL);
 }
+void enterMerchantPin();
+
+static void supporterMenuCb(uint16_t idx, void* userData) {
+    enterMerchantPin();
+}
 
 STATE_DEF_ENTER(Supporter) {
     ui_menu_create(menu, disp()->screen);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_CUSTOMER), LV_TEXT_ALIGN_RIGHT,
                     NULL, onCustomer, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_MERCHANT), LV_TEXT_ALIGN_RIGHT,
-                    merchant, NULL, NULL);
+                    NULL, supporterMenuCb, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_SUPERVISOR), LV_TEXT_ALIGN_RIGHT,
                     supervisor, NULL, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_TURN_OFF), LV_TEXT_ALIGN_RIGHT,

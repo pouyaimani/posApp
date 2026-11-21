@@ -309,11 +309,12 @@ static void initStorage(const DataDescriptor* dsc, size_t itemsCount) {
 
         if (descriptor->type == T_BINARY) {
             memset(descriptor->address, 0, descriptor->maxLen);
+
             if (descriptor->defaultValue != NULL) {
-                size_t len = boundedStringLength(descriptor->defaultValue,
-                                                 descriptor->maxLen);
-                memcpy(descriptor->address, descriptor->defaultValue, len);
+                memcpy(descriptor->address, descriptor->defaultValue,
+                       descriptor->maxLen);
             }
+
             continue;
         }
 

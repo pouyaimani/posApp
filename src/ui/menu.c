@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #include "common.h"
 #include "display.h"
@@ -16,19 +15,28 @@
 #include "animFade.h"
 
 /*
- * Keypad-only menu: ONE lv_label per item, no lv_btn objects.
- *
- * Standard row: [Persian title] [spaces] [number]
- * Toggle row:   [status] [Persian title] [spaces] [number]
- *
- * A single BiDi label cannot guarantee pixel-perfect columns. If fixed
- * column positions are mandatory, use separate draw operations or lv_table.
+ * Keypad-only menu: regular items use one label; toggle items use an
+ * unstyled row container and three labels: icon, Persian title, number.
+ * This avoids depending on spaces to align proportionally-spaced text.
+ * Physical layout from left to right: [icon] [title] [number].
  */
 #define MENU_ROW_HEIGHT       32
 #define MENU_ROW_TEXT_PAD_TOP 0
 #define MENU_ROW_GAP          8
 #define MENU_NUMBER_GAP       " "
 #define MENU_SELECTOR_EXTRA   8
+#define MENU_ICON_COL_WIDTH   24
+#define MENU_NUM_COL_WIDTH    28
+#define MENU_COL_GAP          6
+
+/* The built-in Montserrat font contains LV_SYMBOL_OK / LV_SYMBOL_CLOSE.
+ * Use a dedicated icon font; the Persian title continues to use FONT_20.
+ * For a smaller firmware image, replace this font with a two-glyph icon font.
+ */
+#if !defined(LV_FONT_MONTSERRAT_16) || !LV_FONT_MONTSERRAT_16
+#error "Enable LV_FONT_MONTSERRAT_16 in lv_conf.h (or provide a symbol font)"
+#endif
+#define MENU_ICON_FONT (&lv_font_montserrat_16)
 
 /* Disable scrolling animation for immediate keypad feedback. */
 #define MENU_SCROLL_ANIM LV_ANIM_OFF
@@ -54,7 +62,7 @@ static bool canAddItem(const Menu* menu) {
         LOG_WARN("menu.addItem: missing menu/container");
         return false;
     }
-    if (menu->cnt >= MENU_ITEM_MAX) {
+    if (menu->cnt < 0 || menu->cnt >= MENU_ITEM_MAX) {
         LOG_ERROR("menu.addItem: full, count=%u", (unsigned)menu->cnt);
         return false;
     }
@@ -76,6 +84,65 @@ static lv_obj_t* createRow(Menu* menu) {
     lv_obj_align(row, LV_ALIGN_CENTER, 0, 0);
 
     /* Flex on menu->main positions the row; no LV_ALIGN is necessary. */
+    return row;
+}
+
+/* Toggle rows contain independent labels so their fonts and horizontal
+ * positions do not depend on the Persian title's character count/width.
+ * The row is the navigation/scroll/selector anchor stored in menu->item[]. */
+static lv_obj_t* createToggleRow(Menu* menu, uint16_t idx, const char* text,
+                                 bool enabled, lv_obj_t** outIcon) {
+    *outIcon      = NULL;
+    lv_obj_t* row = lv_obj_create(menu->main);
+    if (row == NULL) {
+        LOG_ERROR("menu.createToggleRow: row allocation failed idx=%u",
+                  (unsigned)idx);
+        return NULL;
+    }
+
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, lv_pct(100), MENU_ROW_HEIGHT);
+    lv_obj_set_style_base_dir(row, LV_BASE_DIR_LTR, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, MENU_COL_GAP, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* icon   = lv_label_create(row);
+    lv_obj_t* title  = lv_label_create(row);
+    lv_obj_t* number = lv_label_create(row);
+    if (icon == NULL || title == NULL || number == NULL) {
+        LOG_ERROR("menu.createToggleRow: label allocation failed idx=%u",
+                  (unsigned)idx);
+        lv_obj_delete(row); /* Deletes all children created successfully. */
+        return NULL;
+    }
+
+    /* Physical left column: font supports FontAwesome-based LVGL symbols. */
+    lv_obj_set_width(icon, MENU_ICON_COL_WIDTH);
+    lv_obj_set_style_text_font(icon, MENU_ICON_FONT, 0);
+    lv_obj_set_style_text_align(icon, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_base_dir(icon, LV_BASE_DIR_LTR, 0);
+    lv_label_set_text(icon, enabled ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+
+    /* Flexible center column: Persian text, custom font, clipped if too long.
+     */
+    lv_obj_add_style(title, &menuRowStyle, 0);
+    lv_obj_set_style_base_dir(title, LV_BASE_DIR_RTL, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(title, 1); /* Flex grow determines the actual width. */
+    lv_obj_set_flex_grow(title, 1);
+    lv_label_set_text(title, text != NULL ? text : "");
+
+    /* Fixed right column: numbers stay aligned even with long titles. */
+    lv_obj_add_style(number, &menuRowStyle, 0);
+    lv_obj_set_style_base_dir(number, LV_BASE_DIR_LTR, 0);
+    lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(number, MENU_NUM_COL_WIDTH);
+    lv_label_set_text_fmt(number, "%u", (unsigned)(idx + 1U));
+
+    *outIcon = icon;
     return row;
 }
 
@@ -120,20 +187,23 @@ void ui_menu_add_on_off_item(Menu* menu, const char* text, bool toggle,
     }
 
     ensureRowStyle();
-    const uint16_t idx = menu->cnt;
-    lv_obj_t*      row = createRow(menu);
+    const uint16_t idx  = (uint16_t)menu->cnt;
+    lv_obj_t*      icon = NULL;
+    lv_obj_t*      row  = createToggleRow(menu, idx, text, toggle, &icon);
     if (row == NULL) {
         return;
     }
 
-    /* First Unicode character is always the status symbol, allowing toggle
-     * to replace that character without storing/allocating another title. */
-    lv_label_set_text_fmt(row, "  %s %s  " MENU_NUMBER_GAP "  %u  ",
-                          toggle ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE,
-                          text != NULL ? text : "", (unsigned)(idx + 1U));
     saveRow(menu, idx, row, state, cb, user_data, toggle);
-    LOG_TRACE("menu.addOnOffItem: added index=%u enabled=%d", (unsigned)idx,
-              (int)toggle);
+    menu->toggleIcon[idx] = icon;
+    lv_label_set_text(menu->toggleIcon[idx],
+                      toggle ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(menu->toggleIcon[idx],
+                                toggle ? lv_palette_main(LV_PALETTE_GREEN)
+                                       : lv_palette_main(LV_PALETTE_RED),
+                                0);
+    LOG_TRACE("menu.addOnOffItem: added index=%u enabled=%d row=%p icon=%p",
+              (unsigned)idx, (int)toggle, (void*)row, (void*)icon);
 }
 
 static void showSelector(Menu* menu) {
@@ -228,25 +298,20 @@ void ui_menu_set_checked(Menu* menu, int newIdx) {
 }
 
 void ui_menu_toggle(Menu* menu, int idx) {
-    if (menu == NULL || menu->main == NULL || idx < 0 ||
-        (uint16_t)idx >= menu->cnt || menu->item[idx] == NULL) {
-        return;
-    }
-
-    lv_obj_t*   row       = menu->item[idx];
-    const char* displayed = lv_label_get_text(row);
-    if (displayed == NULL ||
-        (strncmp(displayed, LV_SYMBOL_OK, strlen(LV_SYMBOL_OK)) != 0 &&
-         strncmp(displayed, LV_SYMBOL_CLOSE, strlen(LV_SYMBOL_CLOSE)) != 0)) {
-        LOG_WARN("menu.toggle: row %d is not an on/off item", idx);
+    if (menu == NULL || menu->main == NULL || idx < 0 || idx >= menu->cnt ||
+        idx >= MENU_ITEM_MAX || menu->item[idx] == NULL ||
+        menu->toggleIcon[idx] == NULL) {
+        LOG_WARN("menu.toggle: invalid/non-toggle row idx=%d", idx);
         return;
     }
 
     const bool next = !menu->toggle[idx];
-    /* LVGL label cut/insert positions count Unicode characters, not UTF-8
-     * bytes. The symbol is exactly one Unicode character at position zero. */
-    lv_label_cut_text(row, 0U, 1U);
-    lv_label_ins_text(row, 0U, next ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+    lv_label_set_text(menu->toggleIcon[idx],
+                      next ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(menu->toggleIcon[idx],
+                                next ? lv_palette_main(LV_PALETTE_GREEN)
+                                     : lv_palette_main(LV_PALETTE_RED),
+                                0);
     menu->toggle[idx] = next;
     LOG_TRACE("menu.toggle: index=%d enabled=%d", idx, (int)next);
 }
@@ -259,21 +324,23 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent) {
 
     ensureRowStyle();
 
-    menu->cnt         = 0U;
-    menu->idx         = 0U;
-    menu->selected    = 0U;
-    menu->checkEnable = false;
-    menu->togglable   = false;
-    menu->main        = NULL;
-    menu->selector    = NULL;
-    menu->checker     = NULL;
+    menu->cnt           = 0U;
+    menu->idx           = 0U;
+    menu->selected      = 0U;
+    menu->checkEnable   = false;
+    menu->onlyCheckable = false;
+    menu->togglable     = false;
+    menu->main          = NULL;
+    menu->selector      = NULL;
+    menu->checker       = NULL;
 
     for (size_t i = 0; i < MENU_ITEM_MAX; ++i) {
-        menu->item[i]     = NULL;
-        menu->cb[i]       = NULL;
-        menu->state[i]    = NULL;
-        menu->userData[i] = NULL;
-        menu->toggle[i]   = false;
+        menu->item[i]       = NULL;
+        menu->toggleIcon[i] = NULL;
+        menu->cb[i]         = NULL;
+        menu->state[i]      = NULL;
+        menu->userData[i]   = NULL;
+        menu->toggle[i]     = false;
     }
 
     menu->main = lv_obj_create(parent);
@@ -315,6 +382,7 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent) {
         LOG_ERROR("menu.create: checker allocation failed");
         goto allocation_error;
     }
+    lv_obj_set_style_text_font(menu->checker, MENU_ICON_FONT, 0);
     lv_label_set_text(menu->checker, LV_SYMBOL_OK);
     lv_obj_add_flag(menu->checker, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_add_flag(menu->checker, LV_OBJ_FLAG_HIDDEN);
@@ -341,20 +409,22 @@ void ui_menu_destroy(Menu* menu) {
         lv_obj_delete(menu->main);
     }
 
-    menu->main        = NULL;
-    menu->selector    = NULL;
-    menu->checker     = NULL;
-    menu->cnt         = 0U;
-    menu->idx         = 0U;
-    menu->selected    = 0U;
-    menu->checkEnable = false;
-    menu->togglable   = false;
+    menu->main          = NULL;
+    menu->selector      = NULL;
+    menu->checker       = NULL;
+    menu->cnt           = 0U;
+    menu->idx           = 0U;
+    menu->selected      = 0U;
+    menu->checkEnable   = false;
+    menu->onlyCheckable = false;
+    menu->togglable     = false;
     for (size_t i = 0; i < MENU_ITEM_MAX; ++i) {
-        menu->item[i]     = NULL;
-        menu->state[i]    = NULL;
-        menu->cb[i]       = NULL;
-        menu->userData[i] = NULL;
-        menu->toggle[i]   = false;
+        menu->item[i]       = NULL;
+        menu->toggleIcon[i] = NULL;
+        menu->state[i]      = NULL;
+        menu->cb[i]         = NULL;
+        menu->userData[i]   = NULL;
+        menu->toggle[i]     = false;
     }
     LOG_TRACE("menu.destroy: completed menu=%p", (void*)menu);
 }

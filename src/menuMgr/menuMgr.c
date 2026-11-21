@@ -67,8 +67,8 @@ static bool keyToMenuIndex(int key, uint16_t* outIndex) {
         return false;
     }
 
-    LOG_INPMGR("MenuMgr.keyToMenuIndex: key=%d -> index=%u", key,
-               (unsigned)*outIndex);
+    LOG_MENUMGR("MenuMgr.keyToMenuIndex: key=%d -> index=%u", key,
+                (unsigned)*outIndex);
 
     return true;
 }
@@ -81,20 +81,20 @@ static bool keyToMenuIndex(int key, uint16_t* outIndex) {
 static void hideMenu(void) {
     Menu* menu = __menuMgr.menu;
 
-    LOG_INPMGR("MenuMgr.hideMenu: begin, menu=%p", (void*)menu);
+    LOG_MENUMGR("MenuMgr.hideMenu: begin, menu=%p", (void*)menu);
 
     if (menu == NULL) {
-        LOG_INPMGR("MenuMgr.hideMenu: skipped, no active menu");
+        LOG_MENUMGR("MenuMgr.hideMenu: skipped, no active menu");
         return;
     }
 
-    LOG_INPMGR("MenuMgr.hideMenu: hiding UI, menu=%p", (void*)menu);
+    LOG_MENUMGR("MenuMgr.hideMenu: hiding UI, menu=%p", (void*)menu);
     ui_menu_hide(menu);
 
-    LOG_INPMGR("MenuMgr.hideMenu: destroying UI, menu=%p", (void*)menu);
+    LOG_MENUMGR("MenuMgr.hideMenu: destroying UI, menu=%p", (void*)menu);
     ui_menu_destroy(menu);
 
-    LOG_INPMGR("MenuMgr.hideMenu: completed, menu=%p", (void*)menu);
+    LOG_MENUMGR("MenuMgr.hideMenu: completed, menu=%p", (void*)menu);
 }
 
 /**
@@ -106,11 +106,11 @@ static void deleteMenu(void) {
     Menu* menu     = __menuMgr.menu;
     bool  ownsMenu = __menuMgr.cfg.ownsMenu;
 
-    LOG_INPMGR("MenuMgr.deleteMenu: begin, menu=%p, ownsMenu=%d", (void*)menu,
-               (int)ownsMenu);
+    LOG_MENUMGR("MenuMgr.deleteMenu: begin, menu=%p, ownsMenu=%d", (void*)menu,
+                (int)ownsMenu);
 
     if (menu == NULL) {
-        LOG_INPMGR("MenuMgr.deleteMenu: no active menu");
+        LOG_MENUMGR("MenuMgr.deleteMenu: no active menu");
         return;
     }
 
@@ -121,19 +121,19 @@ static void deleteMenu(void) {
      */
     __menuMgr.menu = NULL;
 
-    LOG_INPMGR("MenuMgr.deleteMenu: active menu pointer cleared");
+    LOG_MENUMGR("MenuMgr.deleteMenu: active menu pointer cleared");
 
     if (ownsMenu) {
-        LOG_INPMGR("MenuMgr.deleteMenu: freeing owned menu=%p", (void*)menu);
+        LOG_MENUMGR("MenuMgr.deleteMenu: freeing owned menu=%p", (void*)menu);
 
         MEM_FREE(menu);
 
-        LOG_INPMGR("MenuMgr.deleteMenu: owned menu memory released");
+        LOG_MENUMGR("MenuMgr.deleteMenu: owned menu memory released");
     } else {
-        LOG_INPMGR("MenuMgr.deleteMenu: caller owns menu, memory retained");
+        LOG_MENUMGR("MenuMgr.deleteMenu: caller owns menu, memory retained");
     }
 
-    LOG_INPMGR("MenuMgr.deleteMenu: completed");
+    LOG_MENUMGR("MenuMgr.deleteMenu: completed");
 }
 
 /**
@@ -148,8 +148,8 @@ static void deleteMenu(void) {
  * @param idx Zero-based item index.
  */
 static void activateItem(Menu* menu, uint16_t idx) {
-    LOG_INPMGR("MenuMgr.activateItem: request, menu=%p, index=%u", (void*)menu,
-               (unsigned)idx);
+    LOG_MENUMGR("MenuMgr.activateItem: request, menu=%p, index=%u", (void*)menu,
+                (unsigned)idx);
 
     if (menu == NULL) {
         LOG_WARN("MenuMgr.activateItem: rejected, menu is NULL");
@@ -162,22 +162,9 @@ static void activateItem(Menu* menu, uint16_t idx) {
         return;
     }
 
-    LOG_INPMGR("MenuMgr.activateItem: index=%u, count=%u, check=%d, toggle=%d",
-               (unsigned)idx, (unsigned)menu->cnt, (int)menu->checkEnable,
-               (int)menu->togglable);
-
-    if (menu->checkEnable) {
-        LOG_INPMGR("MenuMgr.activateItem: setting checked index=%u",
-                   (unsigned)idx);
-
-        ui_menu_set_checked(menu, idx);
-    }
-
-    if (menu->togglable) {
-        LOG_INPMGR("MenuMgr.activateItem: toggling index=%u", (unsigned)idx);
-
-        ui_menu_toggle(menu, idx);
-    }
+    LOG_MENUMGR("MenuMgr.activateItem: index=%u, count=%u, check=%d, toggle=%d",
+                (unsigned)idx, (unsigned)menu->cnt, (int)menu->checkEnable,
+                (int)menu->togglable);
 
     /*
      * Snapshot callback data and destination state before executing
@@ -187,39 +174,67 @@ static void activateItem(Menu* menu, uint16_t idx) {
     void*              userData  = menu->userData[idx];
     State*             nextState = menu->state[idx];
 
+    if (menu->togglable) {
+        LOG_MENUMGR("MenuMgr.activateItem: toggling index=%u", (unsigned)idx);
+
+        ui_menu_toggle(menu, idx);
+        goto item_callback;
+    }
+
+    if (menu->checkEnable) {
+        LOG_MENUMGR("MenuMgr.activateItem: setting checked index=%u",
+                    (unsigned)idx);
+
+        ui_menu_set_checked(menu, idx);
+    }
+
+    if (menu->onlyCheckable) {
+        LOG_MENUMGR("MenuMgr.activateItem: setting checked index=%u",
+                    (unsigned)idx);
+
+        ui_menu_set_checked(menu, idx);
+        goto item_callback;
+    }
+
     bool activeMenu = (__menuMgr.menu == menu);
 
-    LOG_INPMGR("MenuMgr.activateItem: snapshot, index=%u, callback=%d, "
-               "userData=%p, nextState=%p, active=%d",
-               (unsigned)idx, (int)(callback != NULL), userData,
-               (void*)nextState, (int)activeMenu);
+    LOG_MENUMGR(
+        "MenuMgr.activateItem: snapshot, index=%u, nextState=%p, active=%d",
+        (unsigned)idx, (void*)nextState, (int)activeMenu);
 
     if (__menuMgr.menu != menu) {
-        LOG_INPMGR(
+        LOG_MENUMGR(
             "MenuMgr.activateItem: active menu changed during activation, "
             "original=%p, current=%p",
             (void*)menu, (void*)__menuMgr.menu);
     }
 
     if (activeMenu && (nextState != NULL)) {
-        LOG_INPMGR(
+        LOG_MENUMGR(
             "MenuMgr.activateItem: transitioning, index=%u, nextState=%p",
             (unsigned)idx, (void*)nextState);
 
         deleteMenu();
 
-        LOG_INPMGR("MenuMgr.activateItem: SM_GOTO(%p)", (void*)nextState);
+        LOG_MENUMGR("MenuMgr.activateItem: SM_GOTO(%p)", (void*)nextState);
         SM_GOTO(nextState);
     } else {
-        LOG_INPMGR(
+        LOG_MENUMGR(
             "MenuMgr.activateItem: no transition, active=%d, nextState=%p",
             (int)activeMenu, (void*)nextState);
         deleteMenu();
     }
 
+    LOG_MENUMGR("MenuMgr.activateItem: snapshot, index=%u, callback=%d, "
+                "userData=%p, nextState=%p, active=%d",
+                (unsigned)idx, (int)(callback != NULL), userData,
+                (void*)nextState, (int)activeMenu);
+
+item_callback:
+
     if (callback != NULL) {
-        LOG_INPMGR("MenuMgr.activateItem: invoking callback, index=%u",
-                   (unsigned)idx);
+        LOG_MENUMGR("MenuMgr.activateItem: invoking callback, index=%u",
+                    (unsigned)idx);
 
         callback(idx, userData);
 
@@ -227,12 +242,12 @@ static void activateItem(Menu* menu, uint16_t idx) {
          * The original Menu pointer must not be dereferenced here:
          * the callback may have destroyed it.
          */
-        LOG_INPMGR("MenuMgr.activateItem: callback returned, "
-                   "index=%u, currentMenu=%p",
-                   (unsigned)idx, (void*)__menuMgr.menu);
+        LOG_MENUMGR("MenuMgr.activateItem: callback returned, "
+                    "index=%u, currentMenu=%p",
+                    (unsigned)idx, (void*)__menuMgr.menu);
     } else {
-        LOG_INPMGR("MenuMgr.activateItem: no callback, index=%u",
-                   (unsigned)idx);
+        LOG_MENUMGR("MenuMgr.activateItem: no callback, index=%u",
+                    (unsigned)idx);
     }
 }
 
@@ -242,14 +257,14 @@ static void activateItem(Menu* menu, uint16_t idx) {
  * @param arg Unused callback argument.
  */
 void back2idle(void* arg) {
-    LOG_INPMGR("MenuMgr.back2idle: invoked, arg=%p", arg);
+    LOG_MENUMGR("MenuMgr.back2idle: invoked, arg=%p", arg);
 
     VAR_UNUSED(arg);
 
-    LOG_INPMGR("MenuMgr.back2idle: deleting menu");
+    LOG_MENUMGR("MenuMgr.back2idle: deleting menu");
     deleteMenu();
 
-    LOG_INPMGR("MenuMgr.back2idle: transitioning to STATE_IDLE");
+    LOG_MENUMGR("MenuMgr.back2idle: transitioning to STATE_IDLE");
     SM_GOTO(STATE_IDLE);
 }
 
@@ -281,37 +296,37 @@ const MenuMgrCfg menuCfgBack2idleOBC = {
  * Arms the inactivity timeout and displays the active menu.
  */
 STATE_DEF_ENTER(MenuMgr) {
-    LOG_INPMGR("MenuMgr.ENTER: begin, menu=%p, backTo=%p, timeout=%lu",
-               (void*)__menuMgr.menu, (void*)__menuMgr.backTo,
-               (unsigned long)__menuMgr.cfg.timeout);
+    LOG_MENUMGR("MenuMgr.ENTER: begin, menu=%p, backTo=%p, timeout=%lu",
+                (void*)__menuMgr.menu, (void*)__menuMgr.backTo,
+                (unsigned long)__menuMgr.cfg.timeout);
 
     if (__menuMgr.menu == NULL) {
         LOG_WARN("MenuMgr.ENTER: no active menu, enter skipped");
         return;
     }
 
-    LOG_INPMGR("MenuMgr.ENTER: setting timeout=%lu",
-               (unsigned long)__menuMgr.cfg.timeout);
+    LOG_MENUMGR("MenuMgr.ENTER: setting timeout=%lu",
+                (unsigned long)__menuMgr.cfg.timeout);
 
     OOP_CALL(state, setTimeOut, __menuMgr.cfg.timeout);
 
-    LOG_INPMGR("MenuMgr.ENTER: showing menu=%p", (void*)__menuMgr.menu);
+    LOG_MENUMGR("MenuMgr.ENTER: showing menu=%p", (void*)__menuMgr.menu);
 
     ui_menu_show(__menuMgr.menu);
 
-    LOG_INPMGR("MenuMgr.ENTER: completed");
+    LOG_MENUMGR("MenuMgr.ENTER: completed");
 }
 
 /**
  * @brief Exit MenuMgr state and release active menu resources.
  */
 STATE_DEF_EXIT(MenuMgr) {
-    LOG_INPMGR("MenuMgr.EXIT: begin, menu=%p", (void*)__menuMgr.menu);
+    LOG_MENUMGR("MenuMgr.EXIT: begin, menu=%p", (void*)__menuMgr.menu);
 
     // deleteMenu();
 
-    LOG_INPMGR("MenuMgr.EXIT: completed, currentMenu=%p",
-               (void*)__menuMgr.menu);
+    LOG_MENUMGR("MenuMgr.EXIT: completed, currentMenu=%p",
+                (void*)__menuMgr.menu);
 }
 
 /**
@@ -322,29 +337,29 @@ STATE_DEF_EXIT(MenuMgr) {
 STATE_DEF_HANDLE(MenuMgr, TimeOutEvent) {
     VAR_UNUSED(ev);
 
-    LOG_INPMGR("MenuMgr.TIMEOUT: received, menu=%p, timeout=%lu",
-               (void*)__menuMgr.menu, (unsigned long)__menuMgr.cfg.timeout);
+    LOG_MENUMGR("MenuMgr.TIMEOUT: received, menu=%p, timeout=%lu",
+                (void*)__menuMgr.menu, (unsigned long)__menuMgr.cfg.timeout);
 
     CallBack_t callback = __menuMgr.cfg.onTimeOut;
     void*      userData = __menuMgr.cfg.userData;
 
-    LOG_INPMGR("MenuMgr.TIMEOUT: callback=%d, userData=%p",
-               (int)(callback != NULL), userData);
+    LOG_MENUMGR("MenuMgr.TIMEOUT: callback=%d, userData=%p",
+                (int)(callback != NULL), userData);
 
     deleteMenu();
 
     if (callback != NULL) {
-        LOG_INPMGR("MenuMgr.TIMEOUT: invoking callback");
+        LOG_MENUMGR("MenuMgr.TIMEOUT: invoking callback");
 
         callback(userData);
 
-        LOG_INPMGR("MenuMgr.TIMEOUT: callback returned, currentMenu=%p",
-                   (void*)__menuMgr.menu);
+        LOG_MENUMGR("MenuMgr.TIMEOUT: callback returned, currentMenu=%p",
+                    (void*)__menuMgr.menu);
     } else {
         LOG_WARN("MenuMgr.TIMEOUT: no timeout callback configured");
     }
 
-    LOG_INPMGR("MenuMgr.TIMEOUT: handling completed");
+    LOG_MENUMGR("MenuMgr.TIMEOUT: handling completed");
 }
 
 /**
@@ -361,8 +376,8 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
         return;
     }
 
-    LOG_INPMGR("MenuMgr.KEYPAD: received key=%d, menu=%p", (int)ev->key,
-               (void*)menu);
+    LOG_MENUMGR("MenuMgr.KEYPAD: received key=%d, menu=%p", (int)ev->key,
+                (void*)menu);
 
     if (menu == NULL) {
         LOG_WARN("MenuMgr.KEYPAD: ignored key=%d, no active menu",
@@ -370,13 +385,13 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
         return;
     }
 
-    LOG_INPMGR("MenuMgr.KEYPAD: current index=%u, item count=%u",
-               (unsigned)menu->idx, (unsigned)menu->cnt);
+    LOG_MENUMGR("MenuMgr.KEYPAD: current index=%u, item count=%u",
+                (unsigned)menu->idx, (unsigned)menu->cnt);
 
     /*
      * Restart the inactivity timeout on every keypad event.
      */
-    LOG_INPMGR("MenuMgr.KEYPAD: refreshing inactivity timeout");
+    LOG_MENUMGR("MenuMgr.KEYPAD: refreshing inactivity timeout");
     OOP_CALL(state, updateTimeOut);
 
     /*
@@ -384,24 +399,24 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
      */
     uint16_t previousIndex = menu->idx;
 
-    LOG_INPMGR("MenuMgr.KEYPAD: forwarding key=%d to ui_menu_handleItem",
-               (int)ev->key);
+    LOG_MENUMGR("MenuMgr.KEYPAD: forwarding key=%d to ui_menu_handleItem",
+                (int)ev->key);
 
     ui_menu_handleItem(menu, ev->key);
 
-    LOG_INPMGR("MenuMgr.KEYPAD: navigation result, previous=%u, current=%u",
-               (unsigned)previousIndex, (unsigned)menu->idx);
+    LOG_MENUMGR("MenuMgr.KEYPAD: navigation result, previous=%u, current=%u",
+                (unsigned)previousIndex, (unsigned)menu->idx);
 
     /*
      * Activate the currently highlighted item.
      */
     if (ev->key == KEY_ENTER) {
-        LOG_INPMGR("MenuMgr.KEYPAD: KEY_ENTER, activating index=%u",
-                   (unsigned)menu->idx);
+        LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ENTER, activating index=%u",
+                    (unsigned)menu->idx);
 
         activateItem(menu, menu->idx);
 
-        LOG_INPMGR("MenuMgr.KEYPAD: KEY_ENTER handling completed");
+        LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ENTER handling completed");
         return;
     }
 
@@ -409,20 +424,20 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
      * Direct numeric shortcut selection.
      */
     if (keyToMenuIndex(ev->key, &itemIndex)) {
-        LOG_INPMGR("MenuMgr.KEYPAD: numeric shortcut, key=%d, index=%u",
-                   (int)ev->key, (unsigned)itemIndex);
+        LOG_MENUMGR("MenuMgr.KEYPAD: numeric shortcut, key=%d, index=%u",
+                    (int)ev->key, (unsigned)itemIndex);
 
         if (itemIndex < menu->cnt) {
-            LOG_INPMGR("MenuMgr.KEYPAD: activating shortcut index=%u",
-                       (unsigned)itemIndex);
+            LOG_MENUMGR("MenuMgr.KEYPAD: activating shortcut index=%u",
+                        (unsigned)itemIndex);
 
             activateItem(menu, itemIndex);
         } else {
-            LOG_INPMGR("MenuMgr.KEYPAD: shortcut ignored, index=%u, count=%u",
-                       (unsigned)itemIndex, (unsigned)menu->cnt);
+            LOG_MENUMGR("MenuMgr.KEYPAD: shortcut ignored, index=%u, count=%u",
+                        (unsigned)itemIndex, (unsigned)menu->cnt);
         }
 
-        LOG_INPMGR("MenuMgr.KEYPAD: shortcut handling completed");
+        LOG_MENUMGR("MenuMgr.KEYPAD: shortcut handling completed");
         return;
     }
 
@@ -430,7 +445,7 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
      * Escape to the configured previous state.
      */
     if (ev->key == KEY_ESC) {
-        LOG_INPMGR("MenuMgr.KEYPAD: KEY_ESC received");
+        LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ESC received");
 
         CallBack_t onExit   = __menuMgr.cfg.onExit;
         void*      userData = __menuMgr.cfg.userData;
@@ -438,42 +453,42 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
 
         bool activeMenu = (__menuMgr.menu == menu);
 
-        LOG_INPMGR("MenuMgr.KEYPAD: exit snapshot, callback=%d, "
-                   "userData=%p, backTo=%p, active=%d",
-                   (int)(onExit != NULL), userData, (void*)backTo,
-                   (int)activeMenu);
+        LOG_MENUMGR("MenuMgr.KEYPAD: exit snapshot, callback=%d, "
+                    "userData=%p, backTo=%p, active=%d",
+                    (int)(onExit != NULL), userData, (void*)backTo,
+                    (int)activeMenu);
 
-        LOG_INPMGR("MenuMgr.KEYPAD: deleting menu before exit callback");
+        LOG_MENUMGR("MenuMgr.KEYPAD: deleting menu before exit callback");
         deleteMenu();
 
         if (onExit != NULL) {
-            LOG_INPMGR("MenuMgr.KEYPAD: invoking onExit callback");
+            LOG_MENUMGR("MenuMgr.KEYPAD: invoking onExit callback");
 
             onExit(userData);
 
-            LOG_INPMGR("MenuMgr.KEYPAD: onExit returned, currentMenu=%p",
-                       (void*)__menuMgr.menu);
+            LOG_MENUMGR("MenuMgr.KEYPAD: onExit returned, currentMenu=%p",
+                        (void*)__menuMgr.menu);
         } else {
-            LOG_INPMGR("MenuMgr.KEYPAD: no onExit callback");
+            LOG_MENUMGR("MenuMgr.KEYPAD: no onExit callback");
         }
 
         if (activeMenu && (backTo != NULL)) {
-            LOG_INPMGR("MenuMgr.KEYPAD: KEY_ESC transitioning to backTo=%p",
-                       (void*)backTo);
+            LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ESC transitioning to backTo=%p",
+                        (void*)backTo);
 
             SM_GOTO(backTo);
         } else {
-            LOG_INPMGR("MenuMgr.KEYPAD: KEY_ESC transition skipped, "
-                       "active=%d, backTo=%p",
-                       (int)activeMenu, (void*)backTo);
+            LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ESC transition skipped, "
+                        "active=%d, backTo=%p",
+                        (int)activeMenu, (void*)backTo);
         }
 
-        LOG_INPMGR("MenuMgr.KEYPAD: KEY_ESC handling completed");
+        LOG_MENUMGR("MenuMgr.KEYPAD: KEY_ESC handling completed");
         return;
     }
 
-    LOG_INPMGR("MenuMgr.KEYPAD: key=%d handled as navigation/other input",
-               (int)ev->key);
+    LOG_MENUMGR("MenuMgr.KEYPAD: key=%d handled as navigation/other input",
+                (int)ev->key);
 }
 
 /**
@@ -486,8 +501,8 @@ STATE_DEF_HANDLE(MenuMgr, KeypadEvent) {
  * @param cfg Manager configuration.
  */
 static void run(Menu* menu, State* backTo, const MenuMgrCfg* cfg) {
-    LOG_INPMGR("MenuMgr.run: request, menu=%p, backTo=%p, cfg=%p", (void*)menu,
-               (void*)backTo, (const void*)cfg);
+    LOG_MENUMGR("MenuMgr.run: request, menu=%p, backTo=%p, cfg=%p", (void*)menu,
+                (void*)backTo, (const void*)cfg);
 
     if (menu == NULL) {
         LOG_WARN("MenuMgr.run: rejected, menu is NULL");
@@ -505,21 +520,21 @@ static void run(Menu* menu, State* backTo, const MenuMgrCfg* cfg) {
         return;
     }
 
-    LOG_INPMGR("MenuMgr.run: configuring menu=%p, count=%u, timeout=%lu, "
-               "ownsMenu=%d, onTimeout=%d, onExit=%d",
-               (void*)menu, (unsigned)menu->cnt, (unsigned long)cfg->timeout,
-               (int)cfg->ownsMenu, (int)(cfg->onTimeOut != NULL),
-               (int)(cfg->onExit != NULL));
+    LOG_MENUMGR("MenuMgr.run: configuring menu=%p, count=%u, timeout=%lu, "
+                "ownsMenu=%d, onTimeout=%d, onExit=%d",
+                (void*)menu, (unsigned)menu->cnt, (unsigned long)cfg->timeout,
+                (int)cfg->ownsMenu, (int)(cfg->onTimeOut != NULL),
+                (int)(cfg->onExit != NULL));
 
     __menuMgr.menu   = menu;
     __menuMgr.backTo = backTo;
     __menuMgr.cfg    = *cfg;
 
-    LOG_INPMGR("MenuMgr.run: configuration applied, activeMenu=%p, backTo=%p",
-               (void*)__menuMgr.menu, (void*)__menuMgr.backTo);
+    LOG_MENUMGR("MenuMgr.run: configuration applied, activeMenu=%p, backTo=%p",
+                (void*)__menuMgr.menu, (void*)__menuMgr.backTo);
 
-    LOG_INPMGR("MenuMgr.run: transitioning to MenuMgr state=%p",
-               (void*)&__menuMgr.state);
+    LOG_MENUMGR("MenuMgr.run: transitioning to MenuMgr state=%p",
+                (void*)&__menuMgr.state);
 
     SM_GOTO(&__menuMgr.state);
 }
@@ -528,11 +543,11 @@ static void run(Menu* menu, State* backTo, const MenuMgrCfg* cfg) {
  * @brief Construct a MenuMgr object.
  */
 OOP_CTOR(MenuMgr) {
-    LOG_INPMGR("MenuMgr.CTOR: begin, self=%p", (void*)self);
+    LOG_MENUMGR("MenuMgr.CTOR: begin, self=%p", (void*)self);
 
     OOP_CALL_CTOR(State, &self->state, NULL, "menu manager");
 
-    LOG_INPMGR("MenuMgr.CTOR: base State constructed");
+    LOG_MENUMGR("MenuMgr.CTOR: base State constructed");
 
     self->state.vtable.enter         = STATE_ENTER(MenuMgr);
     self->state.vtable.exit          = STATE_EXIT(MenuMgr);
@@ -543,8 +558,8 @@ OOP_CTOR(MenuMgr) {
     self->menu   = NULL;
     self->run    = run;
 
-    LOG_INPMGR("MenuMgr.CTOR: completed, state=%p, run configured=%d",
-               (void*)&self->state, (int)(self->run != NULL));
+    LOG_MENUMGR("MenuMgr.CTOR: completed, state=%p, run configured=%d",
+                (void*)&self->state, (int)(self->run != NULL));
 }
 
 /**
@@ -553,11 +568,11 @@ OOP_CTOR(MenuMgr) {
  * @return Singleton MenuMgr pointer.
  */
 MenuMgr* menuMgr(void) {
-    CALL_ONCE(LOG_INPMGR("MenuMgr: constructing singleton");
+    CALL_ONCE(LOG_MENUMGR("MenuMgr: constructing singleton");
               OOP_CALL_CTOR(MenuMgr, &__menuMgr););
 
-    LOG_INPMGR("MenuMgr: singleton requested, manager=%p, activeMenu=%p",
-               (void*)&__menuMgr, (void*)__menuMgr.menu);
+    LOG_MENUMGR("MenuMgr: singleton requested, manager=%p, activeMenu=%p",
+                (void*)&__menuMgr, (void*)__menuMgr.menu);
 
     return &__menuMgr;
 }

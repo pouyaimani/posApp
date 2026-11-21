@@ -47,9 +47,17 @@ typedef struct {
     {(uint16_t)(id_), T_STRING,      0u, (uint16_t)(sizeof(item_) - 1u),       \
      (default_),      (void*)(item_)}
 
-#define DSC_BIN_ID(id_, item_, def)                                            \
-    {(uint16_t)(id_),         T_BINARY, def,                                   \
+#define DSC_BIN_ID(id_, item_)                                                 \
+    {(uint16_t)(id_),         T_BINARY, 0u,                                    \
      (uint16_t)sizeof(item_), NULL,     (void*)&(item_)}
+
+#define DSC_ARRAY_DEF_ID(id_, item_, ...)                                      \
+    {(uint16_t)(id_),                                                          \
+     T_BINARY,                                                                 \
+     (uint16_t)sizeof(item_),                                                  \
+     (uint16_t)sizeof(item_),                                                  \
+     (const char*)(const uint8_t[sizeof(item_)]){__VA_ARGS__},                 \
+     (void*)(item_)}
 
 typedef struct {
     OOP_METHOD(Error_t, save, const DataDescriptor* dsc, size_t itemsCount,

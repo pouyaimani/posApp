@@ -17,6 +17,8 @@
 
 static TerminalSettings* termStorage;
 
+static State* otherProjectMain;
+
 static const Phrases_t dsc[4] = {PHRASE_FIXED_AMNT, PHRASE_AMNT_CEIL,
                                  PHRASE_DIRECT_SALE, PHRASE_EN_SERVICES};
 
@@ -28,39 +30,22 @@ typedef enum {
     OTH_PROJ_ALL
 } OtherProjectsItem_t;
 
-static SubState* subState[OTH_PROJ_ALL];
-
 /******************** fixed amount sub state **********************/
 
-static Menu*     fixedAmntMenu;
-static SubState* enterAmount;
-static int       listCnt = 0;
+static Menu* fixedAmntMenu;
+static int   listCnt = 0;
 
-static disableFixedAmnt(int idx, void* userData) {
-    VAR_UNUSED(idx);
-    VAR_UNUSED(userData);
-    termStorage->fixedAmountItem = FIXED_AMNT_DIS;
+static void enterFixedAmount();
+
+static void enterFixedAmountComplete(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        enterFixedAmount();
+    } else if (result == INPUT_RES_CANCELED) {
+        SM_GOTO(otherProjectMain);
+    }
 }
 
-static setFixedItemToList(int idx, void* userData) {
-    VAR_UNUSED(idx);
-    VAR_UNUSED(userData);
-    termStorage->fixedAmountItem = FIXED_AMNT_LISTS;
-}
-
-static setFixedItemToSingle(int idx, void* userData) {
-    VAR_UNUSED(idx);
-    VAR_UNUSED(userData);
-    termStorage->fixedAmountItem = FIXED_AMNT_SINGLE;
-}
-
-static setFixedItemToVariant(int idx, void* userData) {
-    VAR_UNUSED(idx);
-    VAR_UNUSED(userData);
-    termStorage->fixedAmountItem = FIXED_AMNT_VARIANT;
-}
-
-STATE_DEF_ENTER(EnterFixedAmount) {
+static void enterFixedAmount() {
     if (termStorage->fixedAmountItem == FIXED_AMNT_LISTS) {
         if (listCnt > 0) {
             snprintf(termStorage->amountList[listCnt - 1], 13, "%s",
@@ -69,99 +54,50 @@ STATE_DEF_ENTER(EnterFixedAmount) {
         }
         Phrases_t phrase;
         switch (listCnt) {
-        case 0: {
+        case 0:
             phrase = PHRASE_FIRST_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_FIRST_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
-        }
-        case 1: {
+        case 1:
             phrase = PHRASE_SEC_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_SEC_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
-        }
-        case 2: {
+        case 2:
             phrase = PHRASE_THIRD_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_THIRD_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
-        }
         case 3: {
             phrase = PHRASE_FOURTH_AMNT;
-            // GOTO_INPUT(state->parent, state,
-            // phraseGetDef(PHRASE_FOURTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 4: {
             phrase = PHRASE_FIFTH_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_FIFTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 5: {
             phrase = PHRASE_SIXTH_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_SIXTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 6: {
             phrase = PHRASE_SEVENTH_AMNT;
-            // GOTO_INPUT(state->parent, state,
-            // phraseGetDef(PHRASE_SEVENTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 7: {
             phrase = PHRASE_EIGHTH_AMNT;
-            // GOTO_INPUT(state->parent, state,
-            // phraseGetDef(PHRASE_EIGHTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 8: {
             phrase = PHRASE_NINTH_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_NINTH_AMNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 9: {
             phrase = PHRASE_TENTH_AMNT;
-            // GOTO_INPUT(state->parent, state, phraseGetDef(phrase),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[listCnt]);
             break;
         }
         case 10: {
-            SM_GOTO(state->parent);
+            SM_GOTO(otherProjectMain);
             return;
         }
         default:
             return;
         }
-        memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-        inFinishCtx.onFinish = state;
-        inFinishCtx.onCancel = state->parent;
         inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                                  .mode    = INMD_ENTER_AMOUNT,
                                  .title   = phraseGetDef(phrase),
@@ -169,18 +105,14 @@ STATE_DEF_ENTER(EnterFixedAmount) {
                                  .maxLen  = LEN_MAX_AMOUNT,
                                  .timeout = BACK_IDLE_TMO,
                                  .tocb    = back2idle},
-                     inputComplete, &inFinishCtx);
+                     enterFixedAmountComplete, NULL);
         inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[listCnt]);
-        // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_TENTH_AMNT),
-        //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-        //            IN_MODE_AMOUNT, NULL);
-        // in->setInput(termStorage->amountList[listCnt]);
         listCnt++;
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_SINGLE) {
         if (listCnt == 0) {
             memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-            inFinishCtx.onFinish = state;
-            inFinishCtx.onCancel = state->parent;
+            // inFinishCtx.onFinish = state;
+            inFinishCtx.onCancel = otherProjectMain;
             inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                                      .mode    = INMD_ENTER_AMOUNT,
                                      .title   = phraseGetDef(PHRASE_AMOUNT),
@@ -190,20 +122,16 @@ STATE_DEF_ENTER(EnterFixedAmount) {
                                      .tocb    = back2idle},
                          inputComplete, &inFinishCtx);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[10]);
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_AMOUNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[10]);
             listCnt++;
         } else {
             snprintf(termStorage->amountList[10], 13, "%s", inmgr()->input);
-            SM_GOTO(state->parent);
+            SM_GOTO(otherProjectMain);
         }
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_VARIANT) {
         if (listCnt == 0) {
             memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-            inFinishCtx.onFinish = state;
-            inFinishCtx.onCancel = state->parent;
+            // inFinishCtx.onFinish = state;
+            inFinishCtx.onCancel = otherProjectMain;
             inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                                      .mode    = INMD_ENTER_AMOUNT,
                                      .title   = phraseGetDef(PHRASE_AMOUNT),
@@ -213,42 +141,61 @@ STATE_DEF_ENTER(EnterFixedAmount) {
                                      .tocb    = back2idle},
                          inputComplete, &inFinishCtx);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[11]);
-            // GOTO_INPUT(state->parent, state, phraseGetDef(PHRASE_AMOUNT),
-            //            phraseGetDef(PHRASE_RIAL), LEN_MAX_AMOUNT,
-            //            IN_MODE_AMOUNT, NULL);
-            // in->setInput(termStorage->amountList[11]);
             listCnt++;
         } else {
             snprintf(termStorage->amountList[11], 13, "%s", inmgr()->input);
-            SM_GOTO(state->parent);
+            SM_GOTO(otherProjectMain);
         }
     }
 }
 
-STATE_DEF_ENTER(FixedAmount) {
+static fixedAmntCb(int idx, void* userData) {
+    VAR_UNUSED(userData);
+    switch (idx) {
+    case 0:
+        termStorage->fixedAmountItem = FIXED_AMNT_DIS;
+        break;
+    case 1:
+        // setFixedItemToList
+        termStorage->fixedAmountItem = FIXED_AMNT_LISTS;
+        enterFixedAmount();
+        break;
+    case 2:
+        // setFixedItemToSingle
+        termStorage->fixedAmountItem = FIXED_AMNT_SINGLE;
+        enterFixedAmount();
+        break;
+    case 3:
+        // setFixedItemToVariant
+        termStorage->fixedAmountItem = FIXED_AMNT_VARIANT;
+        enterFixedAmount();
+        break;
+
+    default:
+        break;
+    }
+}
+
+static void fixedAmount() {
     fixedAmntMenu = MEM_ALLOC(sizeof(*fixedAmntMenu));
     RETURN_IF_NULL(fixedAmntMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(fixedAmntMenu, disp()->screen);
     fixedAmntMenu->checkEnable = true;
     ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_DISABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, disableFixedAmnt, NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
     ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_PRICE_LIST),
-                    LV_TEXT_ALIGN_RIGHT, enterAmount, setFixedItemToList, NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
     ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_FIXED_AMNT),
-                    LV_TEXT_ALIGN_RIGHT, enterAmount, setFixedItemToSingle,
-                    NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
     ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_FIXED_WITH_COEF),
-                    LV_TEXT_ALIGN_RIGHT, enterAmount, setFixedItemToVariant,
-                    NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
     ui_menu_set_checked(fixedAmntMenu, termStorage->fixedAmountItem);
     listCnt = 0;
-    menuMgr()->run(fixedAmntMenu, state->parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(fixedAmntMenu, otherProjectMain, &menuCfgBack2idleOBM);
 }
 
 /******************** max amount sub state **********************/
-static Menu*     maxAmntMenu;
-static SubState* enterMaxAmnt;
-static SubState* getMaxAmnt;
+static Menu* maxAmntMenu;
 
 static void disMaxAmnt(int idx, void* userData) {
     VAR_UNUSED(idx);
@@ -256,20 +203,21 @@ static void disMaxAmnt(int idx, void* userData) {
     termStorage->maxAmntEnable = false;
 }
 
-STATE_DEF_ENTER(GetMaxAmnt) {
-    infoMgrsetCommon(state->parent, state->parent);
-    infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
-                   phraseGetDef(PHRASE_ACTIVATE_SUC), "");
-    termStorage->maxAmntEnable = true;
-    snprintf(termStorage->maxAmnt, 13, "%s", inmgr()->input);
+static void enterMaxAmountComplete(InputResult result, void* userData) {
+    if (result != INPUT_RES_FINISHED) {
+        infoMgrsetCommon(otherProjectMain, otherProjectMain);
+        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+                       phraseGetDef(PHRASE_ACTIVATE_SUC), "");
+        termStorage->maxAmntEnable = true;
+        snprintf(termStorage->maxAmnt, 13, "%s", inmgr()->input);
+    } else if (result != INPUT_RES_CANCELED) {
+        SM_GOTO(otherProjectMain);
+    }
 }
 
-STATE_DEF_ENTER(EnterMaxAmnt) {
+static void eenterMaxAmnt() {
     DEFINE_STRING(rial, 16);
     snprintf(rial, sizeof(rial), "(%s)", phraseGetDef(PHRASE_RIAL));
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = getMaxAmnt;
-    inFinishCtx.onCancel = state->parent;
     inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                              .mode    = INMD_ENTER_AMOUNT,
                              .title   = phraseGetDef(PHRASE_AMNT_CEIL),
@@ -277,20 +225,17 @@ STATE_DEF_ENTER(EnterMaxAmnt) {
                              .maxLen  = LEN_MAX_AMOUNT,
                              .timeout = BACK_IDLE_TMO,
                              .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
-    // GOTO_INPUT(state->parent, getMaxAmnt, phraseGetDef(PHRASE_AMNT_CEIL),
-    // rial,
-    //            12, IN_MODE_AMOUNT, NULL);
+                 enterMaxAmountComplete, NULL);
     inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->maxAmnt);
 }
 
-STATE_DEF_ENTER(MaxAmount) {
+static void mmaxAmount() {
     maxAmntMenu = MEM_ALLOC(sizeof(*maxAmntMenu));
     RETURN_IF_NULL(maxAmntMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(maxAmntMenu, disp()->screen);
     maxAmntMenu->checkEnable = true;
     ui_menu_addItem(maxAmntMenu, phraseGetDef(PHRASE_ENABLE),
-                    LV_TEXT_ALIGN_RIGHT, enterMaxAmnt, NULL, NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, eenterMaxAmnt, NULL);
     ui_menu_addItem(maxAmntMenu, phraseGetDef(PHRASE_DISABLE),
                     LV_TEXT_ALIGN_RIGHT, NULL, disMaxAmnt, NULL);
     if (termStorage->maxAmntEnable) {
@@ -298,60 +243,87 @@ STATE_DEF_ENTER(MaxAmount) {
     } else {
         ui_menu_set_checked(maxAmntMenu, 1);
     }
-    menuMgr()->run(maxAmntMenu, state->parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(maxAmntMenu, otherProjectMain, &menuCfgBack2idleOBM);
 }
 
 /******************** direct sale sub state **********************/
 static Menu* dirSaleMenu;
 
-static void enDirectSale(int idx, void* userData) {
+static void changeDirectSale(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
-    termStorage->maxAmntEnable = false;
+    termStorage->directSaleEn = !idx;
 }
 
-static void disDirectSale(int idx, void* userData) {
-    VAR_UNUSED(idx);
-    VAR_UNUSED(userData);
-    settings()->terminal.maxAmntEnable = false;
-}
-
-STATE_DEF_ENTER(DirectSale) {
+static void directSale(DirectSale) {
     dirSaleMenu = MEM_ALLOC(sizeof(*dirSaleMenu));
     RETURN_IF_NULL(dirSaleMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(dirSaleMenu, disp()->screen);
-    dirSaleMenu->checkEnable = true;
+    dirSaleMenu->onlyCheckable = true;
     ui_menu_addItem(dirSaleMenu, phraseGetDef(PHRASE_ENABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, enDirectSale, NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, changeDirectSale, NULL);
     ui_menu_addItem(dirSaleMenu, phraseGetDef(PHRASE_DISABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, disDirectSale, NULL);
+                    LV_TEXT_ALIGN_RIGHT, NULL, changeDirectSale, NULL);
+    ui_menu_set_checked(dirSaleMenu, termStorage->directSaleEn ? 0 : 1);
 
-    menuMgr()->run(dirSaleMenu, state->parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(dirSaleMenu, otherProjectMain, &menuCfgBack2idleOBM);
 }
 
 /******************** enable services sub state **********************/
 
-static Menu*     servMenu;
-static SubState* saveServiceStatus;
+static Menu* servMenu;
 
-STATE_DEF_ENTER(SaveServiceStatus) {
+static void saveServiceStatus(void* arg) {
     for (uint8_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {
         cardHolderItems(i)->enabled  = servMenu->toggle[i];
         termStorage->chItemStatus[i] = servMenu->toggle[i];
     }
-    SM_GOTO(state->parent);
+    SM_GOTO(otherProjectMain);
 }
 
-STATE_DEF_ENTER(EnableServices) {
+static void enableServices() {
+    static MenuMgrCfg menuCfg = {
+        .timeout   = BACK_IDLE_TMO,
+        .onTimeOut = back2idle,
+        .onExit    = saveServiceStatus,
+        .userData  = NULL,
+        .ownsMenu  = true,
+    };
+
     servMenu = MEM_ALLOC(sizeof(*servMenu));
     RETURN_IF_NULL(servMenu, SM_GOTO(STATE_IDLE));
+
     ui_menu_togglable(servMenu, disp()->screen);
-    for (uint8_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {
-        ui_menu_add_on_off_item(servMenu, cardHolderItems(i)->name,
-                                cardHolderItems(i)->enabled, NULL, NULL, NULL);
+
+    if (!ui_menu_validate(servMenu)) {
+        LOG_ERROR("enableServices: menu initialization failed");
+        MEM_FREE(servMenu);
+        servMenu = NULL;
+        SM_GOTO(STATE_IDLE);
+        return;
     }
 
-    menuMgr()->run(servMenu, saveServiceStatus, &menuCfgBack2idleOBM);
+    LOG_TRACE("enableServices: items count=%u", (unsigned)LEN_CARDHOLDER_ITEMS);
+
+    for (size_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {
+
+        const char* name = cardHolderItems(i)->name;
+
+        LOG_TRACE("enableServices: adding item=%u namePtr=%p", (unsigned)i,
+                  (const void*)name);
+
+        if (name == NULL) {
+            LOG_ERROR("enableServices: NULL name at index=%u", (unsigned)i);
+            continue;
+        }
+
+        ui_menu_add_on_off_item(servMenu, name, cardHolderItems(i)->enabled,
+                                NULL, NULL, NULL);
+
+        LOG_TRACE("enableServices: item=%u processed", (unsigned)i);
+    }
+
+    menuMgr()->run(servMenu, otherProjectMain, &menuCfg);
 }
 
 /*********************** other project state **************************/
@@ -364,10 +336,14 @@ STATE_DEF_ENTER(OtherProjects) {
     otherMenu = MEM_ALLOC(sizeof(*otherMenu));
     RETURN_IF_NULL(otherMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(otherMenu, disp()->screen);
-    for (uint8_t i = 0; i < OTH_PROJ_ALL; i++) {
-        ui_menu_addItem(otherMenu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT,
-                        subState[i], NULL, NULL);
-    }
+    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_FIXED_AMONT]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmount, NULL);
+    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_MAX_AMNT]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, mmaxAmount, NULL);
+    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_DIRECT_SALE]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, directSale, NULL);
+    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_EN_SERVICES]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, enableServices, NULL);
     MenuMgrCfg cfg = menuCfgBack2idleOBM;
     cfg.onExit     = saveSettings;
     menuMgr()->run(otherMenu, state->parent, &cfg);
@@ -377,38 +353,6 @@ OOP_CTOR(OtherProjects, State* parent, const char* name) {
     OOP_CALL_CTOR(State, self, parent, "Other Projects");
     self->base.vtable.enter = STATE_ENTER(OtherProjects);
 
-    subState[OTH_PROJ_FIXED_AMONT] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subState[OTH_PROJ_FIXED_AMONT], self, "fixed amount");
-    subState[OTH_PROJ_FIXED_AMONT]->vtable.enter = STATE_ENTER(FixedAmount);
-
-    subState[OTH_PROJ_MAX_AMNT] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subState[OTH_PROJ_MAX_AMNT], self, "max amount");
-    subState[OTH_PROJ_MAX_AMNT]->vtable.enter = STATE_ENTER(MaxAmount);
-
-    subState[OTH_PROJ_DIRECT_SALE] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subState[OTH_PROJ_DIRECT_SALE], self, "direct sale");
-    subState[OTH_PROJ_DIRECT_SALE]->vtable.enter = STATE_ENTER(DirectSale);
-
-    subState[OTH_PROJ_EN_SERVICES] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subState[OTH_PROJ_EN_SERVICES], self,
-                  "enable services");
-    subState[OTH_PROJ_EN_SERVICES]->vtable.enter = STATE_ENTER(EnableServices);
-
-    enterMaxAmnt = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, enterMaxAmnt, self, "enter max amount");
-    enterMaxAmnt->vtable.enter = STATE_ENTER(EnterMaxAmnt);
-
-    getMaxAmnt = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, getMaxAmnt, self, "get max amount");
-    getMaxAmnt->vtable.enter = STATE_ENTER(GetMaxAmnt);
-
-    saveServiceStatus = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, saveServiceStatus, self, "save service status");
-    saveServiceStatus->vtable.enter = STATE_ENTER(SaveServiceStatus);
-
-    enterAmount = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, enterAmount, subState[OTH_PROJ_FIXED_AMONT],
-                  "enter fixed amount");
-    enterAmount->vtable.enter = STATE_ENTER(EnterFixedAmount);
-    termStorage               = &settings()->terminal;
+    otherProjectMain = self;
+    termStorage      = &settings()->terminal;
 }

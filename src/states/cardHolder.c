@@ -83,25 +83,25 @@ void showKahrobaMenu(void* arg) {
 static CardHolderItems __cardHolderItems[] = {
     {
         .name    = "خرید",
-        .enabled = false,
+        .enabled = true,
         .handler = onPurchase,
         .usage   = 0,
     },
     {
         .name    = "موجودی",
-        .enabled = false,
+        .enabled = true,
         .handler = onBalance,
         .usage   = 0,
     },
     {
         .name    = "پرداخت قبض",
-        .enabled = false,
+        .enabled = true,
         .handler = onBill,
         .usage   = 0,
     },
     {
         .name    = "خرید شارژ",
-        .enabled = false,
+        .enabled = true,
         .handler = onSimCharge,
         .usage   = 0,
     },
@@ -129,6 +129,9 @@ STATE_DEF_ENTER(CardHolder) {
     CardHolder* ch = (CardHolder*)getState(STATE_ID_CARD_HOLDER);
     if (!ch->isMagSwiped) {
         getEventloop()->registerChecker(magreader()->ioRead);
+    } else if (settings()->terminal.directSaleEn) {
+        onPurchase();
+        return;
     }
     createUi();
     ui_menu_show(menu);
@@ -194,7 +197,8 @@ OOP_CTOR(CardHolder, State* parent, const char* name) {
     self->base.vtable.handleTimeout = STATE_HANDLE(CardHolder, TimeOutEvent);
     self->base.vtable.handleMag     = STATE_HANDLE(CardHolder, MagEvent);
 
-    LEN_CARDHOLDER_ITEMS = sizeof(__cardHolderItems) / sizeof(CardHolderItems);
+    LEN_CARDHOLDER_ITEMS =
+        sizeof(__cardHolderItems) / sizeof(__cardHolderItems[0]);
 
     LOG_DEBUG("LEN_CARDHOLDER_ITEMS = %d", LEN_CARDHOLDER_ITEMS);
     for (uint8_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {

@@ -158,16 +158,16 @@ Logger* logger();
  *=====================================================*/
 
 #define LOGGER_ENABLE_PED     0
-#define LOGGER_ENABLE_FILE    1
+#define LOGGER_ENABLE_FILE    0
 #define LOGGER_ENABLE_ISO8583 0
 #define LOGGER_ENABLE_NFC     0
-#define LOGGER_ENABLE_TMS     1
+#define LOGGER_ENABLE_TMS     0
 #define LOGGER_ENABLE_TXN     0
 #define LOGGER_ENABLE_EMV     0
 #define LOGGER_ENABLE_EVL     0
 #define LOGGER_ENABLE_WAC     0
-#define LOGGER_ENABLE_EDB     1
-#define LOGGER_ENABLE_MENUMGR 0
+#define LOGGER_ENABLE_EDB     0
+#define LOGGER_ENABLE_MENUMGR 1
 #define LOGGER_ENABLE_INPMGR  0
 #define LOGGER_ENABLE_PINMGR  1
 

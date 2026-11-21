@@ -43,7 +43,7 @@ bool recoveryActive;
 bool recoveryNotified;
 
 static const DataDescriptor pendingTxnDsc[] = {
-    DSC_BIN_ID(TAG_PENDING_TXN, pendingData, 0u)};
+    DSC_BIN_ID(TAG_PENDING_TXN, pendingData)};
 
 void complete(TxnMgrResult result, TxnMgrError err, TxnFlowStatus* status);
 

@@ -291,7 +291,7 @@ static void changeSSLstatuse(int idx, void* userData) {
 STATE_DEF_ENTER(EnableSsl) {
     sslMenu = MEM_ALLOC(sizeof(*sslMenu));
     ui_menu_create(sslMenu, disp()->screen);
-    sslMenu->checkEnable = true;
+    sslMenu->onlyCheckable = true;
     ui_menu_addItem(sslMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
                     success, changeSSLstatuse, NULL);
     ui_menu_addItem(sslMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,

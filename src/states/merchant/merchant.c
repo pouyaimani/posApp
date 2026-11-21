@@ -158,10 +158,13 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
 }
 
 STATE_DEF_ENTER(Merchant) {
+    goToMerchantMenu();
+    OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, state);
+}
+
+void enterMerchantPin() {
     inCfgEnterPin.title = phraseGetDef(PHRASE_PASS_ENTRY);
     pinMgr()->runVerified(&inCfgEnterPin, verifyPin, NULL, onPinDone, NULL);
-
-    OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, state);
 }
 
 /******************** Merchant data sub state **********************/
