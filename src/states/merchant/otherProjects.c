@@ -17,6 +17,8 @@
 
 static TerminalSettings* termStorage;
 
+static Menu uiMenu;
+
 static State* otherProjectMain;
 
 static const Phrases_t dsc[4] = {PHRASE_FIXED_AMNT, PHRASE_AMNT_CEIL,
@@ -32,8 +34,7 @@ typedef enum {
 
 /******************** fixed amount sub state **********************/
 
-static Menu* fixedAmntMenu;
-static int   listCnt = 0;
+static int listCnt = 0;
 
 static void enterFixedAmount();
 
@@ -110,9 +111,6 @@ static void enterFixedAmount() {
         listCnt++;
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_SINGLE) {
         if (listCnt == 0) {
-            memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-            // inFinishCtx.onFinish = state;
-            inFinishCtx.onCancel = otherProjectMain;
             inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                                      .mode    = INMD_ENTER_AMOUNT,
                                      .title   = phraseGetDef(PHRASE_AMOUNT),
@@ -120,7 +118,7 @@ static void enterFixedAmount() {
                                      .maxLen  = LEN_MAX_AMOUNT,
                                      .timeout = BACK_IDLE_TMO,
                                      .tocb    = back2idle},
-                         inputComplete, &inFinishCtx);
+                         enterFixedAmountComplete, NULL);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[10]);
             listCnt++;
         } else {
@@ -129,9 +127,6 @@ static void enterFixedAmount() {
         }
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_VARIANT) {
         if (listCnt == 0) {
-            memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-            // inFinishCtx.onFinish = state;
-            inFinishCtx.onCancel = otherProjectMain;
             inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                                      .mode    = INMD_ENTER_AMOUNT,
                                      .title   = phraseGetDef(PHRASE_AMOUNT),
@@ -139,7 +134,7 @@ static void enterFixedAmount() {
                                      .maxLen  = LEN_MAX_AMOUNT,
                                      .timeout = BACK_IDLE_TMO,
                                      .tocb    = back2idle},
-                         inputComplete, &inFinishCtx);
+                         enterFixedAmountComplete, NULL);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[11]);
             listCnt++;
         } else {
@@ -177,51 +172,48 @@ static fixedAmntCb(int idx, void* userData) {
 }
 
 static void fixedAmount() {
-    fixedAmntMenu = MEM_ALLOC(sizeof(*fixedAmntMenu));
-    RETURN_IF_NULL(fixedAmntMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(fixedAmntMenu, disp()->screen);
-    fixedAmntMenu->checkEnable = true;
-    ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_DISABLE),
+    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
+    ui_menu_create(&uiMenu, disp()->screen);
+    uiMenu.checkEnable = true;
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
+                    NULL, fixedAmntCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_PRICE_LIST),
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
-    ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_PRICE_LIST),
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_FIXED_AMNT),
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
-    ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_FIXED_AMNT),
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_FIXED_WITH_COEF),
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
-    ui_menu_addItem(fixedAmntMenu, phraseGetDef(PHRASE_FIXED_WITH_COEF),
-                    LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
-    ui_menu_set_checked(fixedAmntMenu, termStorage->fixedAmountItem);
+    ui_menu_set_checked(&uiMenu, termStorage->fixedAmountItem);
     listCnt = 0;
-    menuMgr()->run(fixedAmntMenu, otherProjectMain, &menuCfgBack2idleOBM);
+    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
 }
 
 /******************** max amount sub state **********************/
-static Menu* maxAmntMenu;
 
 static void disMaxAmnt(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
     termStorage->maxAmntEnable = false;
+    SM_GOTO(otherProjectMain);
 }
 
 static void enterMaxAmountComplete(InputResult result, void* userData) {
-    if (result != INPUT_RES_FINISHED) {
+    if (result == INPUT_RES_FINISHED) {
         infoMgrsetCommon(otherProjectMain, otherProjectMain);
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_ACTIVATE_SUC), "");
         termStorage->maxAmntEnable = true;
         snprintf(termStorage->maxAmnt, 13, "%s", inmgr()->input);
-    } else if (result != INPUT_RES_CANCELED) {
+    } else if (result == INPUT_RES_CANCELED) {
         SM_GOTO(otherProjectMain);
     }
 }
 
-static void eenterMaxAmnt() {
-    DEFINE_STRING(rial, 16);
-    snprintf(rial, sizeof(rial), "(%s)", phraseGetDef(PHRASE_RIAL));
+static void enterMaxAmnt() {
     inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                              .mode    = INMD_ENTER_AMOUNT,
                              .title   = phraseGetDef(PHRASE_AMNT_CEIL),
-                             .info    = rial,
+                             .info    = phraseGetDef(PHRASE_RIAL),
                              .maxLen  = LEN_MAX_AMOUNT,
                              .timeout = BACK_IDLE_TMO,
                              .tocb    = back2idle},
@@ -229,25 +221,23 @@ static void eenterMaxAmnt() {
     inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->maxAmnt);
 }
 
-static void mmaxAmount() {
-    maxAmntMenu = MEM_ALLOC(sizeof(*maxAmntMenu));
-    RETURN_IF_NULL(maxAmntMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(maxAmntMenu, disp()->screen);
-    maxAmntMenu->checkEnable = true;
-    ui_menu_addItem(maxAmntMenu, phraseGetDef(PHRASE_ENABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, eenterMaxAmnt, NULL);
-    ui_menu_addItem(maxAmntMenu, phraseGetDef(PHRASE_DISABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, disMaxAmnt, NULL);
+static void maxAmount() {
+    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
+    ui_menu_create(&uiMenu, disp()->screen);
+    uiMenu.checkEnable = true;
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
+                    NULL, enterMaxAmnt, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
+                    NULL, disMaxAmnt, NULL);
     if (termStorage->maxAmntEnable) {
-        ui_menu_set_checked(maxAmntMenu, 0);
+        ui_menu_set_checked(&uiMenu, 0);
     } else {
-        ui_menu_set_checked(maxAmntMenu, 1);
+        ui_menu_set_checked(&uiMenu, 1);
     }
-    menuMgr()->run(maxAmntMenu, otherProjectMain, &menuCfgBack2idleOBM);
+    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
 }
 
 /******************** direct sale sub state **********************/
-static Menu* dirSaleMenu;
 
 static void changeDirectSale(int idx, void* userData) {
     VAR_UNUSED(idx);
@@ -256,29 +246,28 @@ static void changeDirectSale(int idx, void* userData) {
 }
 
 static void directSale(DirectSale) {
-    dirSaleMenu = MEM_ALLOC(sizeof(*dirSaleMenu));
-    RETURN_IF_NULL(dirSaleMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(dirSaleMenu, disp()->screen);
-    dirSaleMenu->onlyCheckable = true;
-    ui_menu_addItem(dirSaleMenu, phraseGetDef(PHRASE_ENABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, changeDirectSale, NULL);
-    ui_menu_addItem(dirSaleMenu, phraseGetDef(PHRASE_DISABLE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, changeDirectSale, NULL);
-    ui_menu_set_checked(dirSaleMenu, termStorage->directSaleEn ? 0 : 1);
+    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
+    ui_menu_create(&uiMenu, disp()->screen);
+    uiMenu.onlyCheckable = true;
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
+                    NULL, changeDirectSale, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
+                    NULL, changeDirectSale, NULL);
+    ui_menu_set_checked(&uiMenu, termStorage->directSaleEn ? 0 : 1);
 
-    menuMgr()->run(dirSaleMenu, otherProjectMain, &menuCfgBack2idleOBM);
+    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
 }
 
 /******************** enable services sub state **********************/
 
-static Menu* servMenu;
-
 static void saveServiceStatus(void* arg) {
-    for (uint8_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {
-        cardHolderItems(i)->enabled  = servMenu->toggle[i];
-        termStorage->chItemStatus[i] = servMenu->toggle[i];
-    }
+    settings()->save();
     SM_GOTO(otherProjectMain);
+}
+
+static void setServiceStat(int idx, void* userData) {
+    cardHolderItems(idx)->enabled  = uiMenu.toggle[idx];
+    termStorage->chItemStatus[idx] = uiMenu.toggle[idx];
 }
 
 static void enableServices() {
@@ -290,18 +279,7 @@ static void enableServices() {
         .ownsMenu  = true,
     };
 
-    servMenu = MEM_ALLOC(sizeof(*servMenu));
-    RETURN_IF_NULL(servMenu, SM_GOTO(STATE_IDLE));
-
-    ui_menu_togglable(servMenu, disp()->screen);
-
-    if (!ui_menu_validate(servMenu)) {
-        LOG_ERROR("enableServices: menu initialization failed");
-        MEM_FREE(servMenu);
-        servMenu = NULL;
-        SM_GOTO(STATE_IDLE);
-        return;
-    }
+    ui_menu_togglable(&uiMenu, disp()->screen);
 
     LOG_TRACE("enableServices: items count=%u", (unsigned)LEN_CARDHOLDER_ITEMS);
 
@@ -317,36 +295,33 @@ static void enableServices() {
             continue;
         }
 
-        ui_menu_add_on_off_item(servMenu, name, cardHolderItems(i)->enabled,
-                                NULL, NULL, NULL);
+        ui_menu_add_on_off_item(&uiMenu, name, cardHolderItems(i)->enabled,
+                                NULL, setServiceStat, NULL);
 
         LOG_TRACE("enableServices: item=%u processed", (unsigned)i);
     }
 
-    menuMgr()->run(servMenu, otherProjectMain, &menuCfg);
+    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfg);
 }
 
 /*********************** other project state **************************/
 
-static Menu* otherMenu;
-
 static void saveSettings() { settings()->save(); }
 
 STATE_DEF_ENTER(OtherProjects) {
-    otherMenu = MEM_ALLOC(sizeof(*otherMenu));
-    RETURN_IF_NULL(otherMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(otherMenu, disp()->screen);
-    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_FIXED_AMONT]),
+    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
+    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_FIXED_AMONT]),
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmount, NULL);
-    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_MAX_AMNT]),
-                    LV_TEXT_ALIGN_RIGHT, NULL, mmaxAmount, NULL);
-    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_DIRECT_SALE]),
+    ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_MAX_AMNT]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, maxAmount, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_DIRECT_SALE]),
                     LV_TEXT_ALIGN_RIGHT, NULL, directSale, NULL);
-    ui_menu_addItem(otherMenu, phraseGetDef(dsc[OTH_PROJ_EN_SERVICES]),
+    ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_EN_SERVICES]),
                     LV_TEXT_ALIGN_RIGHT, NULL, enableServices, NULL);
-    MenuMgrCfg cfg = menuCfgBack2idleOBM;
+    MenuMgrCfg cfg = menuCfgBack2idleOBC;
     cfg.onExit     = saveSettings;
-    menuMgr()->run(otherMenu, state->parent, &cfg);
+    menuMgr()->run(&uiMenu, state->parent, &cfg);
 }
 
 OOP_CTOR(OtherProjects, State* parent, const char* name) {
