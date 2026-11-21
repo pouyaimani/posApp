@@ -15,6 +15,7 @@
 #include "common.h"
 #include "menuMgr/menuMgr.h"
 #include "infoMgr/infoMgr.h"
+#include "barMgr/barMgr.h"
 
 static char* inputStr;
 #define INPUT_SIZE 64
@@ -29,92 +30,68 @@ typedef enum {
     SET_ITEM_ALL
 } SettingsItem_t;
 
-static SubState* subSettings[SET_ITEM_ALL];
-
-static const Phrases_t SettingsItemTxt[SET_ITEM_ALL] = {
-    PHRASE_SOUND_SETTINGS, PHRASE_ENERGY_SAVING, PHRASE_RECEIPT_SETTINGS,
-    PHRASE_SCR_BRIGHTNESS, PHRASE_TOUCH_STATUS,  PHRASE_DT_UPDATING,
-};
+static State* settingsState;
+static State* merchant;
+static Menu   uiMenu;
 
 /******************** sound sub state **********************/
 
-static Bar soundBar;
-
-static void sndBarCB(void* arg) { OOP_CALL(sys(), setVolume, soundBar.value); }
-
-STATE_DEF_ENTER(SoundSettings) {
-    ui_bar_create(&soundBar, disp()->screen, sndBarCB, NULL, 0,
-                  sys()->maxSound);
-    ui_bar_set_title(&soundBar, "تنظیم صدا");
-    ui_bar_set_value(&soundBar, settings()->terminal.devVolume);
-    ui_bar_show(&soundBar);
+static void soundChanged(int32_t value, void* userData) {
+    (void)value;
+    (void)userData;
 }
 
-STATE_DEF_EXIT(SoundSettings) {
-    settings()->terminal.devVolume = soundBar.value;
+/* Match old EXIT behavior: BOTH Enter and Esc commit the displayed value. */
+static void soundComplete(BarResult result, int32_t value, void* userData) {
+    State* back = (State*)userData;
+    (void)result;
+
+    settings()->terminal.devVolume = value;
     settings()->save();
-    ui_bar_hide(&soundBar);
-    ui_bar_destroy(&soundBar);
+
+    if (back)
+        SM_GOTO(back);
 }
 
-STATE_DEF_HANDLE(SoundSettings, KeypadEvent) {
-    if (ev->key == KEY_ESC) {
-        SM_GOTO(state->parent);
-    } else if (ev->key == KEY_ENTER) {
+/* Called by your settings menu's selection handler, not a State.enter. */
+static void soundSettings() {
+    BarMgr* mgr = barmgr();
+    if (!mgr)
+        return false;
 
-    } else if (ev->key == KEY_UP) {
-        ui_bar_inc(&soundBar);
-    } else if (ev->key == KEY_DOWN) {
-        ui_bar_dec(&soundBar);
-    }
-}
+    BarCfg cfg = {
+        .title      = "تنظیم صدا",
+        .min        = 0,
+        .max        = sys()->maxSound,
+        .value      = settings()->terminal.devVolume,
+        .timeout    = 0, /* Adjust to project State.setTimeOut semantics. */
+        .onChange   = soundChanged,
+        .changeData = NULL,
+    };
 
-static void SoundSettings(State* parent) {
-    subSettings[SET_ITEM_SOUND] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_SOUND], parent, "sound settings");
-    subSettings[SET_ITEM_SOUND]->vtable.enter = STATE_ENTER(SoundSettings);
-    subSettings[SET_ITEM_SOUND]->vtable.exit  = STATE_EXIT(SoundSettings);
-    subSettings[SET_ITEM_SOUND]->vtable.handleKeypad =
-        STATE_HANDLE(SoundSettings, KeypadEvent);
+    mgr->run(&cfg, soundComplete, settingsState);
 }
 
 /******************** energy sub state **********************/
-static const Phrases_t energyItemTxt[2] = {PHRASE_ENERGI_SAVING_RANGE,
-                                           PHRASE_OFF_RANGE};
 
-static Menu*     energyMenu;
-static SubState* getValue;
+static void energySettings();
 
-STATE_DEF_ENTER(EnergySettings) {
-    energyMenu = MEM_ALLOC(sizeof(*energyMenu));
-    ui_menu_create(energyMenu, disp()->screen);
-    for (uint8_t i = 0; i < 2; i++) {
-        ui_menu_addItem(energyMenu, phraseGetDef(energyItemTxt[i]),
-                        LV_TEXT_ALIGN_RIGHT, NULL, NULL, NULL);
-    }
-    ui_menu_show(energyMenu);
-}
-
-STATE_DEF_EXIT(EnergySettings) {
-    ui_menu_hide(energyMenu);
-    ui_menu_destroy(energyMenu);
-    MEM_FREE(energyMenu);
-}
+static void energyErrCb(InfoResult res, void* arg) { energySettings(); }
 
 static void getPowerOffTimeOut(void* arg) {
     State*  state = (State*)arg;
     uint8_t val;
     STRING_TO_U8(inmgr()->input, &val);
     if (val <= 0) {
-        infoMgrsetCommon(subSettings[SET_ITEM_ENERGY],
-                         subSettings[SET_ITEM_ENERGY]);
+        memset(&infoFinishCtx, 0, sizeof(infoFinishCtx));
+        infoFinishCtx.done = energyErrCb;
         infoMgr()->run(INFO_WARNING, &infoFinishCtx,
                        phraseGetDef(PHRASE_INVALID_INPUT), "");
         return;
     }
     settings()->terminal.powerOffTimeOut = val;
     settings()->save();
-    infoMgrsetCommon(state->parent, state->parent);
+    infoMgrsetCommon(state, state);
     infoMgr()->run(INFO_SUCCESS, &infoFinishCtx, phraseGetDef(PHRASE_SUC_DONME),
                    "");
 }
@@ -124,62 +101,51 @@ static void getSleepTime(void* arg) {
     uint8_t val;
     STRING_TO_U8(inmgr()->input, &val);
     if (val <= 0) {
-        infoMgrsetCommon(subSettings[SET_ITEM_ENERGY],
-                         subSettings[SET_ITEM_ENERGY]);
+        memset(&infoFinishCtx, 0, sizeof(infoFinishCtx));
+        infoFinishCtx.done = energyErrCb;
         infoMgr()->run(INFO_WARNING, &infoFinishCtx,
                        phraseGetDef(PHRASE_INVALID_INPUT), "");
         return;
     }
     settings()->terminal.sleepTimeout = val;
     settings()->save();
-    infoMgrsetCommon(state->parent, state->parent);
+    infoMgrsetCommon(state, state);
     infoMgr()->run(INFO_SUCCESS, &infoFinishCtx, phraseGetDef(PHRASE_SUC_DONME),
                    "");
 }
 
-STATE_DEF_HANDLE(EnergySettings, KeypadEvent) {
-    ui_menu_handleItem(energyMenu, ev->key);
-    if (ev->key == KEY_ESC) {
-        SM_GOTO(state->parent);
-    } else if (ev->key == KEY_ENTER) {
-        Phrases_t  phrase;
-        CallBack_t cb;
-        DEFINE_STRING(str, 4);
-        uint8_t val;
-        if (energyMenu->idx == 0) {
-            phrase = PHRASE_ENTER_SLEEP_TIME_RANGE;
-            cb     = getSleepTime;
-            val    = settings()->terminal.sleepTimeout;
-        } else if (energyMenu->idx == 1) {
-            phrase = PHRASE_ENTER_POWER_OFF_TIME_RANGE;
-            cb     = getPowerOffTimeOut;
-            val    = settings()->terminal.powerOffTimeOut;
-        }
-        memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-        inFinishCtx.onCancel = state;
-        inFinishCtx.cb       = cb;
-        inFinishCtx.userData = state;
-        inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                                 .mode    = INMD_ENTER_NUMBERS,
-                                 .title   = phraseGetDef(phrase),
-                                 .info    = "",
-                                 .maxLen  = 2,
-                                 .timeout = BACK_IDLE_TMO,
-                                 .tocb    = back2idle},
-                     inputComplete, &inFinishCtx);
-        U8_TO_STRING(&val, str);
-        inmgr()->set(INPUT_TYPE_KEYPAD, str);
-    }
+static void energySettingsCb(int idx, void* userData) {
+    if (idx != 0 && idx != 1)
+        return;
+    Phrases_t  phrase = idx == 0 ? PHRASE_ENTER_SLEEP_TIME_RANGE
+                                 : PHRASE_ENTER_POWER_OFF_TIME_RANGE;
+    CallBack_t cb     = idx == 0 ? getSleepTime : getPowerOffTimeOut;
+    uint8_t    val    = idx == 0 ? settings()->terminal.sleepTimeout
+                                 : settings()->terminal.powerOffTimeOut;
+    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
+    inFinishCtx.onCancel = settingsState;
+    inFinishCtx.cb       = cb;
+    inFinishCtx.userData = settingsState;
+    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
+                             .mode    = INMD_ENTER_NUMBERS,
+                             .title   = phraseGetDef(phrase),
+                             .info    = "",
+                             .maxLen  = 2,
+                             .timeout = BACK_IDLE_TMO,
+                             .tocb    = back2idle},
+                 inputComplete, &inFinishCtx);
+    DEFINE_STRING(str, 4);
+    U8_TO_STRING(&val, str);
+    inmgr()->set(INPUT_TYPE_KEYPAD, str);
 }
 
-static void EnergySettings(State* parent) {
-    subSettings[SET_ITEM_ENERGY] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_ENERGY], parent,
-                  "energy settings");
-    subSettings[SET_ITEM_ENERGY]->vtable.enter = STATE_ENTER(EnergySettings);
-    subSettings[SET_ITEM_ENERGY]->vtable.exit  = STATE_EXIT(EnergySettings);
-    subSettings[SET_ITEM_ENERGY]->vtable.handleKeypad =
-        STATE_HANDLE(EnergySettings, KeypadEvent);
+static void energySettings() {
+    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENERGI_SAVING_RANGE),
+                    LV_TEXT_ALIGN_RIGHT, NULL, energySettingsCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_OFF_RANGE),
+                    LV_TEXT_ALIGN_RIGHT, NULL, energySettingsCb, NULL);
+    menuMgr()->run(&uiMenu, settingsState, &menuCfgBack2idleOBC);
 }
 
 /******************** receipt sub state **********************/
@@ -190,53 +156,45 @@ static const Phrases_t receiptItemTxt[4] = {
     PHRASE_PRINT_MODEL,
 };
 
-static SubState* subReceipt[4];
+static void receiptSettings();
 
-static Menu* receiptMenu;
-
-STATE_DEF_ENTER(ReceiptSettings) {
-    receiptMenu = MEM_ALLOC(sizeof(*receiptMenu));
-    ui_menu_create(receiptMenu, disp()->screen);
-    for (uint8_t i = 0; i < 4; i++) {
-        ui_menu_addItem(receiptMenu, phraseGetDef(receiptItemTxt[i]),
-                        LV_TEXT_ALIGN_RIGHT, subReceipt[i], NULL, NULL);
-    }
-    menuMgr()->run(receiptMenu, state->parent, &menuCfgBack2idleOBM);
-}
-
-static Menu* autoRecMenu;
+static void back2printSettings(void* arg) { receiptSettings(); }
 
 static void setAutoPrintRec(void* arg) {
-    ui_menu_set_checked(autoRecMenu, autoRecMenu->idx);
-    settings()->terminal.autoPrint = !autoRecMenu->idx;
+    ui_menu_set_checked(&uiMenu, uiMenu.idx);
+    settings()->terminal.autoPrint = !uiMenu.idx;
     settings()->save();
 }
 
-STATE_DEF_ENTER(AutoPrint) {
-    ui_menu_on_off(autoRecMenu, disp()->screen, setAutoPrintRec, NULL);
-    ui_menu_set_checked(autoRecMenu, !settings()->terminal.autoPrint);
-    menuMgr()->run(autoRecMenu, state->parent, &menuCfgBack2idleOBM);
+static void autoPrint() {
+    MenuMgrCfg menuCfg = {
+        .timeout   = BACK_IDLE_TMO,
+        .onTimeOut = back2idle,
+        .onExit    = back2printSettings,
+        .userData  = NULL,
+        .ownsMenu  = false,
+    };
+
+    ui_menu_on_off(&uiMenu, disp()->screen, setAutoPrintRec, NULL);
+    ui_menu_set_checked(&uiMenu, !settings()->terminal.autoPrint);
+    menuMgr()->run(&uiMenu, NULL, &menuCfg);
 }
 
-static SubState* secPrintSuc;
-
-static void getSecRecPrintTime(void* arg) {
-    State*  state = (State*)arg;
-    uint8_t val;
-    STRING_TO_U8(inmgr()->input, &val);
-    settings()->terminal.secReceiptPrintTime = val;
-    settings()->save();
-    infoMgrsetCommon(state->parent, state->parent);
-    infoMgr()->run(INFO_SUCCESS, &infoFinishCtx, phraseGetDef(PHRASE_SUC_DONME),
-                   "");
+static void getSecRecPrintTime(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        uint8_t val;
+        STRING_TO_U8(inmgr()->input, &val);
+        settings()->terminal.secReceiptPrintTime = val;
+        settings()->save();
+        memset(&infoFinishCtx, 0, sizeof(infoFinishCtx));
+        infoFinishCtx.done = back2printSettings;
+        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+                       phraseGetDef(PHRASE_SUC_DONME), "");
+    } else
+        back2printSettings(NULL);
 }
 
-STATE_DEF_ENTER(SecPrintTime) {
-    memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
-    inFinishCtx.onFinish = secPrintSuc;
-    inFinishCtx.onCancel = state->parent;
-    inFinishCtx.cb       = getSecRecPrintTime;
-    inFinishCtx.userData = state;
+static void secPrintTime() {
     inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                              .mode    = INMD_ENTER_NUMBERS,
                              .title   = phraseGetDef(PHRASE_SEC_REC_TIME),
@@ -244,156 +202,148 @@ STATE_DEF_ENTER(SecPrintTime) {
                              .maxLen  = 2,
                              .timeout = BACK_IDLE_TMO,
                              .tocb    = back2idle},
-                 inputComplete, &inFinishCtx);
+                 getSecRecPrintTime, NULL);
     DEFINE_STRING(str, 4);
     uint8_t val = settings()->terminal.secReceiptPrintTime;
     U8_TO_STRING(&val, str);
     inmgr()->set(INPUT_TYPE_KEYPAD, str);
 }
 
-static Menu* merchRecMenu;
-
 static void setMerchantPrintRec(void* arg) {
-    ui_menu_set_checked(merchRecMenu, merchRecMenu->idx);
-    settings()->terminal.merchantRecPrint = !merchRecMenu->idx;
+    ui_menu_set_checked(&uiMenu, uiMenu.idx);
+    settings()->terminal.merchantRecPrint = !uiMenu.idx;
     settings()->save();
 }
 
-STATE_DEF_ENTER(PrnMerchRec) {
-    merchRecMenu = MEM_ALLOC(sizeof(*merchRecMenu));
-    ui_menu_on_off(merchRecMenu, disp()->screen, setMerchantPrintRec, NULL);
-    ui_menu_set_checked(merchRecMenu, !settings()->terminal.merchantRecPrint);
-    menuMgr()->run(merchRecMenu, state->parent, &menuCfgBack2idleOBM);
+static void prnMerchRec() {
+    MenuMgrCfg menuCfg = {
+        .timeout   = BACK_IDLE_TMO,
+        .onTimeOut = back2idle,
+        .onExit    = back2printSettings,
+        .userData  = NULL,
+        .ownsMenu  = false,
+    };
+    ui_menu_on_off(&uiMenu, disp()->screen, setMerchantPrintRec, NULL);
+    ui_menu_set_checked(&uiMenu, !settings()->terminal.merchantRecPrint);
+    menuMgr()->run(&uiMenu, NULL, &menuCfg);
 }
-
-static Menu* prnModel;
 
 static void setPrintModel(int idx, void* userData) {
     VAR_UNUSED(userData);
 
-    ui_menu_set_checked(prnModel, idx);
+    ui_menu_set_checked(&uiMenu, idx);
     settings()->terminal.printModel = idx;
     settings()->save();
 }
 
-STATE_DEF_ENTER(PrnModel) {
-    prnModel = MEM_ALLOC(sizeof(*prnModel));
-    ui_menu_create(prnModel, disp()->screen);
-    ui_menu_addItem(prnModel, phraseGetDef(PHRASE_WHITE_BCKGRND),
+static void prnModel() {
+    MenuMgrCfg menuCfg = {
+        .timeout   = BACK_IDLE_TMO,
+        .onTimeOut = back2idle,
+        .onExit    = back2printSettings,
+        .userData  = NULL,
+        .ownsMenu  = false,
+    };
+
+    ui_menu_create(&uiMenu, disp()->screen);
+    uiMenu.onlyCheckable = true;
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_WHITE_BCKGRND),
                     LV_TEXT_ALIGN_RIGHT, NULL, setPrintModel, NULL);
-    ui_menu_addItem(prnModel, phraseGetDef(PHRASE_BLK_BCKGRND),
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_BLK_BCKGRND),
                     LV_TEXT_ALIGN_RIGHT, NULL, setPrintModel, NULL);
-    ui_menu_set_checked(prnModel, settings()->terminal.printModel ? 1 : 0);
-    menuMgr()->run(prnModel, state->parent, &menuCfgBack2idleOBM);
+    ui_menu_set_checked(&uiMenu, settings()->terminal.printModel ? 1 : 0);
+    menuMgr()->run(&uiMenu, NULL, &menuCfg);
 }
 
-static void ReceiptSettings(State* parent) {
-    subSettings[SET_ITEM_RECEIPT] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_RECEIPT], parent,
-                  "receipt settings");
-    subSettings[SET_ITEM_RECEIPT]->vtable.enter = STATE_ENTER(ReceiptSettings);
+static void receiptSettingCb(uint16_t idx, void* userData) {
+    switch (idx) {
+    case 0:
+        autoPrint();
+        break;
+    case 1:
+        secPrintTime();
+        break;
+    case 2:
+        prnMerchRec();
+        break;
+    case 3:
+        prnModel();
+        break;
 
-    subReceipt[0] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReceipt[0], subSettings[SET_ITEM_RECEIPT],
-                  "auto print");
-    subReceipt[0]->vtable.enter = STATE_ENTER(AutoPrint);
-
-    subReceipt[1] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReceipt[1], subSettings[SET_ITEM_RECEIPT],
-                  "sec print time");
-    subReceipt[1]->vtable.enter = STATE_ENTER(SecPrintTime);
-
-    subReceipt[2] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReceipt[2], subSettings[SET_ITEM_RECEIPT],
-                  "print merchaant receipt");
-    subReceipt[2]->vtable.enter = STATE_ENTER(PrnMerchRec);
-
-    subReceipt[3] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subReceipt[3], subSettings[SET_ITEM_RECEIPT],
-                  "print model");
-    subReceipt[3]->vtable.enter = STATE_ENTER(PrnModel);
-}
-
-/******************** screen light sub state **********************/
-static Bar brightBar;
-
-static void lgtBarCB(void* arg) {
-    OOP_CALL(sys(), setBrightness, brightBar.value);
-}
-
-STATE_DEF_ENTER(ScrLightSettings) {
-    ui_bar_create(&brightBar, disp()->screen, lgtBarCB, NULL, 1,
-                  sys()->maxBright);
-    ui_bar_set_title(&brightBar, phraseGetDef(PHRASE_DISP_LIGHT_ADJUST));
-    ui_bar_set_value(&brightBar, settings()->terminal.brightness);
-    ui_bar_show(&brightBar);
-}
-
-STATE_DEF_EXIT(ScrLightSettings) {
-    settings()->terminal.brightness = brightBar.value;
-    settings()->save();
-    ui_bar_hide(&brightBar);
-    ui_bar_destroy(&brightBar);
-}
-
-STATE_DEF_HANDLE(ScrLightSettings, KeypadEvent) {
-    if (ev->key == KEY_ESC) {
-        SM_GOTO(state->parent);
-    } else if (ev->key == KEY_ENTER) {
-        SM_GOTO(state->parent);
-    } else if (ev->key == KEY_UP) {
-        ui_bar_inc(&brightBar);
-    } else if (ev->key == KEY_DOWN) {
-        ui_bar_dec(&brightBar);
+    default:
+        break;
     }
 }
 
-static void ScrLightSettings(State* parent) {
-    subSettings[SET_ITEM_SCR_LIGHT] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_SCR_LIGHT], parent,
-                  "receipt settings");
-    subSettings[SET_ITEM_SCR_LIGHT]->vtable.enter =
-        STATE_ENTER(ScrLightSettings);
-    subSettings[SET_ITEM_SCR_LIGHT]->vtable.exit = STATE_EXIT(ScrLightSettings);
-    subSettings[SET_ITEM_SCR_LIGHT]->vtable.handleKeypad =
-        STATE_HANDLE(ScrLightSettings, KeypadEvent);
+static void receiptSettings() {
+    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[0]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, receiptSettingCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[1]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, receiptSettingCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[2]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, receiptSettingCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[3]),
+                    LV_TEXT_ALIGN_RIGHT, NULL, receiptSettingCb, NULL);
+    menuMgr()->run(&uiMenu, settingsState, &menuCfgBack2idleOBC);
+}
+
+/******************** screen light sub state **********************/
+/*
+ * Replace this body with the brightness hardware update used by lgtBarCB.
+ * It receives the new value directly; no global brightBar is required.
+ */
+static void lightChanged(int32_t value, void* userData) {
+    (void)value;
+    (void)userData;
+    OOP_CALL(sys(), setBrightness, value);
+}
+
+/* Match old EXIT behavior: BOTH Enter and Esc commit the displayed value. */
+static void lightComplete(BarResult result, int32_t value, void* userData) {
+    State* back = (State*)userData;
+    (void)result;
+
+    settings()->terminal.brightness = value;
+    settings()->save();
+
+    if (back)
+        SM_GOTO(back);
+}
+
+/* Called by your settings menu's selection handler, not a State.enter. */
+static void showLightSettings() {
+    BarMgr* mgr = barmgr();
+    if (!mgr)
+        return false;
+
+    BarCfg cfg = {
+        .title      = phraseGetDef(PHRASE_DISP_LIGHT_ADJUST),
+        .min        = 1,
+        .max        = sys()->maxBright,
+        .value      = settings()->terminal.brightness,
+        .timeout    = 0, /* Adjust to project State.setTimeOut semantics. */
+        .onChange   = lightChanged,
+        .changeData = NULL,
+    };
+
+    mgr->run(&cfg, lightComplete, settingsState);
 }
 
 /******************** touch sub state **********************/
 
-static Menu* touchMenu;
+static void setTouchState(int idx, void* userData) {
+    if (idx != 0 && idx != 1)
+        return;
+    settings()->terminal.touchEnable = !idx;
+    settings()->save();
+}
 
-STATE_DEF_ENTER(TouchSettings) {
-    ui_menu_on_off(touchMenu, disp()->screen, NULL, NULL);
+static void touchSettings() {
+    ui_menu_on_off(&uiMenu, disp()->screen, setTouchState, NULL);
     int idx = settings()->terminal.touchEnable == true ? 0 : 1;
-    ui_menu_set_checked(touchMenu, idx);
-    ui_menu_show(touchMenu);
-}
-
-STATE_DEF_EXIT(TouchSettings) {
-    ui_menu_hide(touchMenu);
-    ui_menu_destroy(touchMenu);
-}
-
-STATE_DEF_HANDLE(TouchSettings, KeypadEvent) {
-    ui_menu_handleItem(touchMenu, ev->key);
-    if (ev->key == KEY_ESC) {
-        SM_GOTO(state->parent);
-    } else if (ev->key == KEY_ENTER) {
-        bool en = touchMenu->idx == 0;
-        // TODO: enable/ disable touch
-        settings()->terminal.touchEnable = en;
-        ui_menu_set_checked(touchMenu, touchMenu->idx);
-    }
-}
-
-static void TouchSettings(State* parent) {
-    subSettings[SET_ITEM_TOUCH] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_TOUCH], parent, "touch settings");
-    subSettings[SET_ITEM_TOUCH]->vtable.enter = STATE_ENTER(TouchSettings);
-    subSettings[SET_ITEM_TOUCH]->vtable.exit  = STATE_EXIT(TouchSettings);
-    subSettings[SET_ITEM_TOUCH]->vtable.handleKeypad =
-        STATE_HANDLE(TouchSettings, KeypadEvent);
+    ui_menu_set_checked(&uiMenu, idx);
+    menuMgr()->run(&uiMenu, settingsState, &menuCfgBack2idleOBC);
 }
 
 /******************** date time sub state **********************/
@@ -438,7 +388,6 @@ static void TouchSettings(State* parent) {
 #define TMS_PORT 18094U
 
 STATE_DEF_ENTER(DateTimeSettings) {
-    // timeSync = MEM_ALLOC(sizeof(*timeSync));
     // infoMgrsetCommon(state->parent, state->parent);
     // RETURN_IF_NULL(timeSync,
     //                infoMgr()->run(INFO_ERROR, &infoFinishCtx,
@@ -468,41 +417,62 @@ STATE_DEF_HANDLE(DateTimeSettings, KeypadEvent) {
     }
 }
 
-static void DateTimeSettings(State* parent) {
-    subSettings[SET_ITEM_DATE_TIME] = (SubState*)MEM_ALLOC(sizeof(SubState));
-    OOP_CALL_CTOR(State, subSettings[SET_ITEM_DATE_TIME], parent,
-                  "date time settings");
-    subSettings[SET_ITEM_DATE_TIME]->vtable.enter =
-        STATE_ENTER(DateTimeSettings);
-    subSettings[SET_ITEM_DATE_TIME]->vtable.exit = STATE_EXIT(DateTimeSettings);
-    subSettings[SET_ITEM_DATE_TIME]->vtable.handleKeypad =
-        STATE_HANDLE(DateTimeSettings, KeypadEvent);
-}
+static void DateTimeSettings(State* parent) {}
 
 /******************** Settings sub state **********************/
-static Menu* settingsMenu;
+
+static void settingMenuCb(uint16_t idx, void* userData) {
+    switch (idx) {
+    case SET_ITEM_SOUND:
+        soundSettings();
+        break;
+    case SET_ITEM_ENERGY:
+        energySettings();
+        break;
+    case SET_ITEM_RECEIPT:
+        receiptSettings();
+        break;
+    case SET_ITEM_SCR_LIGHT:
+        showLightSettings();
+        break;
+    case SET_ITEM_TOUCH:
+        touchSettings();
+        break;
+    case SET_ITEM_DATE_TIME:
+        break;
+
+    default:
+        break;
+    }
+}
 
 static void createUi() {
-    settingsMenu = MEM_ALLOC(sizeof(*settingsMenu));
-    ui_menu_create(settingsMenu, disp()->screen);
-    for (uint8_t i = 0; i < SET_ITEM_ALL; i++) {
-        ui_menu_addItem(settingsMenu, phraseGetDef(SettingsItemTxt[i]),
-                        LV_TEXT_ALIGN_RIGHT, subSettings[i], NULL, NULL);
-    }
+    ui_menu_create(&uiMenu, disp()->screen);
+
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_SOUND_SETTINGS),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENERGY_SAVING),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_RECEIPT_SETTINGS),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_SCR_BRIGHTNESS),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
+
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_TOUCH_STATUS),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
+    ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DT_UPDATING),
+                    LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);
 }
 
 STATE_DEF_ENTER(Settings) {
     createUi();
-    menuMgr()->run(settingsMenu, state->prev, &menuCfgBack2idleOBM);
+    menuMgr()->run(&uiMenu, merchant, &menuCfgBack2idleOBC);
 }
 
 OOP_CTOR(Settings, State* parent, const char* name) {
     OOP_CALL_CTOR(State, self, parent, name);
     self->base.vtable.enter = STATE_ENTER(Settings);
-    SoundSettings(self);
-    EnergySettings(self);
-    ReceiptSettings(self);
-    ScrLightSettings(self);
-    TouchSettings(self);
-    DateTimeSettings(self);
+
+    settingsState = self;
+    merchant      = parent;
 }

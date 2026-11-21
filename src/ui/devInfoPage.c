@@ -9,6 +9,7 @@
 #include "phrases/phrases.h"
 #include "cellular/cellular.h"
 #include "settings/settings.h"
+#include "version.h"
 
 static void rowMenuAdd(lv_obj_t* menu, const char* description,
                        const char* val) {
@@ -105,6 +106,7 @@ lv_obj_t* ui_dev_info_create() {
     DEFINE_STRING(op, 48);
     getOperatorDsc(op, sizeof(op));
     rowMenuAdd(menu, phraseGetDef(PHRASE_OPERATOR), op);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_VERSION), APP_VERSION);
     return menu;
 }
 

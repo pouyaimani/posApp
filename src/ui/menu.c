@@ -438,6 +438,7 @@ void ui_menu_on_off(Menu* menu, lv_obj_t* parent, MenuItemCallback_t cb,
                     NULL, cb, userData);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
                     NULL, cb, userData);
+    menu->onlyCheckable = true;
 }
 
 void ui_menu_togglable(Menu* menu, lv_obj_t* parent) {
