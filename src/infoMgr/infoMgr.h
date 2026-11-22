@@ -5,7 +5,7 @@
 #include "ui/infoPage.h"
 #include "txn.h"
 
-typedef enum { INFO_RES_FINISH, INFO_RES_CANCEL } InfoResult;
+typedef enum { INFO_RES_FINISH, INFO_RES_CANCEL, INFO_RES_TIMEOUT } InfoResult;
 
 typedef enum {
     INFO_MODE_NORMAL,
@@ -30,6 +30,7 @@ typedef struct {
     void (*runDigitalReceipt)(InfoFinishCtx* ctx, TxnData* txnData);
     InfoFinishCtx finishCtx;
     InfoMode      mode;
+    uint32_t      timeout;
 } InfoMgr;
 
 InfoMgr* infoMgr();

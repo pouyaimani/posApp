@@ -4,6 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ui/bar.h"
+#include "state.h"
+
 /*
  * Use the State declaration from your state-machine header if its struct tag
  * differs from "State". This matches the State* interface used by inputMgr.

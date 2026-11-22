@@ -4,7 +4,7 @@
 #include "oop.h"
 #include "lvgl.h"
 
-typedef void (*UiBarCallback)(void* arg);
+typedef void (*UiBarCallback)(bool inc, void* arg);
 
 /***************************** Bar *****************************/
 typedef struct {

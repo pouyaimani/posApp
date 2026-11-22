@@ -21,6 +21,9 @@ void infoDoneCommon(InfoResult result, void* userData) {
     } else if (result == INFO_RES_CANCEL) {
         if (infoFinishCtx.onCancel)
             SM_GOTO(infoFinishCtx.onCancel);
+    } else if (result == INFO_RES_TIMEOUT) {
+        if (infoFinishCtx.onCancel)
+            SM_GOTO(infoFinishCtx.onCancel);
     }
 }
 
@@ -63,7 +66,11 @@ STATE_DEF_HANDLE(InfoMgr, TimeOutEvent) {
     } else if (__infomgr.mode == INFO_MODE_DIGITAL_REC) {
         hideDigitalRec();
     }
-    SM_GOTO(STATE_IDLE);
+    if (__infomgr.finishCtx.done) {
+        LOG_TRACE("InfoMgr: calling done callback.");
+        __infomgr.finishCtx.done(INFO_RES_TIMEOUT,
+                                 __infomgr.finishCtx.userData);
+    }
 }
 
 static void run(InfoType_t type, InfoFinishCtx* ctx, const char* title,
@@ -73,6 +80,8 @@ static void run(InfoType_t type, InfoFinishCtx* ctx, const char* title,
     infoPage()->setData(type, title, body);
     SM_GOTO(__infomgr.state);
     infoPage()->show();
+    __infomgr.timeout = 30000;
+    OOP_CALL(__infomgr.state, setTimeOut, __infomgr.timeout);
 }
 
 static void runDevInfo(InfoFinishCtx* ctx) {

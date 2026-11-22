@@ -48,7 +48,7 @@ void ui_bar_inc(Bar* bar) {
     }
     ui_bar_set_value(bar, bar->value);
     if (bar->cb)
-        bar->cb(bar->cbData);
+        bar->cb(true, bar->cbData);
 }
 
 void ui_bar_dec(Bar* bar) {
@@ -58,7 +58,7 @@ void ui_bar_dec(Bar* bar) {
     }
     ui_bar_set_value(bar, bar->value);
     if (bar->cb)
-        bar->cb(bar->cbData);
+        bar->cb(false, bar->cbData);
 }
 
 void ui_bar_show(Bar* bar) {

@@ -39,6 +39,7 @@ static Menu   uiMenu;
 static void soundChanged(int32_t value, void* userData) {
     (void)value;
     (void)userData;
+    settings()->terminal.devVolume = value;
 }
 
 /* Match old EXIT behavior: BOTH Enter and Esc commit the displayed value. */
@@ -46,7 +47,6 @@ static void soundComplete(BarResult result, int32_t value, void* userData) {
     State* back = (State*)userData;
     (void)result;
 
-    settings()->terminal.devVolume = value;
     settings()->save();
 
     if (back)
@@ -129,7 +129,7 @@ static void energySettingsCb(int idx, void* userData) {
     inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                              .mode    = INMD_ENTER_NUMBERS,
                              .title   = phraseGetDef(phrase),
-                             .info    = "",
+                             .info    = phraseGetDef(PHRASE_MINUTE),
                              .maxLen  = 2,
                              .timeout = BACK_IDLE_TMO,
                              .tocb    = back2idle},
@@ -198,7 +198,7 @@ static void secPrintTime() {
     inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
                              .mode    = INMD_ENTER_NUMBERS,
                              .title   = phraseGetDef(PHRASE_SEC_REC_TIME),
-                             .info    = "",
+                             .info    = phraseGetDef(PHRASE_SECOND),
                              .maxLen  = 2,
                              .timeout = BACK_IDLE_TMO,
                              .tocb    = back2idle},

@@ -10,7 +10,6 @@
 #include "utility/utility.h"
 #include "error.h"
 #include "ui/bar.h"
-#include "state.h"
 
 /*
  * Integration requirements:
@@ -33,6 +32,10 @@ static int32_t     currentValue;
 static BarComplete completeCb;
 static void*       completeData;
 
+static void inc(void);
+static void dec(void);
+static void updateValue(int32_t value);
+
 static int32_t clampValue(int32_t value) {
     if (value < request.min)
         return request.min;
@@ -50,10 +53,20 @@ static void ui_hide_destroy(void) {
     memset(&widget, 0, sizeof(widget));
 }
 
+void barMgrHandleUiStep(bool increase, void* arg) {
+    if (active && entered && widgetCreated) {
+        updateValue(widget.value);
+
+        /* Touch activity uses the same timeout refresh as keypad activity. */
+        if (active)
+            OOP_CALL(manager.state, updateTimeOut);
+    }
+}
+
 static void ui_create_show(void) {
     memset(&widget, 0, sizeof(widget));
-    ui_bar_create(&widget, disp()->screen, NULL, NULL, request.min,
-                  request.max);
+    ui_bar_create(&widget, disp()->screen, barMgrHandleUiStep, NULL,
+                  request.min, request.max);
     widgetCreated = true;
     ui_bar_set_title(&widget, request.title ? request.title : "");
     ui_bar_set_value(&widget, currentValue);
@@ -103,8 +116,12 @@ static void updateValue(int32_t value) {
         return;
 
     currentValue = next;
-    if (widgetCreated)
+    /* A native +/- click has already updated the widget. Avoid a second
+     * ui_bar_set_value call (and potential duplicate UI callbacks).
+     * Programmatic set() still updates the UI when needed. */
+    if (widgetCreated && widget.value != next) {
         ui_bar_set_value(&widget, next);
+    }
 
     changed    = request.onChange;
     changeData = request.changeData;
