@@ -6,6 +6,7 @@
 #include "states/states.h"
 #include "ui/infoPage.h"
 #include "receipt/receiptTemplates.h"
+#include "record/txnRecs.h"
 
 /******************************************************************
  *                      Communication messages
@@ -286,6 +287,16 @@ void txnResultHandle(TxnResultHandle handle) {
             LOG_TXN("TxnResult: inconsistent success notification");
             showFailure("", handle.onDone);
             return;
+        }
+
+        Result_t res = txnrecord()->insert(handle.data);
+        if (res.err != ERR_DSC_OK) {
+            LOG_TXN("Inserting transaction to database is failed error = "
+                    " % d "
+                    "detail code = %d",
+                    res.err, res.detail.db);
+        } else {
+            LOG_TXN("Inserting transaction to database is successfully done.");
         }
 
         LOG_TXN("TxnResult: displaying approved transaction");

@@ -571,16 +571,16 @@ static void processLimitedTransactions(uint32_t count, TxnHandler handler,
 static Result_t txnSelect(QueryOperator* qo, TxnHandler handler,
                           void* userData) {
     Result_t res;
-    TRACE_POINT;
-    TRACE_POINT;
+    // TRACE_POINT;
+    // TRACE_POINT;
     RETURN_VALUE_IF_NULL(qo, res.err = ERR_DSC_INVALID_ARG, res);
     RETURN_VALUE_IF_NULL(handler, res.err = ERR_DSC_INVALID_ARG, res);
 
     (qo->op)->init(qo->op);
     LOG_TRACE("Txn select: limit mode = %d, limit count = %lu", qo->limit.mode,
               qo->limit.count);
-    TRACE_POINT;
-    TRACE_POINT;
+    // TRACE_POINT;
+    // TRACE_POINT;
 
     if (qo->limit.mode == QUERY_LIMIT_NO) {
         bool found = selectAllTransactions(qo, handler, userData);
@@ -588,16 +588,16 @@ static Result_t txnSelect(QueryOperator* qo, TxnHandler handler,
         res.err = found ? ERR_DSC_OK : ERR_DSC_NOT_FOUND;
         return res;
     }
-    TRACE_POINT;
-    TRACE_POINT;
+    // TRACE_POINT;
+    // TRACE_POINT;
     uint32_t count = collectLimitedKeys(qo);
 
     if (count == 0) {
         res.err = ERR_DSC_NOT_FOUND;
         return res;
     }
-    TRACE_POINT;
-    TRACE_POINT;
+    // TRACE_POINT;
+    // TRACE_POINT;
     processLimitedTransactions(count, handler, userData);
 
     res.err = ERR_DSC_OK;
