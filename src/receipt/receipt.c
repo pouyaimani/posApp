@@ -10,10 +10,10 @@
 #include "utility/utility.h"
 #include "phrases/phrases.h"
 
-// #define COLOR_INVERSE 1
+#define VERTICAL_LINE_TEXT_SPACE    2
+#define VERTICAL_TEXT_HEIGHT_OFFSET 4
 
-static lv_color_t bgColor;
-static lv_color_t txtColor;
+// #define COLOR_INVERSE 1
 
 #define PRINTER_WIDTH_PIX 384
 #define MAX_HEIGHT        100 // dynamic safe max
@@ -54,16 +54,15 @@ static Result_t flushReceipt(Receipt* rec) {
         return res;
     // uint32_t tick = OOP_CALL(sys(), getTick);
     // Send current buffer to printer
-    res.detail.printer = printer()->print(
-        rec->bitmap, rec->width, rec->height,
-        settings()->terminal.printModel ? PRINT_BG_BLACK : PRINT_BG_WHITE);
+    res.detail.printer =
+        printer()->print(rec->bitmap, rec->width, rec->height, PRINT_BG_WHITE);
 
     // TODO: handle printer error
     RETURN_VALUE_IF_NOT(
         res.detail.printer, PRNT_ERR_OK, res.err = ERR_DSC_PRINTER;, res);
 
     // Clear canvas
-    lv_canvas_fill_bg(rec->canvas, bgColor, LV_OPA_COVER);
+    lv_canvas_fill_bg(rec->canvas, lv_color_white(), LV_OPA_COVER);
 
     // Reset cursor
     rec->height = 0;
@@ -93,7 +92,7 @@ static void draw_text_line(lv_layer_t* layer, int x, int y, int w, int height,
     lv_draw_label_dsc_t dsc;
     // uint32_t            tick = OOP_CALL(sys(), getTick);
     lv_draw_label_dsc_init(&dsc);
-    dsc.color    = txtColor;
+    dsc.color    = lv_color_black();
     dsc.flag     = 0;
     dsc.bidi_dir = LV_BASE_DIR_AUTO;
     dsc.font     = font;
@@ -112,10 +111,10 @@ static uint16_t measure_text_height(const char* txt, int width,
                                     const lv_font_t* font) {
     lv_point_t size;
     // uint32_t   tick = OOP_CALL(sys(), getTick);
-    lv_text_get_size(&size, txt, font, 0, 0, width, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&size, txt, font, 0, 0, width, LV_TEXT_FLAG_FIT);
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("measure_text_height process time = %u ms", elapsed);
-    return size.y;
+    return size.y - VERTICAL_TEXT_HEIGHT_OFFSET;
 }
 
 static int8_t addText(Receipt* r, RecFont_t font, int count,
@@ -222,7 +221,7 @@ static int8_t addTable(Receipt* r, RecFont_t font, int count,
 
     // Add some padding
     // TODO: add pading based on font
-    max_h += 6;
+    max_h += VERTICAL_LINE_TEXT_SPACE;
 
     // Flush if needed
     RETURN_VALUE_IF_NOT(flushIfNeeded(r, max_h), true, ;, ERR_NOK);
@@ -237,7 +236,7 @@ static int8_t addTable(Receipt* r, RecFont_t font, int count,
     // --- Draw outer horizontal lines ---
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
-    line.color = txtColor;
+    line.color = lv_color_black();
     line.width = 1;
 
     // Top border
@@ -265,7 +264,7 @@ static int8_t addTable(Receipt* r, RecFont_t font, int count,
         lv_draw_line(&layer, &line);
 
         // Draw text (with padding)
-        draw_text_line(&layer, x + 2, r->height + 2, w - 4, max_h, r->shaped[i],
+        draw_text_line(&layer, x + 2, r->height, w - 4, max_h, r->shaped[i],
                        cols[i].align, lvFont);
 
         x += w;
@@ -441,7 +440,7 @@ static int8_t addTextWithBorder(Receipt* r, RecFont_t font, int count,
         }
     }
 
-    max_h += 6;
+    max_h += VERTICAL_LINE_TEXT_SPACE;
 
     RETURN_VALUE_IF_NOT(flushIfNeeded(r, max_h), true, ;, ERR_NOK);
 
@@ -451,7 +450,7 @@ static int8_t addTextWithBorder(Receipt* r, RecFont_t font, int count,
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
 
-    line.color = txtColor;
+    line.color = lv_color_black();
     line.width = 1;
 
     int row_y1 = r->height;
@@ -488,8 +487,8 @@ static int8_t addTextWithBorder(Receipt* r, RecFont_t font, int count,
         lv_draw_line(&layer, &line);
 
         // Text
-        draw_text_line(&layer, x + 3, r->height + 3, w - 6, max_h - 6,
-                       r->shaped[i], cols[i].align, lvFont);
+        draw_text_line(&layer, x + 3, r->height, w - 6, max_h - 6, r->shaped[i],
+                       cols[i].align, lvFont);
 
         x += w;
     }
@@ -550,8 +549,9 @@ static int8_t addHighlightedText(Receipt* r, const char* text, RecFont_t font,
     // Draw BLACK background ---
     lv_draw_rect_dsc_t rect_dsc;
     lv_draw_rect_dsc_init(&rect_dsc);
-    rect_dsc.bg_color = txtColor;
-    rect_dsc.bg_opa   = LV_OPA_COVER;
+    rect_dsc.bg_color =
+        settings()->terminal.printModel ? lv_color_black() : lv_color_white();
+    rect_dsc.bg_opa = LV_OPA_COVER;
 
     lv_area_t bg = {.x1 = 0,
                     .y1 = r->height,
@@ -563,7 +563,8 @@ static int8_t addHighlightedText(Receipt* r, const char* text, RecFont_t font,
     // Draw WHITE text ---
     lv_draw_label_dsc_t label_dsc;
     lv_draw_label_dsc_init(&label_dsc);
-    label_dsc.color = bgColor;
+    label_dsc.color =
+        settings()->terminal.printModel ? lv_color_white() : lv_color_black();
     label_dsc.font  = lvFont;
     label_dsc.align = align;
     label_dsc.flag |= LV_TEXT_FLAG_EXPAND;
@@ -647,7 +648,7 @@ static int8_t addLineHorizontal(Receipt* r, uint16_t thickness,
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
 
-    line.color = txtColor;
+    line.color = lv_color_black();
     line.width = thickness;
 
     int y = r->height + paddingTop;
@@ -709,14 +710,6 @@ OOP_CTOR(Receipt) {
 
     RETURN_IF_NOT(printer()->init(), PRNT_ERR_OK, ;);
 
-#ifdef COLOR_INVERSE
-    bgColor  = lv_color_black();
-    txtColor = lv_color_white();
-#else
-    bgColor  = lv_color_white();
-    txtColor = lv_color_black();
-#endif
-
     self->maxHeight      = MAX_HEIGHT;
     self->height         = 0;
     self->width          = PRINTER_WIDTH_PIX;
@@ -741,7 +734,7 @@ OOP_CTOR(Receipt) {
 
     self->canvas = lv_canvas_create(NULL);
     lv_canvas_set_draw_buf(self->canvas, &self->draw_buf);
-    lv_canvas_fill_bg(self->canvas, bgColor, LV_OPA_COVER);
+    lv_canvas_fill_bg(self->canvas, lv_color_white(), LV_OPA_COVER);
     lv_obj_center(self->canvas);
 }
 
