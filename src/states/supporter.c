@@ -46,7 +46,7 @@ static void supporterMenuCb(uint16_t idx, void* userData) {
 }
 
 STATE_DEF_ENTER(Supporter) {
-    ui_menu_create(menu, disp()->screen);
+    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_MENU_SUPPORTER));
     ui_menu_addItem(menu, phraseGetDef(PHRASE_CUSTOMER), LV_TEXT_ALIGN_RIGHT,
                     NULL, onCustomer, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_MERCHANT), LV_TEXT_ALIGN_RIGHT,

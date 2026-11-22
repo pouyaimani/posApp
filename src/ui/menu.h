@@ -37,13 +37,14 @@ OOP_CLASS(Menu) {
     bool               checkEnable;
     bool               onlyCheckable;
     bool               togglable;
+    char*              title;
 };
 
-int8_t ui_menu_create(Menu*, lv_obj_t* parent);
+int8_t ui_menu_create(Menu*, lv_obj_t* parent, const char* title);
 void   ui_menu_destroy(Menu* menu);
 void   ui_menu_on_off(Menu* menu, lv_obj_t* parent, MenuItemCallback_t cb,
-                      void* userData);
-void   ui_menu_togglable(Menu* menu, lv_obj_t* parent);
+                      void* userData, const char* title);
+void   ui_menu_togglable(Menu* menu, lv_obj_t* parent, const char* title);
 void   ui_menu_addItem(Menu* menu, const char* text, lv_text_align_t txtAlign,
                        State* state, MenuItemCallback_t cb, void* user_data);
 void   ui_menu_handleItem(Menu* menu, Key_t key);

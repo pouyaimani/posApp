@@ -17,7 +17,7 @@ static Menu* amountListMenu;
 
 static void amountList() {
     amountListMenu = MEM_ALLOC(sizeof(*amountListMenu));
-    ui_menu_create(amountListMenu, disp()->screen);
+    ui_menu_create(amountListMenu, disp()->screen, "");
     for (uint8_t i = 0; i < termStorage->amountListCnt; i++) {
         char str[32]                = {0};
         char amount[LEN_MAX_AMOUNT] = {0};

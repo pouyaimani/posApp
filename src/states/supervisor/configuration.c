@@ -44,7 +44,7 @@ static void onConfig(int idx, void* userData) {
 
 STATE_DEF_ENTER(Configuration) {
     cfgMenu = (Menu*)MEM_ALLOC(sizeof(Menu));
-    ui_menu_create(cfgMenu, disp()->screen);
+    ui_menu_create(cfgMenu, disp()->screen, phraseGetDef(PHRASE_SHIFT));
     ui_menu_addItem(cfgMenu, phraseGetDef(PHRASE_GET_KEY), LV_TEXT_ALIGN_RIGHT,
                     NULL, onLogon, NULL);
     ui_menu_addItem(cfgMenu, phraseGetDef(PHRASE_GET_MERCHANT_DATA),

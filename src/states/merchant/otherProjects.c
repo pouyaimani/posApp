@@ -173,7 +173,7 @@ static fixedAmntCb(int idx, void* userData) {
 
 static void fixedAmount() {
     RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_FIXED_AMNT));
     uiMenu.checkEnable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
                     NULL, fixedAmntCb, NULL);
@@ -223,7 +223,7 @@ static void enterMaxAmnt() {
 
 static void maxAmount() {
     RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_AMNT_CEIL));
     uiMenu.checkEnable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
                     NULL, enterMaxAmnt, NULL);
@@ -247,7 +247,7 @@ static void changeDirectSale(int idx, void* userData) {
 
 static void directSale(DirectSale) {
     RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_DIRECT_SALE));
     uiMenu.onlyCheckable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
                     NULL, changeDirectSale, NULL);
@@ -279,7 +279,8 @@ static void enableServices() {
         .ownsMenu  = true,
     };
 
-    ui_menu_togglable(&uiMenu, disp()->screen);
+    ui_menu_togglable(&uiMenu, disp()->screen,
+                      phraseGetDef(PHRASE_EN_SERVICES));
 
     LOG_TRACE("enableServices: items count=%u", (unsigned)LEN_CARDHOLDER_ITEMS);
 
@@ -310,7 +311,8 @@ static void saveSettings() { settings()->save(); }
 
 STATE_DEF_ENTER(OtherProjects) {
     RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen,
+                   phraseGetDef(PHRASE_SPECEFIC_PROJECT));
     ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_FIXED_AMONT]),
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmount, NULL);
     ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_MAX_AMNT]),

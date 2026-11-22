@@ -54,7 +54,7 @@ static void changePin();
 
 static void createMerchantMenuUi() {
     menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen);
+    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_MERCHANT));
     for (uint8_t i = 0; i < SUBS_CHANGE_MERCHANT_PIN; i++) {
         ui_menu_addItem(menu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT,
                         subStates[i], NULL, NULL);

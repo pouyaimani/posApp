@@ -290,7 +290,7 @@ static void changeSSLstatuse(int idx, void* userData) {
 
 STATE_DEF_ENTER(EnableSsl) {
     sslMenu = MEM_ALLOC(sizeof(*sslMenu));
-    ui_menu_create(sslMenu, disp()->screen);
+    ui_menu_create(sslMenu, disp()->screen, phraseGetDef(PHRASE_SSL));
     sslMenu->onlyCheckable = true;
     ui_menu_addItem(sslMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
                     success, changeSSLstatuse, NULL);
@@ -335,7 +335,8 @@ static void setItemToTms(int idx, void* userData) {
 
 STATE_DEF_ENTER(NetworkSettings) {
     serverSetMenu = MEM_ALLOC(sizeof(*serverSetMenu));
-    ui_menu_create(serverSetMenu, disp()->screen);
+    ui_menu_create(serverSetMenu, disp()->screen,
+                   phraseGetDef(PHRASE_NET_SPECS));
     ui_menu_addItem(serverSetMenu, phraseGetDef(PHRASE_SERVER_SETTINGS),
                     LV_TEXT_ALIGN_RIGHT, enterIp, setItemToMainServer, NULL);
     ui_menu_addItem(serverSetMenu, phraseGetDef(PHRASE_TMS_SETTINGS),
@@ -418,7 +419,7 @@ static Menu* menu;
 
 STATE_DEF_ENTER(SupervisorMenu) {
     menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen);
+    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_SUPERVISOR));
     for (uint8_t i = 0; i < SUBS_ALL; i++) {
         ui_menu_addItem(menu, phraseGetDef(itemTxt[i]), LV_TEXT_ALIGN_RIGHT,
                         subStates[i], NULL, NULL);

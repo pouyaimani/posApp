@@ -62,7 +62,7 @@ static void onKahrobaBalance(int idx, void* userData) {
 
 void onSimCharge() {
     chargeMenu = MEM_ALLOC(sizeof(Menu));
-    ui_menu_create(chargeMenu, disp()->screen);
+    ui_menu_create(chargeMenu, disp()->screen, "");
     ui_menu_addItem(chargeMenu, phraseGetDef(PHRASE_TXN_TOPUP),
                     LV_TEXT_ALIGN_RIGHT, NULL, onTopup, NULL);
     ui_menu_addItem(chargeMenu, phraseGetDef(PHRASE_TXN_VOUCHER),
@@ -72,7 +72,7 @@ void onSimCharge() {
 
 void showKahrobaMenu(void* arg) {
     kahrobaMenu = MEM_ALLOC(sizeof(Menu));
-    ui_menu_create(kahrobaMenu, disp()->screen);
+    ui_menu_create(kahrobaMenu, disp()->screen, phraseGetDef(PHRASE_KAHROBA));
     ui_menu_addItem(kahrobaMenu, phraseGetDef(PHRASE_TXN_PURCHASE),
                     LV_TEXT_ALIGN_RIGHT, NULL, onKahrobaPurchase, NULL);
     ui_menu_addItem(kahrobaMenu, phraseGetDef(PHRASE_TXN_BALANCE),
@@ -113,7 +113,7 @@ CardHolderItems* cardHolderItems(int i) {
 }
 
 static void createUi() {
-    ui_menu_create(menu, disp()->screen);
+    ui_menu_create(menu, disp()->screen, "");
     int cnt = 0;
     for (uint8_t i = 0; i < LEN_CARDHOLDER_ITEMS; i++) {
         if (cardHolderItems(i)->enabled) {

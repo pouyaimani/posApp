@@ -109,7 +109,8 @@ static void showShift(lv_obj_t* menu, int latest, const char* sdt,
 /******************** En/Dis shift sub state **********************/
 
 STATE_DEF_ENTER(ShiftEnable) {
-    ui_menu_on_off(EnMenu, disp()->screen, NULL, NULL);
+    ui_menu_on_off(EnMenu, disp()->screen, NULL, NULL,
+                   phraseGetDef(PHRASE_SHIFT_ENABLING));
     ui_menu_set_checked(EnMenu, !terminalStg->shiftEnable);
     ui_menu_show(EnMenu);
 }
@@ -339,7 +340,7 @@ STATE_DEF_ENTER(ShiftReports) {
 /******************** Shift settings state **********************/
 
 static void createUi() {
-    ui_menu_create(shiftItemMenu, disp()->screen);
+    ui_menu_create(shiftItemMenu, disp()->screen, phraseGetDef(PHRASE_SHIFT));
     for (uint8_t i = 0; i < SHIFT_ITEM_ALL; i++) {
         ui_menu_addItem(shiftItemMenu, phraseGetDef(shiftItemTxt[i]),
                         LV_TEXT_ALIGN_RIGHT, subShift[i], NULL, NULL);

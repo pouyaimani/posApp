@@ -8,6 +8,8 @@
 #include "state.h"
 #include "ui/menu.h"
 
+#include "timeout.h"
+
 /**
  * @file menuMgr.h
  * @brief Generic state-machine based menu controller.
@@ -85,6 +87,8 @@ typedef struct {
      * When true, the Menu object is released with MEM_FREE() during state exit.
      */
     bool ownsMenu;
+
+    char* title;
 } MenuMgrCfg;
 
 /**

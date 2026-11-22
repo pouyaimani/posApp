@@ -140,7 +140,7 @@ static void energySettingsCb(int idx, void* userData) {
 }
 
 static void energySettings() {
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_ENERGY_SAVING));
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENERGI_SAVING_RANGE),
                     LV_TEXT_ALIGN_RIGHT, NULL, energySettingsCb, NULL);
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_OFF_RANGE),
@@ -175,7 +175,8 @@ static void autoPrint() {
         .ownsMenu  = false,
     };
 
-    ui_menu_on_off(&uiMenu, disp()->screen, setAutoPrintRec, NULL);
+    ui_menu_on_off(&uiMenu, disp()->screen, setAutoPrintRec, NULL,
+                   phraseGetDef(PHRASE_AUTO_PRINT));
     ui_menu_set_checked(&uiMenu, !settings()->terminal.autoPrint);
     menuMgr()->run(&uiMenu, NULL, &menuCfg);
 }
@@ -223,7 +224,8 @@ static void prnMerchRec() {
         .userData  = NULL,
         .ownsMenu  = false,
     };
-    ui_menu_on_off(&uiMenu, disp()->screen, setMerchantPrintRec, NULL);
+    ui_menu_on_off(&uiMenu, disp()->screen, setMerchantPrintRec, NULL,
+                   phraseGetDef(PHRASE_PRINT_MERCHANT_REC));
     ui_menu_set_checked(&uiMenu, !settings()->terminal.merchantRecPrint);
     menuMgr()->run(&uiMenu, NULL, &menuCfg);
 }
@@ -245,7 +247,7 @@ static void prnModel() {
         .ownsMenu  = false,
     };
 
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_PRINT_MODEL));
     uiMenu.onlyCheckable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_WHITE_BCKGRND),
                     LV_TEXT_ALIGN_RIGHT, NULL, setPrintModel, NULL);
@@ -276,7 +278,8 @@ static void receiptSettingCb(uint16_t idx, void* userData) {
 }
 
 static void receiptSettings() {
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen,
+                   phraseGetDef(PHRASE_RECEIPT_SETTINGS));
     ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[0]),
                     LV_TEXT_ALIGN_RIGHT, NULL, receiptSettingCb, NULL);
     ui_menu_addItem(&uiMenu, phraseGetDef(receiptItemTxt[1]),
@@ -340,7 +343,8 @@ static void setTouchState(int idx, void* userData) {
 }
 
 static void touchSettings() {
-    ui_menu_on_off(&uiMenu, disp()->screen, setTouchState, NULL);
+    ui_menu_on_off(&uiMenu, disp()->screen, setTouchState, NULL,
+                   phraseGetDef(PHRASE_TOUCH_STATUS));
     int idx = settings()->terminal.touchEnable == true ? 0 : 1;
     ui_menu_set_checked(&uiMenu, idx);
     menuMgr()->run(&uiMenu, settingsState, &menuCfgBack2idleOBC);
@@ -447,7 +451,7 @@ static void settingMenuCb(uint16_t idx, void* userData) {
 }
 
 static void createUi() {
-    ui_menu_create(&uiMenu, disp()->screen);
+    ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_SETTINGS));
 
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_SOUND_SETTINGS),
                     LV_TEXT_ALIGN_RIGHT, NULL, settingMenuCb, NULL);

@@ -321,7 +321,7 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
 
     if (ev->scanStatus == WIFI_SCAN_SUCCEED) {
         wifiMenu = MEM_ALLOC(sizeof(*wifiMenu));
-        ui_menu_create(wifiMenu, disp()->screen);
+        ui_menu_create(wifiMenu, disp()->screen, phraseGetDef(PHRASE_WIFI));
         LOG_TRACE("wifi()->apList.size = %d", wifi()->apList.size);
         for (uint8_t i = 0; i < wifi()->apList.size; i++) {
             DEFINE_STRING(safeSsid, 64);
@@ -447,7 +447,7 @@ static Menu* menu;
 
 static void createUi() {
     menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen);
+    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_CONNECTION));
     menuCount        = 0;
     NetRoute_t route = OOP_CALL(net, getRoute);
     if (sys()->module.wifi) {

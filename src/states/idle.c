@@ -164,11 +164,15 @@ static void getMerchantPin(Key_t k) {
 }
 
 static void goToSettings() {
+    statusBar()->setInfo(phraseGetDef(PHRASE_SETTINGS));
     OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, getState(STATE_ID_IDLE));
     getMerchantPin(KEY_UP);
 }
 
-static void goToLatestPrint() { getMerchantPin(KEY_DOWN); }
+static void goToLatestPrint() {
+    statusBar()->setInfo(phraseGetDef(PHRASE_MENU_REPORTS));
+    getMerchantPin(KEY_DOWN);
+}
 
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},

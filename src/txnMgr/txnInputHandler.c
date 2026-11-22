@@ -347,7 +347,7 @@ static txnCancel(void* arg) { txnMgr()->fail(TXN_MGR_ERR_CANCELED); }
 void selectOperator(void) {
     menucfg        = menuCfgBack2idleOBC;
     menucfg.onExit = txnCancel;
-    ui_menu_create(&menu, disp()->screen);
+    ui_menu_create(&menu, disp()->screen, "");
     ui_menu_addItem(&menu, phraseGetDef(PHRASE_SIM_OP_MCI), LV_TEXT_ALIGN_RIGHT,
                     NULL, setOperator, NULL);
     ui_menu_addItem(&menu, phraseGetDef(PHRASE_SIM_OP_MTN), LV_TEXT_ALIGN_RIGHT,
@@ -384,7 +384,7 @@ void setChargeAmnt() {
 }
 
 void enterChargeAmount(void) {
-    ui_menu_create(&menu, disp()->screen);
+    ui_menu_create(&menu, disp()->screen, "");
     setChargeAmnt();
     menucfg        = menuCfgBack2idleOBC;
     menucfg.onExit = txnCancel;

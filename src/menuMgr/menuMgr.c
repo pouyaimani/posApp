@@ -9,6 +9,7 @@
 #include "mylvgl.h"
 #include "states.h"
 #include "timeout.h"
+#include "statusBar/statusBar.h"
 
 static MenuMgr __menuMgr;
 
@@ -311,6 +312,8 @@ STATE_DEF_ENTER(MenuMgr) {
     OOP_CALL(state, setTimeOut, __menuMgr.cfg.timeout);
 
     LOG_MENUMGR("MenuMgr.ENTER: showing menu=%p", (void*)__menuMgr.menu);
+
+    statusBar()->setInfo(__menuMgr.menu->title);
 
     ui_menu_show(__menuMgr.menu);
 

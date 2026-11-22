@@ -316,7 +316,7 @@ void ui_menu_toggle(Menu* menu, int idx) {
     LOG_TRACE("menu.toggle: index=%d enabled=%d", idx, (int)next);
 }
 
-int8_t ui_menu_create(Menu* menu, lv_obj_t* parent) {
+int8_t ui_menu_create(Menu* menu, lv_obj_t* parent, const char* title) {
     if (menu == NULL || parent == NULL) {
         LOG_WARN("menu.create: null menu/parent");
         return ERR_NULL_PARAMETER;
@@ -333,6 +333,7 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent) {
     menu->main          = NULL;
     menu->selector      = NULL;
     menu->checker       = NULL;
+    menu->title         = title;
 
     for (size_t i = 0; i < MENU_ITEM_MAX; ++i) {
         menu->item[i]       = NULL;
@@ -430,8 +431,8 @@ void ui_menu_destroy(Menu* menu) {
 }
 
 void ui_menu_on_off(Menu* menu, lv_obj_t* parent, MenuItemCallback_t cb,
-                    void* userData) {
-    if (ui_menu_create(menu, parent) != ERR_OK) {
+                    void* userData, const char* title) {
+    if (ui_menu_create(menu, parent, title) != ERR_OK) {
         return;
     }
     ui_menu_addItem(menu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
@@ -441,8 +442,8 @@ void ui_menu_on_off(Menu* menu, lv_obj_t* parent, MenuItemCallback_t cb,
     menu->onlyCheckable = true;
 }
 
-void ui_menu_togglable(Menu* menu, lv_obj_t* parent) {
-    if (ui_menu_create(menu, parent) != ERR_OK) {
+void ui_menu_togglable(Menu* menu, lv_obj_t* parent, const char* title) {
+    if (ui_menu_create(menu, parent, title) != ERR_OK) {
         return;
     }
     menu->togglable = true;

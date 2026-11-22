@@ -286,7 +286,8 @@ static bool startPrintMenu(State* parent, uint8_t count) {
         LOG_ERROR("reportsUI: can't allocate print menu");
         return false;
     }
-    ui_menu_create(printMenu, disp()->screen);
+    ui_menu_create(printMenu, disp()->screen,
+                   phraseGetDef(PHRASE_MENU_REPORTS));
     for (uint8_t i = 0; i < count; ++i) {
         ui_menu_addItem(printMenu, phraseGetDef(printItemTxt[i]),
                         LV_TEXT_ALIGN_RIGHT, NULL, setReprintItem, NULL);
@@ -455,7 +456,8 @@ STATE_DEF_ENTER(Reports) {
         LOG_ERROR("reportsUI: can't allocate reports menu");
         return;
     }
-    ui_menu_create(reportsMenu, disp()->screen);
+    ui_menu_create(reportsMenu, disp()->screen,
+                   phraseGetDef(PHRASE_MENU_REPORTS));
     for (uint8_t i = 0; i < REP_ITEM_ALL; ++i) {
         if (subReports[i] != NULL) {
             ui_menu_addItem(reportsMenu, phraseGetDef(reportsItemTxt[i]),
