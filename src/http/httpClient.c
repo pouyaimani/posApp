@@ -55,37 +55,68 @@ static int on_body(void* user, const uint8_t* bytes, size_t length) {
     return result;
 }
 
+static void notify_phase(HttpClient* c, HttpClientPhase phase) {
+    bool was_in_callback;
+
+    if (!c || !c->busy || c->phase == phase)
+        return;
+
+    c->phase = phase;
+
+    if (!c->on_phase)
+        return;
+
+    was_in_callback = c->in_callback;
+    c->in_callback  = true;
+
+    c->on_phase(c->phase_user, phase);
+
+    c->in_callback = was_in_callback;
+}
+
 static int8_t on_connect(NthTransaction* tx, void* user) {
     HttpClient* c = user;
     NthResult   result;
+
     if (!c || !c->busy || c->tx != tx)
         return 0;
-    /* Already built directly into txBuffer before connecting. Do not call
-     * nth.send(tx, &tx->txBuffer): it uses memcpy on overlapping storage. */
+
+    notify_phase(c, HTTP_CLIENT_PHASE_SENDING);
+
+    /*
+     * Already built directly into txBuffer.
+     * Avoid memcpy on overlapping storage.
+     */
     result = nth()->sendProvidedTx(tx);
+
     if (result != NTH_OK && c->busy)
         finish(c, HTTP_CLIENT_NETWORK_ERROR, result);
+
     return 0;
 }
 
 static void on_chunk(NthTransaction* tx, ByteArray* chunk, void* user) {
     HttpClient* c        = user;
     size_t      consumed = 0;
+
     if (!c || !c->busy || c->tx != tx)
         return;
+
     if (!chunk || !chunk->data || chunk->len > chunk->capacity) {
         c->status.http_result = HTTP_ERR_ARGUMENT;
         return;
     }
+
     if (c->status.http_result < 0)
         return;
+
+    notify_phase(c, HTTP_CLIENT_PHASE_RECEIVING);
+
     c->status.http_result =
         http_parser_feed(&c->parser, chunk->data, chunk->len, &consumed);
-    /* One response per connection. Unexpected bytes after DONE are an error. */
+
     if (c->status.http_result >= 0 && consumed != chunk->len)
         c->status.http_result = HTTP_ERR_FORMAT;
-    /* Leave NTH state alone. isComplete maps this result and NTH performs
-     * cleanup before invoking its terminal callback. */
 }
 
 static NthRxDecision is_complete(NthTransaction* tx, void* user) {
@@ -155,6 +186,8 @@ HttpClientResult http_client_start(HttpClient* c, const HttpClientRequest* q,
     c->callbacks             = q->callbacks;
     c->on_done               = q->on_done;
     c->user                  = q->user;
+    c->on_phase              = q->on_phase;
+    c->phase_user            = q->phase_user;
     options                  = q->parser_options;
     options.response_to_head = q->request.method == HTTP_HEAD;
     hr = http_parser_init(&c->parser, header_storage, header_capacity, &options,
@@ -196,6 +229,7 @@ HttpClientResult http_client_start(HttpClient* c, const HttpClientRequest* q,
     c->tx->onReceive    = on_receive;
     c->tx->onFailure    = on_failure;
     c->tx->onTimeout    = on_timeout;
+    notify_phase(c, HTTP_CLIENT_PHASE_CONNECTING);
     /* Keep onSent NULL; NTH resets txBuffer.len after that callback. */
     nr = nth()->connect(c->tx, q->connect_host, q->port);
     if (nr != NTH_OK && c->busy)

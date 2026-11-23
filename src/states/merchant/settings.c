@@ -16,9 +16,13 @@
 #include "menuMgr/menuMgr.h"
 #include "infoMgr/infoMgr.h"
 #include "barMgr/barMgr.h"
+#include "tms/timeSync/timeSync.h"
 
 static char* inputStr;
 #define INPUT_SIZE 64
+
+#define TMS_HOST "sabztms.ir"
+#define TMS_PORT 18094U
 
 typedef enum {
     SET_ITEM_SOUND = 0,
@@ -350,78 +354,37 @@ static void touchSettings() {
     menuMgr()->run(&uiMenu, settingsState, &menuCfgBack2idleOBC);
 }
 
-/******************** date time sub state **********************/
-// static TmsTimeSync* timeSync;
-
-// static void timeSyncDone(TmsTimeSync* sync, TmsTimeSyncResult result,
-//                          void* userData) {
-//     const char* dateTime;
-//     State*      state = (State*)userData;
-
-//     if (result != TMS_TIME_SYNC_RESULT_OK) {
-//         LOG_TRACE("Time sync failed: result=%d, serverCode=%d", result,
-//                   sync->serverCode);
-//         infoMgrsetCommon(state->parent, state->parent);
-//         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-//                        phraseGetDef(PHRASE_UNSUCCESSFUL_OPERATION), "");
-//         return;
-//     }
-
-// dateTime = tmsTimeSyncGetDateTime(sync);
-
-// if (dateTime != NULL) {
-//     LOG_TRACE("Server time: %s", dateTime);
-//     DateTime dt;
-//     int      year, month, day, hour, minute, second;
-
-//     sscanf(dateTime, "%d-%d-%d %d:%d:%d", &year, &month, &day, &hour,
-//            &minute, &second);
-//     snprintf(dt.date, sizeof(dt.date), "%d%d%d", year, month, day);
-//     snprintf(dt.time, sizeof(dt.time), "%d%d%d", hour, minute, second);
-//     LOG_TRACE("date = %s", dt.date);
-//     LOG_TRACE("time = %s", dt.time);
-//     OOP_CALL(sys(), setDateTime, &dt);
-// }
-
-// infoMgrsetCommon(state->parent, state->parent);
-// infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
-//                phraseGetDef(PHRASE_UPDATE_SUCCEED), "");
-// }
-
-#define TMS_HOST "sabztms.ir"
-#define TMS_PORT 18094U
-
-STATE_DEF_ENTER(DateTimeSettings) {
-    // infoMgrsetCommon(state->parent, state->parent);
-    // RETURN_IF_NULL(timeSync,
-    //                infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-    //                               phraseGetDef(PHRASE_UNSUCCESSFUL_OPERATION),
-    //                               ""););
-    // tmsTimeSyncInit(timeSync, TMS_HOST, TMS_PORT, timeSyncDone, state);
-
-    // TmsTimeSyncResult result;
-
-    // result = tmsTimeSyncStart(timeSync);
-    // infoMgrsetCommon(state->parent, state->parent);
-    // RETURN_IF_NOT(result, TMS_TIME_SYNC_RESULT_OK, {
-    //     LOG_TRACE("Could not start time sync: %d", result);
-    //     infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-    //                    phraseGetDef(PHRASE_UNSUCCESSFUL_OPERATION), "");
-    // });
-
-    // SHOW_INFO(INFO_WAITING, "لطفا منتظر بمانید", "");
-}
-
-STATE_DEF_EXIT(DateTimeSettings) {}
-
-STATE_DEF_HANDLE(DateTimeSettings, KeypadEvent) {
-    if (ev->key == KEY_ESC) {
-        infoMgrsetCommon(state->parent, state->parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx, "خطا در به روز رسانی", "");
+void tmsTimeSyncDone(TmsTimeSyncResult res, void* user) {
+    infoMgrsetCommon(settingsState, settingsState);
+    if (res == TMS_TIME_SYNC_OK) {
+        TmsServerDateTime* sdt = (TmsServerDateTime*)user;
+        DateTime           dt;
+        snprintf(dt.date, sizeof(dt.date), "%d%d%d", sdt->year, sdt->month,
+                 sdt->day);
+        snprintf(dt.time, sizeof(dt.time), "%d%d%d", sdt->hour, sdt->minute,
+                 sdt->second);
+        LOG_TRACE("date = %s", dt.date);
+        LOG_TRACE("time = %s", dt.time);
+        OOP_CALL(sys(), setDateTime, &dt);
+        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+                       phraseGetDef(PHRASE_TMS_TIME_SYNCED), "");
+    } else {
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_TMS_UPDATE_ERR), "");
     }
 }
 
-static void DateTimeSettings(State* parent) {}
+static void syncTime() {
+    if (tmsTimeSyncStart(TMS_HOST, TMS_PORT, tmsTimeSyncDone) !=
+        HTTP_CLIENT_OK) {
+        infoMgrsetCommon(settingsState, settingsState);
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_TMS_UPDATE_ERR), "");
+        return;
+    }
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTING_2_WIFI),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
+}
 
 /******************** Settings sub state **********************/
 
@@ -443,6 +406,7 @@ static void settingMenuCb(uint16_t idx, void* userData) {
         touchSettings();
         break;
     case SET_ITEM_DATE_TIME:
+        syncTime();
         break;
 
     default:

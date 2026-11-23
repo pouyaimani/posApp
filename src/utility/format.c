@@ -289,20 +289,68 @@ void formatJalDateTimeStr(char* date, char* day, size_t out_size) {
              jalali.day);
 }
 
+static bool isValidGregorianDate(int y, int m, int d) {
+    static const int daysInMonth[] = {31, 28, 31, 30, 31, 30,
+                                      31, 31, 30, 31, 30, 31};
+
+    if (y < 1601 || y > 2099 || m < 1 || m > 12)
+        return false;
+
+    int maxDay = daysInMonth[m - 1];
+
+    bool leap = (y % 4 == 0) && (y % 100 != 0 || y % 400 == 0);
+
+    if (m == 2 && leap)
+        maxDay = 29;
+
+    return d >= 1 && d <= maxDay;
+}
+
 void formatDateTimeStr(char* date, char* day, size_t out_size) {
+    if (!date || !day || out_size == 0)
+        return;
+
+    date[0] = '\0';
+    day[0]  = '\0';
+
     DateTime* dt = OOP_CALL(sys(), getDateTime);
+    if (!dt)
+        return;
 
-    int yy, mm, dd;
-    sscanf(dt->date, "%2d%2d%2d", &yy, &mm, &dd);
+    int    yy = 0, mm = 0, dd = 0;
+    size_t len = strlen(dt->date);
 
-    int full_year = 2000 + yy; // adjust if needed
-    snprintf(day, out_size, "%s", getDayName(full_year, mm, dd));
-    Date_t greg;
-    greg.day   = dd;
-    greg.month = mm;
-    greg.year  = full_year;
+    /* Assumes dt->date is a null-terminated string. */
+    if (len != 6 && len != 8)
+        return;
+
+    for (size_t i = 0; i < len; ++i) {
+        if (dt->date[i] < '0' || dt->date[i] > '9')
+            return;
+    }
+
+    if (len == 8) {
+        if (sscanf(dt->date, "%4d%2d%2d", &yy, &mm, &dd) != 3)
+            return;
+    } else {
+        if (sscanf(dt->date, "%2d%2d%2d", &yy, &mm, &dd) != 3)
+            return;
+        yy += 2000;
+    }
+
+    if (!isValidGregorianDate(yy, mm, dd))
+        return;
+
+    Date_t greg = {.year = yy, .month = mm, .day = dd};
+
     Date_t jalali;
     gregorianToJalali(greg, &jalali);
+
+    const char* dayName = getDayName(yy, mm, dd);
+
+    if (dayName)
+        snprintf(day, out_size, "%s", dayName);
+
     snprintf(date, out_size, "%02d/%02d/%02d", jalali.year % 100, jalali.month,
              jalali.day);
 }
@@ -456,7 +504,7 @@ void gregorianToJalali(Date_t greg, Date_t* jalali) {
         jalali->year = 979;
     }
 
-    int temp = (greg.year > 2) ? (greg.year + 1) : greg.year;
+    int temp = (greg.month > 2) ? (greg.year + 1) : greg.year;
     int days = ((int)((temp + 3) / 4)) + (365 * greg.year) -
                ((int)((temp + 99) / 100)) - 80 + array[greg.month - 1] +
                ((int)((temp + 399) / 400)) + greg.day;

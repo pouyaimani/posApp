@@ -272,15 +272,27 @@ static SystemErr_t setDateTimeBcd(System* dev, char* dt) {
 
 static SystemErr_t setDateTime(System* dev, DateTime* dt) {
     int year, month, day, hour, minute, second;
-    sscanf(dt->date, "%4d%2d2%d", &year, &month, &day);
-    sscanf(dt->time, "%2d%2d2%d", &hour, &minute, &second);
+
+    if (!dt)
+        return SYS_ERR_NOK;
+
+    if (sscanf(dt->date, "%4d%2d%2d", &year, &month, &day) != 3)
+        return SYS_ERR_NOK;
+
+    if (sscanf(dt->time, "%2d%2d%2d", &hour, &minute, &second) != 3)
+        return SYS_ERR_NOK;
+
+    /* Validate calendar date as well before conversion. */
+
     char rtcTime[6];
-    rtcTime[0] = ((year % 100) / 10 << 4) | (year % 10);
-    rtcTime[1] = (month / 10 << 4) | (month % 10);
-    rtcTime[2] = (day / 10 << 4) | (day % 10);
-    rtcTime[3] = (hour / 10 << 4) | (hour % 10);
-    rtcTime[4] = (minute / 10 << 4) | (minute % 10);
-    rtcTime[5] = (second / 10 << 4) | (second % 10);
+
+    rtcTime[0] = (char)toBcd((unsigned)(year % 100));
+    rtcTime[1] = (char)toBcd((unsigned)month);
+    rtcTime[2] = (char)toBcd((unsigned)day);
+    rtcTime[3] = (char)toBcd((unsigned)hour);
+    rtcTime[4] = (char)toBcd((unsigned)minute);
+    rtcTime[5] = (char)toBcd((unsigned)second);
+
     return setDateTimeBcd(dev, rtcTime);
 }
 

@@ -10,6 +10,15 @@
 typedef struct HttpClient HttpClient;
 
 typedef enum {
+    HTTP_CLIENT_PHASE_NONE = 0,
+    HTTP_CLIENT_PHASE_CONNECTING,
+    HTTP_CLIENT_PHASE_SENDING,
+    HTTP_CLIENT_PHASE_RECEIVING
+} HttpClientPhase;
+
+typedef void (*HttpClientPhaseCallback)(void* user, HttpClientPhase phase);
+
+typedef enum {
     HTTP_CLIENT_OK      = 0, /* Start accepted, or complete HTTP response. */
     HTTP_CLIENT_INVALID = -1,
     HTTP_CLIENT_BUSY    = -2,
@@ -40,12 +49,14 @@ typedef struct {
     uint16_t    port;
     uint32_t    timeout_ms; /* Per NTH phase; retries have own connect timer. */
     HttpRequest request;    /* request.host is the HTTP authority. */
-    const uint8_t*    body;
-    size_t            body_length; /* Must equal request.body_length. */
-    HttpParserOptions parser_options;
-    HttpCallbacks     callbacks; /* Optional headers/body callbacks. */
-    HttpClientDone    on_done;
-    void*             user;
+    const uint8_t*          body;
+    size_t                  body_length; /* Must equal request.body_length. */
+    HttpParserOptions       parser_options;
+    HttpCallbacks           callbacks; /* Optional headers/body callbacks. */
+    HttpClientDone          on_done;
+    void*                   user;
+    HttpClientPhaseCallback on_phase;
+    void*                   phase_user;
 } HttpClientRequest;
 
 /* Zero-initialize before the FIRST use: static HttpClient client;
@@ -55,15 +66,18 @@ typedef struct {
  * Do not overlap request input/header storage with NTH's transaction buffers.
  * Read status/busy, but do not modify other fields while active. */
 struct HttpClient {
-    HttpParser       parser;
-    NthTransaction*  tx;
-    HttpClientStatus status;
-    HttpCallbacks    callbacks;
-    HttpClientDone   on_done;
-    void*            user;
-    bool             busy;
-    bool             starting;
-    bool             in_callback;
+    HttpParser              parser;
+    NthTransaction*         tx;
+    HttpClientStatus        status;
+    HttpCallbacks           callbacks;
+    HttpClientDone          on_done;
+    void*                   user;
+    bool                    busy;
+    bool                    starting;
+    bool                    in_callback;
+    HttpClientPhaseCallback on_phase;
+    void*                   phase_user;
+    HttpClientPhase         phase;
 };
 
 /* The supplied NTH transport is TCP, not TLS. This adapter is plain HTTP.

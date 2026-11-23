@@ -176,6 +176,6 @@ int32_t u32ToHex(uint8_t* pheDest, uint32_t const uiSrc, uint32_t siHexLen) {
     return siHexLen;
 }
 
-uint8_t toBcd(int value) {
+uint8_t toBcd(unsigned int value) {
     return (uint8_t)(((value / 10) << 4) | (value % 10));
 }
