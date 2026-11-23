@@ -93,6 +93,16 @@ static void digitalRecDone(InfoResult res, void* arg) {
     }
 }
 
+static void onNonDigitalRecSuccess(InfoResult res, void* arg) {
+    InfoDone done = (InfoDone)arg;
+    if (res == INFO_RES_FINISH) {
+        printResult();
+    }
+    if (done) {
+        done(res, NULL);
+    }
+}
+
 /*
  * Display approval or a host decline for the current transaction.
  * Return false if the information required by the result screen
@@ -121,17 +131,19 @@ static bool showTransactionResult(const TxnFlowStatus* st, const TxnData* data,
         infoMgr()->runDigitalReceipt(&infoFinishCtx, data);
         return true;
     }
-    infoFinishCtx.done     = onDone;
-    infoFinishCtx.userData = st;
     DEFINE_STRING(dsc, 128);
     if (st->code != 0) {
         getResponseCode(st->code, dsc, sizeof(dsc));
     }
     if (st->code == 0) {
+        infoFinishCtx.done     = onNonDigitalRecSuccess;
+        infoFinishCtx.userData = onDone;
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_SUCCESSFUL_TXN), "");
         return true;
     } else {
+        infoFinishCtx.done     = onDone;
+        infoFinishCtx.userData = st;
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_UNSUCCESSFUL_OPERATION), dsc);
         return true;
