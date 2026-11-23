@@ -101,6 +101,7 @@ typedef struct {
     bool           digitalRec;
     TxnData*       data;
     InfoDone       onDone;
+    bool           store;
 } TxnResultHandle;
 
 /* No valid host response was received. */

@@ -288,15 +288,17 @@ void txnResultHandle(TxnResultHandle handle) {
             showFailure("", handle.onDone);
             return;
         }
-
-        Result_t res = txnrecord()->insert(handle.data);
-        if (res.err != ERR_DSC_OK) {
-            LOG_TXN("Inserting transaction to database is failed error = "
-                    " % d "
-                    "detail code = %d",
-                    res.err, res.detail.db);
-        } else {
-            LOG_TXN("Inserting transaction to database is successfully done.");
+        if (handle.store) {
+            Result_t res = txnrecord()->insert(handle.data);
+            if (res.err != ERR_DSC_OK) {
+                LOG_TXN("Inserting transaction to database is failed error = "
+                        " % d "
+                        "detail code = %d",
+                        res.err, res.detail.db);
+            } else {
+                LOG_TXN(
+                    "Inserting transaction to database is successfully done.");
+            }
         }
 
         LOG_TXN("TxnResult: displaying approved transaction");

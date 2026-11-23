@@ -1169,14 +1169,15 @@ void complete(TxnMgrResult result, TxnMgrError err, TxnFlowStatus* status) {
      */
     if (done) {
         LOG_TXN("TxnMgr: notifying done callback");
-        TxnResultHandle resHandle = {.result     = result,
-                                     .step       = completedStep,
-                                     .err        = err,
-                                     .flowStatus = status,
-                                     .digitalRec =
-                                         mgr->config.txnFlowCfg->digitalReceipt,
-                                     .data   = &mgr->data,
-                                     .onDone = done};
+        TxnResultHandle resHandle = {
+            .result     = result,
+            .step       = completedStep,
+            .err        = err,
+            .flowStatus = status,
+            .digitalRec = mgr->config.txnFlowCfg->digitalReceipt,
+            .data       = &mgr->data,
+            .onDone     = done,
+            .store      = mgr->config.txnFlowCfg->needSettlement};
         txnResultHandle(resHandle);
         return;
     }
