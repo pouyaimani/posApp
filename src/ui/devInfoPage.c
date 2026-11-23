@@ -12,7 +12,8 @@
 #include "version.h"
 
 static void rowMenuAdd(lv_obj_t* menu, const char* description,
-                       const char* val) {
+                       lv_base_dir_t rdir, const char* val,
+                       lv_base_dir_t ldir) {
 
     // Create container
     lv_obj_t* cont = lv_obj_create(menu);
@@ -32,18 +33,20 @@ static void rowMenuAdd(lv_obj_t* menu, const char* description,
 
     // Description label (right side)
     lv_obj_t* desc = lv_label_create(cont);
-    LV_SET_SIZE(desc, lv_pct(50), LV_SIZE_CONTENT);
+    LV_SET_SIZE(desc, lv_pct(35), LV_SIZE_CONTENT);
     LV_SET_TEXT_FONT(desc, FONT_16);
     LV_SET_TEXT_ALIGN(desc, LV_TEXT_ALIGN_RIGHT);
     lv_label_set_long_mode(desc, LV_LABEL_LONG_SCROLL);
     LV_SET_TEXT(desc, description);
+    lv_obj_set_style_base_dir(desc, rdir, LV_PART_MAIN);
 
     // Value label (left side)
     lv_obj_t* value = lv_label_create(cont);
-    LV_SET_SIZE(value, lv_pct(50), LV_SIZE_CONTENT);
+    LV_SET_SIZE(value, lv_pct(65), LV_SIZE_CONTENT);
     LV_SET_TEXT_FONT(value, FONT_16);
     LV_SET_TEXT_ALIGN(value, LV_TEXT_ALIGN_LEFT);
     lv_label_set_long_mode(value, LV_LABEL_LONG_SCROLL);
+    lv_obj_set_style_base_dir(value, ldir, LV_PART_MAIN);
 
     LV_SET_TEXT(value, val);
 }
@@ -93,20 +96,24 @@ lv_obj_t* ui_dev_info_create() {
     }
     DEFINE_STRING(sn, 32);
     OOP_CALL(sys(), getSN, sn, sizeof(sn));
-    rowMenuAdd(menu, phraseGetDef(PHRASE_SERIAL), sn);
-    rowMenuAdd(menu, phraseGetDef(PHRASE_DEVICE_CODE),
-               OOP_CALL(sys(), getCode));
-    rowMenuAdd(menu, phraseGetDef(PHRASE_TERMINAL),
-               settings()->terminal.terminalId);
-    rowMenuAdd(menu, phraseGetDef(PHRASE_MERCHANT),
-               settings()->terminal.merchantName);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_SERIAL), LV_BASE_DIR_AUTO, sn,
+               LV_BASE_DIR_AUTO);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_DEVICE_CODE), LV_BASE_DIR_AUTO,
+               settings()->terminal.merchantUniqueId, LV_BASE_DIR_AUTO);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_TERMINAL), LV_BASE_DIR_AUTO,
+               settings()->terminal.terminalId, LV_BASE_DIR_AUTO);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_MERCHANT), LV_BASE_DIR_AUTO,
+               settings()->terminal.merchantName, LV_BASE_DIR_AUTO);
     DEFINE_STRING(imei, 48);
     OOP_CALL(cellular(), getImei, imei, sizeof(imei));
-    rowMenuAdd(menu, phraseGetDef(PHRASE_IMEI), imei);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_IMEI), LV_BASE_DIR_AUTO, imei,
+               LV_BASE_DIR_AUTO);
     DEFINE_STRING(op, 48);
     getOperatorDsc(op, sizeof(op));
-    rowMenuAdd(menu, phraseGetDef(PHRASE_OPERATOR), op);
-    rowMenuAdd(menu, phraseGetDef(PHRASE_VERSION), APP_VERSION);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_OPERATOR), LV_BASE_DIR_AUTO, op,
+               LV_BASE_DIR_AUTO);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_VERSION), LV_BASE_DIR_AUTO,
+               APP_VERSION, LV_BASE_DIR_LTR);
     return menu;
 }
 
