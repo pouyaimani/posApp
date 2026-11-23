@@ -29,13 +29,6 @@
 #include "dl_iso8583.h"
 #include "logger.h"
 
-#define ISO_LOG_ENABLE 1
-
-#ifdef ISO_LOG_ENABLE
-#define ISO_LOG(...) LOG_DEBUG(__VA_ARGS__)
-#else
-#define ISO_LOG(...) ;
-#endif
 /******************************************************************************/
 
 void DL_ISO8583_MSG_Init(DL_UINT8* _iStaticBuf, DL_UINT16 _iStaticBufSize,
@@ -195,7 +188,7 @@ DL_ERR DL_ISO8583_MSG_Pack(const DL_ISO8583_HANDLER* iHandler,
             /* pack field */
             err = _DL_ISO8583_FIELD_Pack(fieldIdx, iMsg, iHandler, &curPtr);
             // if (err)
-            ISO_LOG("ISO8583: feild = %d, pack error = %d", fieldIdx, err);
+            LOG_ISO("ISO8583: feild = %d, pack error = %d", fieldIdx, err);
         }
     } /* end-for(i) */
 
@@ -225,7 +218,7 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
            !haveBitmap) {
         err = _DL_ISO8583_FIELD_Unpack(curFieldIdx, ioMsg, iHandler, &curPtr);
         if (err)
-            ISO_LOG("ISO8583: feild = %d, unpack error = %d", curFieldIdx, err);
+            LOG_ISO("ISO8583: feild = %d, unpack error = %d", curFieldIdx, err);
         if (DL_ISO8583_IS_BITMAP(iHandler->fieldArr[curFieldIdx].fieldType))
             haveBitmap = 1;
 
@@ -240,7 +233,7 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
             err =
                 _DL_ISO8583_FIELD_Unpack(curFieldIdx, ioMsg, iHandler, &curPtr);
             if (err)
-                ISO_LOG("ISO8583: feild = %d, unpack error = %d", curFieldIdx,
+                LOG_ISO("ISO8583: feild = %d, unpack error = %d", curFieldIdx,
                         err);
         }
 
@@ -249,7 +242,7 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
 
     /* check for under/over read condition */
     if (!err && (curPtr != endPtr)) {
-        ISO_LOG("ISO8583: err = %d, curPtr = %u, endPtr = %u", err, curPtr,
+        LOG_ISO("ISO8583: err = %d, curPtr = %u, endPtr = %u", err, curPtr,
                 endPtr);
         err = kDL_ERR_OTHER;
     }

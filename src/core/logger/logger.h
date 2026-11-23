@@ -159,7 +159,7 @@ Logger* logger();
 
 #define LOGGER_ENABLE_PED     0
 #define LOGGER_ENABLE_FILE    0
-#define LOGGER_ENABLE_ISO8583 0
+#define LOGGER_ENABLE_ISO8583 1
 #define LOGGER_ENABLE_NFC     0
 #define LOGGER_ENABLE_TMS     0
 #define LOGGER_ENABLE_TXN     0
