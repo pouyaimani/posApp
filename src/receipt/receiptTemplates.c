@@ -622,7 +622,7 @@ static int8_t buildDailyRepBodyReceipt(Receipt* rec, ReceiptData* data) {
     uint32_t date, time;
     DEFINE_STRING(dtStr, 24);
     unpackDateTime(&txn->dateTime, &date, &time);
-    dateTimeToStr(date, time, dtStr, sizeof(dtStr));
+    dateTimeToStrJal(date, time, dtStr, sizeof(dtStr));
     // TODO" service name
     DEFINE_STRING(title, 32);
     snprintf(title, sizeof(title), "%s-%s", dtStr,
@@ -661,14 +661,14 @@ static int8_t buildSumRepHeaderReceipt(Receipt* rec, ReceiptData* data) {
     };
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row1), ERR_OK, ;, ERR_NOK);
-    dateTimeToStr(header->dateFrom, header->timeFrom, dt, sizeof(dt));
+    dateTimeToStrJal(header->dateFrom, header->timeFrom, dt, sizeof(dt));
     RecColumn_t row2[] = {
         {dt, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_FROM_DATE), LV_TEXT_ALIGN_RIGHT, 1},
     };
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row2), ERR_OK, ;, ERR_NOK);
-    dateTimeToStr(header->dateTo, header->timeTo, dt, sizeof(dt));
+    dateTimeToStrJal(header->dateTo, header->timeTo, dt, sizeof(dt));
     RecColumn_t row3[] = {
         {dt, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_TO_DATE), LV_TEXT_ALIGN_RIGHT, 1},
@@ -731,14 +731,14 @@ static int8_t buildDetailtRepHeaderReceipt(Receipt* rec, ReceiptData* data) {
     };
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row1), ERR_OK, ;, ERR_NOK);
-    dateTimeToStr(header->dateFrom, header->timeFrom, dt, sizeof(dt));
+    dateTimeToStrJal(header->dateFrom, header->timeFrom, dt, sizeof(dt));
     RecColumn_t row2[] = {
         {dt, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_FROM_DATE), LV_TEXT_ALIGN_RIGHT, 1},
     };
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row2), ERR_OK, ;, ERR_NOK);
-    dateTimeToStr(header->dateTo, header->timeTo, dt, sizeof(dt));
+    dateTimeToStrJal(header->dateTo, header->timeTo, dt, sizeof(dt));
     RecColumn_t row3[] = {
         {dt, LV_TEXT_ALIGN_LEFT, 1},
         {phraseGetDef(PHRASE_TO_DATE), LV_TEXT_ALIGN_RIGHT, 1},
