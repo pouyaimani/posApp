@@ -24,6 +24,12 @@ static State* otherProjectMain;
 static const Phrases_t dsc[4] = {PHRASE_FIXED_AMNT, PHRASE_AMNT_CEIL,
                                  PHRASE_DIRECT_SALE, PHRASE_EN_SERVICES};
 
+static Phrases_t fixedAmntPhrase[] = {
+    PHRASE_FIRST_AMNT,   PHRASE_SEC_AMNT,    PHRASE_THIRD_AMNT,
+    PHRASE_FOURTH_AMNT,  PHRASE_FIFTH_AMNT,  PHRASE_SIXTH_AMNT,
+    PHRASE_SEVENTH_AMNT, PHRASE_EIGHTH_AMNT, PHRASE_NINTH_AMNT,
+};
+
 typedef enum {
     OTH_PROJ_FIXED_AMONT = 0,
     OTH_PROJ_MAX_AMNT,
@@ -54,49 +60,10 @@ static void enterFixedAmount() {
             termStorage->amountListCnt = listCnt;
         }
         Phrases_t phrase;
-        switch (listCnt) {
-        case 0:
-            phrase = PHRASE_FIRST_AMNT;
-            break;
-        case 1:
-            phrase = PHRASE_SEC_AMNT;
-            break;
-        case 2:
-            phrase = PHRASE_THIRD_AMNT;
-            break;
-        case 3: {
-            phrase = PHRASE_FOURTH_AMNT;
-            break;
-        }
-        case 4: {
-            phrase = PHRASE_FIFTH_AMNT;
-            break;
-        }
-        case 5: {
-            phrase = PHRASE_SIXTH_AMNT;
-            break;
-        }
-        case 6: {
-            phrase = PHRASE_SEVENTH_AMNT;
-            break;
-        }
-        case 7: {
-            phrase = PHRASE_EIGHTH_AMNT;
-            break;
-        }
-        case 8: {
-            phrase = PHRASE_NINTH_AMNT;
-            break;
-        }
-        case 9: {
-            phrase = PHRASE_TENTH_AMNT;
-            break;
-        }
-        case 10: {
+        if (listCnt < 10) {
+            phrase = fixedAmntPhrase[listCnt];
+        } else {
             SM_GOTO(otherProjectMain);
-            return;
-        }
-        default:
             return;
         }
         inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
