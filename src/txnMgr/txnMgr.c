@@ -1105,6 +1105,50 @@ static bool run(TxnMgrCfg* cfg, InfoDone done) {
     return true;
 }
 
+static bool rejectPendingRun(TxnPendingDone done, void* userData,
+                             TxnMgrError err) {
+    LOG_TXN("TxnMgr: standalone recovery rejected; error=%d", (int)err);
+
+    if (done) {
+        TxnPendingReport report  = {0};
+        report.result            = TXN_PENDING_RESULT_REJECTED;
+        report.err               = err;
+        report.storageError      = ERR_OK;
+        report.flowStatus.result = TXN_FLOW_FAILED;
+        report.flowStatus.stage  = TXN_STAGE_IDLE;
+        report.flowStatus.code   = TXN_MGR_RESP_NONE;
+        done(&report, userData);
+    }
+
+    return false;
+}
+
+static bool runPending(TxnPendingDone done, void* userData) {
+    TxnMgr* mgr = &__txnMgr;
+
+    if (recoveryActive) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_RECOVERY_BUSY);
+    }
+    if (mgr->active) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_BUSY);
+    }
+    if (settlementActive || settlementFlow.tx ||
+        settlementFlow.stage != TXN_STAGE_IDLE) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_SETTLEMENT_BUSY);
+    }
+    if (!mgr->flow) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_NULL_FLOW);
+    }
+    if (mgr->flow->tx || mgr->flow->stage != TXN_STAGE_IDLE) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_FLOW_BUSY);
+    }
+    if (recoveryFlow.tx || recoveryFlow.stage != TXN_STAGE_IDLE) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_RECOVERY_FLOW_BUSY);
+    }
+
+    return txnPendingStart(done, userData);
+}
+
 /*
  * Record the outcome before notifying the caller.
  *
@@ -1377,6 +1421,7 @@ OOP_CTOR(TxnMgr) {
     self->pendingMark   = pendingMark;
     self->pendingReset  = pendingReset;
     self->pendingCheck  = pendingCheck;
+    self->handlePended  = runPending;
 
     self->authorizationAttempt = 0u;
     self->hostPinRequired      = false;

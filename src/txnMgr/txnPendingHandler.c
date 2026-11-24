@@ -1,28 +1,57 @@
+/*
+ * Shared pending recovery engine for TXN_STEP_PENDING and runPending().
+ * See README.md for the small txnMgr.h / txnMgr.c integration changes.
+ *
+ * Entry points and callbacks must be serialized on the application thread.
+ * TxnFlow must release transport resources before its terminal callback and
+ * must not deliver old events after a flow is reused. A generation counter
+ * below protects synchronous reentrancy, not recycled transport callbacks.
+ */
 #include "txnMgr.h"
 #include "logger.h"
-
-#include <string.h>
-#include <stdint.h>
-#include <stddef.h>
-
-#include "inputMgr/inputMgr.h"
-#include "ui/infoPage.h"
 #include "storage/storage.h"
 #include "settings/settings.h"
-#include "infoMgr/infoMgr.h"
+#include "utility/alphabetic.h"
+
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
+#ifndef ARRAY_COUNT
+#define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#endif
 
 #define RECOVERY_TXN_DATA_ADDR "/mtd0/txn_rec"
 #define TAG_PENDING_TXN        0x0501
 
 extern const TxnFlowConfig settlementTxnFlowCfg;
 extern const TxnFlowConfig reverseTxnFlowCfg;
+extern uint64_t            operationId;
 
-/* Snapshot configuration; caller may release its configuration structure. */
 static TxnFlowConfig recoveryCfg;
-/* Persistent working storage for asynchronous recovery. */
-static TxnData recoveryData;
+static TxnData       recoveryData;
+static char          recoveryIp[32];
 
-extern uint64_t operationId;
+/* Keep original identifiers separate from the outgoing recovery request. */
+static TxnData recoveryOriginal;
+static bool    recoveryHasOriginal;
+
+typedef enum {
+    RECOVERY_OWNER_NONE = 0,
+    RECOVERY_OWNER_STEP,
+    RECOVERY_OWNER_STANDALONE
+} RecoveryOwner;
+
+static RecoveryOwner  recoveryOwner;
+static TxnPendingDone standaloneDone;
+static void*          standaloneUserData;
+
+/* Never reset recoveryRunId during a normal manager reset/run. */
+static uint64_t recoveryRunId;
+static uint64_t recoveryMainOperationId;
+
+void settleDone(TxnFlow* flow, const TxnFlowStatus* status);
+void reverseDone(TxnFlow* flow, const TxnFlowStatus* status);
 
 /******************************************************************
  *                  Pending transaction persistence
@@ -37,7 +66,8 @@ extern uint64_t operationId;
 TxnData pendingData;
 TxnFlow recoveryFlow;
 
-/* True only while the manager is waiting for recovery completion. */
+/* True while either the pending step or standalone recovery owns this record.
+ */
 bool recoveryActive;
 
 bool recoveryNotified;
@@ -58,7 +88,7 @@ bool pendingRequired(const TxnData* data) {
  * Storage errors must not be interpreted as "nothing pending".
  * No caller may inspect pendingData after a failed load.
  */
-Error_t pendingLoad(void) {
+static Error_t loadPendingRecord(void) {
     LOG_TXN("TxnMgr: loading pending record");
     TxnData previous = pendingData;
     Error_t err = storage()->load(pendingTxnDsc, ARRAY_COUNT(pendingTxnDsc),
@@ -76,6 +106,15 @@ Error_t pendingLoad(void) {
     return err;
 }
 
+/* Public reads cannot replace the record while recovery owns it. */
+Error_t pendingLoad(void) {
+    if (recoveryActive) {
+        LOG_TXN("TxnMgr: pendingLoad rejected; recovery active");
+        return ERR_NOK;
+    }
+    return loadPendingRecord();
+}
+
 /*
  * Persist a complete record.
  *
@@ -83,7 +122,7 @@ Error_t pendingLoad(void) {
  * Atomicity of the on-disk write remains the storage layer's
  * responsibility.
  */
-Error_t pendingSave(const TxnData* data) {
+static Error_t savePendingRecord(const TxnData* data) {
     if (!data) {
         LOG_TXN("TxnMgr: pendingSave rejected: null data");
         return ERR_NOK;
@@ -104,6 +143,15 @@ Error_t pendingSave(const TxnData* data) {
 
     LOG_TXN("TxnMgr: pendingSave finished; code=%d", (int)err);
     return err;
+}
+
+/* Recovery completion uses savePendingRecord() while holding ownership. */
+Error_t pendingSave(const TxnData* data) {
+    if (recoveryActive) {
+        LOG_TXN("TxnMgr: pendingSave rejected; recovery active");
+        return ERR_NOK;
+    }
+    return savePendingRecord(data);
 }
 
 /*
@@ -234,109 +282,166 @@ Error_t pendingCheck(bool* hasPending) {
 }
 
 /******************************************************************
- *                       Recovery completion
+ *                       Recovery ownership
  ******************************************************************/
 
-/*
- * Confirm that this callback belongs to the recovery flow while
- * the manager is waiting on the pending step.
- *
- * The flow must deliver one terminal callback and stop its timers
- * and transport work before another recovery operation can start.
- */
-static bool isRecoveryCompletion(const TxnFlow* flow) {
+static bool ownsPendingStep(void) {
     TxnMgr* mgr = txnMgr();
-
-    return flow == &recoveryFlow && recoveryActive && mgr->active &&
-           mgr->stepStarted && mgr->step == TXN_STEP_PENDING;
+    return mgr->active && mgr->stepStarted && mgr->step == TXN_STEP_PENDING &&
+           recoveryMainOperationId == operationId;
 }
 
 /*
- * Finish recovery of the old transaction.
- *
- * Success must be persisted before the new transaction advances.
- * On failure, leave the pending record available for a later retry.
- *
- * This preserves the existing success rule:
- * TXN_FLOW_SUCCESS together with RESP_CODE_SUCESS.
+ * Snapshot the report before releasing ownership. The callback can start
+ * another run immediately without changing the report it is reading.
+ * Do not access shared recovery state after invoking application code.
  */
+static void finishRecovery(TxnPendingResult result, TxnMgrError err,
+                           Error_t storageError, const TxnFlowStatus* status) {
+    if (!recoveryActive) {
+        return;
+    }
+
+    RecoveryOwner owner     = recoveryOwner;
+    bool stepStillOwned     = owner == RECOVERY_OWNER_STEP && ownsPendingStep();
+    TxnPendingDone done     = standaloneDone;
+    void*          userData = standaloneUserData;
+
+    TxnPendingReport report = {0};
+    report.result           = result;
+    report.err              = err;
+    report.storageError     = storageError;
+    report.hasData          = recoveryHasOriginal;
+    if (report.hasData) {
+        report.data = recoveryOriginal;
+    }
+    report.hasFlowStatus = status != NULL;
+    report.flowStatus    = (TxnFlowStatus){.result = TXN_FLOW_FAILED,
+                                           .stage  = TXN_STAGE_IDLE,
+                                           .code   = TXN_MGR_RESP_NONE};
+    if (status) {
+        report.flowStatus = *status;
+    }
+
+    LOG_TXN("TxnMgr: recovery finished; owner=%d, result=%d, error=%d, "
+            "storage=%d",
+            (int)owner, (int)result, (int)err, (int)storageError);
+
+    recoveryNotified    = true;
+    recoveryActive      = false;
+    recoveryOwner       = RECOVERY_OWNER_NONE;
+    standaloneDone      = NULL;
+    standaloneUserData  = NULL;
+    recoveryHasOriginal = false;
+
+    if (owner == RECOVERY_OWNER_STEP) {
+        if (!stepStillOwned) {
+            LOG_TXN("TxnMgr: recovery owner changed; ignoring step result");
+            return;
+        }
+
+        if (result == TXN_PENDING_RESULT_EMPTY ||
+            result == TXN_PENDING_RESULT_SUCCESS) {
+            /* Never copy the old transaction's response into new txn data. */
+            txnMgr()->next();
+        } else {
+            complete(TXN_MGR_RESULT_FAILURE, err,
+                     report.hasFlowStatus ? &report.flowStatus : NULL);
+        }
+        return;
+    }
+
+    if (owner == RECOVERY_OWNER_STANDALONE && done) {
+        done(&report, userData);
+    }
+}
+
+static bool rejectRecovery(RecoveryOwner owner, TxnPendingDone done,
+                           void* userData, TxnMgrError err) {
+    LOG_TXN("TxnMgr: recovery request rejected; owner=%d, error=%d", (int)owner,
+            (int)err);
+
+    if (owner == RECOVERY_OWNER_STEP) {
+        complete(TXN_MGR_RESULT_FAILURE, err, NULL);
+    } else if (done) {
+        TxnPendingReport report = {0};
+        report.result           = TXN_PENDING_RESULT_REJECTED;
+        report.err              = err;
+        report.storageError     = ERR_OK;
+        report.flowStatus       = (TxnFlowStatus){.result = TXN_FLOW_FAILED,
+                                                  .stage  = TXN_STAGE_IDLE,
+                                                  .code   = TXN_MGR_RESP_NONE};
+        done(&report, userData);
+    }
+    return false;
+}
+
+static bool isRecoveryCompletion(const TxnFlow* flow) {
+    if (flow != &recoveryFlow || !recoveryActive) {
+        return false;
+    }
+    if (recoveryOwner == RECOVERY_OWNER_STANDALONE) {
+        return true;
+    }
+    return recoveryOwner == RECOVERY_OWNER_STEP && ownsPendingStep();
+}
+
+/******************************************************************
+ *                       Recovery completion
+ ******************************************************************/
+
 static void recoveryDone(TxnFlow* flow, const TxnFlowStatus* status,
                          TxnStatus expectedStatus, TxnStatus completedStatus) {
-
-    TxnMgr* mgr = txnMgr();
-
     if (!isRecoveryCompletion(flow)) {
-        LOG_TXN("TxnMgr: ignoring recovery completion outside active recovery");
+        LOG_TXN("TxnMgr: ignoring unexpected recovery completion");
         return;
     }
-
-    recoveryNotified = true;
 
     if (!status) {
-        recoveryActive = false;
-        complete(TXN_MGR_RESULT_FAILURE, TXN_MGR_ERR_PENDING_FLOW, NULL);
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_FLOW,
+                       ERR_OK, NULL);
         return;
     }
 
-    mgr->flowStatus = *status;
-
-    if (pendingData.status != expectedStatus) {
-        LOG_TXN("TxnMgr: recovery status mismatch; expected=%d, actual=%d",
-                (int)expectedStatus, (int)pendingData.status);
-
-        recoveryActive = false;
-        mgr->fail(TXN_MGR_ERR_PENDING_FLOW);
+    if (!recoveryHasOriginal || recoveryOriginal.status != expectedStatus) {
+        LOG_TXN("TxnMgr: recovery callback does not match stored operation");
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_FLOW,
+                       ERR_OK, status);
         return;
     }
 
-    /*
-     * The matching recovery callback must correspond to the
-     * operation selected from the stored record.
-     */
-    LOG_TXN("TxnMgr: recovery completion; expected status=%d, target status=%d",
-            (int)expectedStatus, (int)completedStatus);
-    LOG_TXN("TxnMgr: recovery flow result=%d, stage=%d, code=%d",
-            status ? (int)status->result : -1, status ? (int)status->stage : -1,
-            status ? status->code : -1);
+    LOG_TXN("TxnMgr: recovery response; result=%d, stage=%d, code=%d",
+            (int)status->result, (int)status->stage, status->code);
 
     if (status->result != TXN_FLOW_SUCCESS) {
-        recoveryActive = false;
-
-        mgr->fail(status->result == TXN_FLOW_TIMEOUT
-                      ? TXN_MGR_ERR_TIMEOUT
-                      : TXN_MGR_ERR_PENDING_FLOW);
+        /* Leave the pending record unchanged for a later attempt. */
+        finishRecovery(TXN_PENDING_RESULT_FAILURE,
+                       status->result == TXN_FLOW_TIMEOUT
+                           ? TXN_MGR_ERR_TIMEOUT
+                           : TXN_MGR_ERR_PENDING_FLOW,
+                       ERR_OK, status);
         return;
     }
 
     if (status->code != RESP_CODE_SUCESS) {
-        recoveryActive = false;
-
-        complete(TXN_MGR_RESULT_FAILURE, TXN_MGR_ERR_RESP_CODE, status);
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_RESP_CODE,
+                       ERR_OK, status);
         return;
     }
 
-    /*
-     * Preserve the original transaction fields.
-     * Only its recovery status changes here.
-     */
-    TxnData completed = pendingData;
+    /* Persist the original payment with only its recovery status changed. */
+    TxnData completed = recoveryOriginal;
     completed.status  = completedStatus;
-
-    Error_t err = pendingSave(&completed);
-
-    recoveryActive = false;
-
+    Error_t err       = savePendingRecord(&completed);
     if (err != ERR_OK) {
-        complete(TXN_MGR_RESULT_FAILURE, TXN_MGR_ERR_PENDING_SAVE, status);
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_SAVE,
+                       err, status);
         return;
     }
 
-    /*
-     * Recovery is complete and durably recorded.
-     * Continue the new transaction's sequence.
-     */
-    LOG_TXN("TxnMgr: recovery persisted; advancing new transaction");
-    mgr->next();
+    recoveryOriginal = completed;
+    finishRecovery(TXN_PENDING_RESULT_SUCCESS, TXN_MGR_ERR_NONE, ERR_OK,
+                   status);
 }
 
 void settleDone(TxnFlow* flow, const TxnFlowStatus* status) {
@@ -348,107 +453,116 @@ void reverseDone(TxnFlow* flow, const TxnFlowStatus* status) {
     recoveryDone(flow, status, TXN_STATUS_PENDING_REVERSE, TXN_STATUS_REVERSED);
 }
 
-void checkPending(void) {
-    LOG_TXN("TxnMgr: pending recovery step entered");
-    TxnMgr* mgr = txnMgr();
+/******************************************************************
+ *                        Shared startup
+ ******************************************************************/
 
-    if (!mgr->active || !mgr->stepStarted || mgr->step != TXN_STEP_PENDING ||
-        recoveryActive) {
-        LOG_TXN("TxnMgr: pending step ignored: inactive, wrong step, or "
-                "recovery busy");
-        return;
+static bool startRecovery(RecoveryOwner owner, TxnPendingDone done,
+                          void* userData) {
+    if (recoveryActive) {
+        return rejectRecovery(owner, done, userData, TXN_MGR_ERR_RECOVERY_BUSY);
+    }
+    if (recoveryFlow.tx || recoveryFlow.stage != TXN_STAGE_IDLE) {
+        return rejectRecovery(owner, done, userData,
+                              TXN_MGR_ERR_RECOVERY_FLOW_BUSY);
+    }
+    if (recoveryRunId == UINT64_MAX) {
+        return rejectRecovery(owner, done, userData,
+                              TXN_MGR_ERR_OPERATION_ID_EXHAUSTED);
     }
 
-    /*
-     * Fail closed on storage errors.
-     * An unreadable record may contain an unresolved transaction.
-     */
-    Error_t err = pendingLoad();
+    ++recoveryRunId;
+    recoveryMainOperationId = operationId;
+    recoveryOwner           = owner;
+    standaloneDone          = done;
+    standaloneUserData      = userData;
+    recoveryHasOriginal     = false;
+    recoveryNotified        = false;
+    recoveryActive          = true;
 
+    LOG_TXN("TxnMgr: recovery accepted; owner=%d, id=%llu", (int)owner,
+            (unsigned long long)recoveryRunId);
+
+    /* Internal load while holding exclusive recovery ownership. */
+    Error_t err = loadPendingRecord();
     if (err != ERR_OK) {
-        mgr->fail(TXN_MGR_ERR_PENDING_LOAD);
-        return;
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_LOAD,
+                       err, NULL);
+        return true;
     }
 
-    const TxnFlowConfig* cfg = NULL;
-
-    if (pendingData.status == TXN_STATUS_PENDING_SETTLEMENT) {
-        LOG_TXN("TxnMgr: pending reversal selected");
-        cfg = &settlementTxnFlowCfg;
-    } else if (pendingData.status == TXN_STATUS_PENDING_REVERSE) {
-        LOG_TXN("TxnMgr: pending settlement selected");
-        cfg = &reverseTxnFlowCfg;
-    } else {
-        /* No recovery is required; continue immediately. */
-        LOG_TXN("TxnMgr: no recovery required");
-        mgr->next();
-        return;
+    if (!pendingRequired(&pendingData)) {
+        LOG_TXN("TxnMgr: no pending transaction");
+        finishRecovery(TXN_PENDING_RESULT_EMPTY, TXN_MGR_ERR_NONE, ERR_OK,
+                       NULL);
+        return true;
     }
 
-    /*
-     * Prepare only the recovery flow.
-     * Do not reset or overwrite mgr->data or mgr->flow.
-     *
-     * Preserve the existing NULL-owner convention. Confirm it
-     * remains valid for your current TxnFlow implementation.
-     */
+    recoveryOriginal    = pendingData;
+    recoveryHasOriginal = true;
+
+    bool reverse = recoveryOriginal.status == TXN_STATUS_PENDING_REVERSE;
+    const TxnFlowConfig* cfg =
+        reverse ? &reverseTxnFlowCfg : &settlementTxnFlowCfg;
+    LOG_TXN("TxnMgr: starting pending %s", reverse ? "reversal" : "settlement");
+
     recoveryCfg            = *cfg;
-    recoveryCfg.done       = pendingData.status == TXN_STATUS_PENDING_REVERSE
-                                 ? reverseDone
-                                 : settleDone;
+    recoveryCfg.done       = reverse ? reverseDone : settleDone;
     recoveryCfg.beforeSend = NULL;
-    /* Original fields must not be replaced by new-transaction composition.
-     * Recovery-specific build() must likewise preserve original identifiers. */
-    recoveryCfg.compose = NULL;
+    recoveryCfg.compose    = NULL;
 
     if (!txnFlowPrepare(&recoveryFlow, NULL, &recoveryCfg)) {
-        LOG_TXN("TxnMgr: recovery flow preparation failed");
-        mgr->fail(TXN_MGR_ERR_PENDING_PREPARE);
-        return;
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_PREPARE,
+                       ERR_OK, NULL);
+        return true;
     }
 
-    /*
-     * Restore original transaction fields after preparation.
-     * Override only the outgoing recovery operation identifiers.
-     */
-    recoveryData = pendingData;
-
+    recoveryData              = recoveryOriginal;
     recoveryData.core.mti     = cfg->mti;
     recoveryData.core.txnType = cfg->type;
-
+    /* Preserve processing code and original identifiers as in your module.
+     * Apply any protocol-specific outgoing recovery fields in its builder. */
     recoveryFlow.data = &recoveryData;
-    // recoveryFlow.data->core.stan    = txnTraceInfo()->stan;
-
-    /*
-     * Static storage keeps the address valid if the flow retains
-     * the pointer for asynchronous communication.
-     */
-    static char recoveryIp[32];
 
     normalizeIp(settings()->server.mainServerIp, recoveryIp,
                 sizeof(recoveryIp));
 
-    /*
-     * Set the flag before connecting because completion may be
-     * reported synchronously.
-     */
-    LOG_TXN("TxnMgr: starting recovery connection");
-    recoveryActive = true;
-
-    recoveryNotified   = false;
-    uint64_t startedId = operationId;
+    /* Capture a recovery-specific ID: standalone runs do not change
+     * operationId. */
+    uint64_t startedId = recoveryRunId;
     bool     started   = txnFlowConnect(&recoveryFlow, recoveryIp,
                                         settings()->server.mainServerPort);
 
-    LOG_TXN("TxnMgr: recovery connect returned started=%d; operation=%llu",
-            (int)started, (unsigned long long)startedId);
-
-    /* Some false returns invoke done synchronously, others do not.
-     * Never fail a new operation started from a completion callback. */
-    if (!started && operationId == startedId && !recoveryNotified &&
-        mgr->active && recoveryActive) {
+    /* A synchronous callback can finish and start a new standalone recovery. */
+    if (!started && recoveryActive && recoveryRunId == startedId &&
+        !recoveryNotified) {
         LOG_TXN("TxnMgr: recovery start failed without completion callback");
-        recoveryActive = false;
-        mgr->fail(TXN_MGR_ERR_PENDING_FLOW);
+        finishRecovery(TXN_PENDING_RESULT_FAILURE, TXN_MGR_ERR_PENDING_FLOW,
+                       ERR_OK, NULL);
     }
+    return true;
+}
+
+/* Internal target of txnMgr()->runPending(), after the manager's busy checks.
+ */
+bool txnPendingStart(TxnPendingDone done, void* userData) {
+    if (txnMgr()->active) {
+        return rejectRecovery(RECOVERY_OWNER_STANDALONE, done, userData,
+                              TXN_MGR_ERR_BUSY);
+    }
+    return startRecovery(RECOVERY_OWNER_STANDALONE, done, userData);
+}
+
+/* Existing step-map entry: resolve the old record, then advance the new txn. */
+void checkPending(void) {
+    TxnMgr* mgr = txnMgr();
+    if (!mgr->active || !mgr->stepStarted || mgr->step != TXN_STEP_PENDING) {
+        LOG_TXN("TxnMgr: ignoring pending step outside active transaction");
+        return;
+    }
+    if (recoveryActive) {
+        LOG_TXN("TxnMgr: pending recovery already in progress");
+        return;
+    }
+    (void)startRecovery(RECOVERY_OWNER_STEP, NULL, NULL);
 }

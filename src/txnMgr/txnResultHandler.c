@@ -83,14 +83,18 @@ static int8_t printResult() {
     return true;
 }
 
+static void pendDone(const TxnPendingReport* report, void* userData) {
+    InfoDone done = (InfoDone)userData;
+    if (done) {
+        done(1, NULL);
+    }
+}
+
 static void digitalRecDone(InfoResult res, void* arg) {
-    InfoDone done = (InfoDone)arg;
     if (res == INFO_RES_FINISH) {
         printResult();
     }
-    if (done) {
-        done(res, NULL);
-    }
+    txnMgr()->handlePended(pendDone, arg);
 }
 
 static void onNonDigitalRecSuccess(InfoResult res, void* arg) {

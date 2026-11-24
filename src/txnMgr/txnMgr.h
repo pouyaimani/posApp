@@ -141,6 +141,37 @@ typedef struct {
     size_t            stepCount;
 } TxnDefinition;
 
+typedef enum {
+    TXN_PENDING_RESULT_EMPTY = 0, /* Accepted: no recovery was necessary. */
+    TXN_PENDING_RESULT_SUCCESS,   /* Recovery completed and was persisted. */
+    TXN_PENDING_RESULT_FAILURE,   /* Accepted, but recovery/load/save failed. */
+    TXN_PENDING_RESULT_REJECTED   /* Busy or unable to accept a new run. */
+} TxnPendingResult;
+
+typedef struct {
+    TxnPendingResult result;
+    TxnMgrError      err;
+    Error_t storageError; /* Underlying load/save error, else ERR_OK. */
+
+    bool          hasFlowStatus;
+    TxnFlowStatus flowStatus;
+
+    /* Original transaction, not the outgoing reversal/settlement request. */
+    bool    hasData;
+    TxnData data;
+} TxnPendingReport;
+
+/*
+ * report and its members are valid only during this callback.
+ * Copy them before returning if they are needed by asynchronous UI work.
+ * userData must remain valid until completion.
+ *
+ * Exactly one callback, if provided, is delivered for each invocation of
+ * runPending(), including rejection and an empty pending record.
+ * Completion may happen before runPending() returns.
+ */
+typedef void (*TxnPendingDone)(const TxnPendingReport* report, void* userData);
+
 OOP_CLASS(TxnMgr) {
     TxnMgrCfg config;
 
@@ -174,6 +205,8 @@ OOP_CLASS(TxnMgr) {
     bool hostPinRequired;
 
     bool (*run)(TxnMgrCfg* cfg, InfoDone done);
+
+    bool (*handlePended)(TxnPendingDone done, void* userData);
 
     /*
      * Called after the current step succeeds.
@@ -220,5 +253,11 @@ OOP_CLASS(TxnMgr) {
 TxnMgr* txnMgr(void);
 
 void txnResultHandle(TxnResultHandle handle);
+
+/*
+ * Internal worker used by TxnMgr's guarded runPending() wrapper.
+ * Applications must call txnMgr()->runPending(), not this entry point.
+ */
+bool txnPendingStart(TxnPendingDone done, void* userData);
 
 #endif

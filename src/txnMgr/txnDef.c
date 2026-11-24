@@ -23,34 +23,30 @@
  * A step reports success through next() or terminal failure through
  * fail(code). Internal steps do not require separate State objects.
  */
-const TxnMgrStep purchaseSteps[] = {
-    TXN_STEP_MAG,     TXN_STEP_AMOUNT,        TXN_STEP_PIN,
-    TXN_STEP_PENDING, TXN_STEP_COMMUNICATION, TXN_STEP_SETTLEMENT};
+const TxnMgrStep purchaseSteps[] = {TXN_STEP_MAG, TXN_STEP_AMOUNT, TXN_STEP_PIN,
+                                    TXN_STEP_PENDING, TXN_STEP_COMMUNICATION};
 
 const TxnMgrStep balanceSteps[] = {TXN_STEP_MAG, TXN_STEP_PIN,
                                    TXN_STEP_COMMUNICATION};
 
-const TxnMgrStep billSteps[] = {
-    TXN_STEP_MAG,     TXN_STEP_BILL_ID,       TXN_STEP_PAYMENT_ID, TXN_STEP_PIN,
-    TXN_STEP_PENDING, TXN_STEP_COMMUNICATION, TXN_STEP_SETTLEMENT};
+const TxnMgrStep billSteps[] = {TXN_STEP_MAG,        TXN_STEP_BILL_ID,
+                                TXN_STEP_PAYMENT_ID, TXN_STEP_PIN,
+                                TXN_STEP_PENDING,    TXN_STEP_COMMUNICATION};
 
 const TxnMgrStep voucherSteps[] = {
-    TXN_STEP_MAG,       TXN_STEP_OPERATOR, TXN_STEP_CHARGE_AMOUNT,
-    TXN_STEP_PIN,       TXN_STEP_PENDING,  TXN_STEP_COMMUNICATION,
-    TXN_STEP_SETTLEMENT};
+    TXN_STEP_MAG, TXN_STEP_OPERATOR, TXN_STEP_CHARGE_AMOUNT,
+    TXN_STEP_PIN, TXN_STEP_PENDING,  TXN_STEP_COMMUNICATION};
 
-const TxnMgrStep topupSteps[] = {TXN_STEP_MAG,           TXN_STEP_OPERATOR,
-                                 TXN_STEP_CHARGE_AMOUNT, TXN_STEP_PHONE,
-                                 TXN_STEP_PIN,           TXN_STEP_PENDING,
-                                 TXN_STEP_COMMUNICATION, TXN_STEP_SETTLEMENT};
+const TxnMgrStep topupSteps[] = {
+    TXN_STEP_MAG, TXN_STEP_OPERATOR, TXN_STEP_CHARGE_AMOUNT, TXN_STEP_PHONE,
+    TXN_STEP_PIN, TXN_STEP_PENDING,  TXN_STEP_COMMUNICATION};
 
 const TxnMgrStep configSteps[] = {TXN_STEP_COMMUNICATION};
 const TxnMgrStep logonSteps[]  = {TXN_STEP_COMMUNICATION};
 
 const TxnMgrStep kahrobaPurchaseSteps[] = {
     TXN_STEP_AMOUNT,        TXN_STEP_NFC,      TXN_STEP_PENDING,
-    TXN_STEP_COMMUNICATION, TXN_STEP_HOST_PIN, TXN_STEP_COMMUNICATION_PIN,
-    TXN_STEP_SETTLEMENT};
+    TXN_STEP_COMMUNICATION, TXN_STEP_HOST_PIN, TXN_STEP_COMMUNICATION_PIN};
 
 /**
  * @brief Kahroba balance inquiry transaction sequence.

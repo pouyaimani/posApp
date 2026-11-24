@@ -1028,8 +1028,7 @@ static void DigRecfillCommon(TxnData* data) {
               "= %s, time str = %s",
               data->dateTime, idate, itime, dateStr, timeStr);
 
-    bool success =
-        (data->core.respCode == 0) && (data->status == TXN_STATUS_APPROVED);
+    bool success = (data->core.respCode == 0);
 
     lv_palette_t palette = success ? LV_PALETTE_GREEN : LV_PALETTE_RED;
     header.statusIcon    = success ? ICON_SUCCEED : ICON_FAILED;
