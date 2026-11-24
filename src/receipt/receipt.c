@@ -16,7 +16,7 @@
 // #define COLOR_INVERSE 1
 
 #define PRINTER_WIDTH_PIX 384
-#define MAX_HEIGHT        100 // dynamic safe max
+#define MAX_HEIGHT        384 // dynamic safe max
 #define SHAPED_MAX        128
 
 /* =========================
