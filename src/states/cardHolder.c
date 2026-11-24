@@ -135,6 +135,7 @@ STATE_DEF_ENTER(CardHolder) {
     }
     createUi();
     ui_menu_show(menu);
+    statusBar()->setInfo(phraseGetDef(PHRASE_CUSTOMER));
 }
 
 STATE_DEF_EXIT(CardHolder) {

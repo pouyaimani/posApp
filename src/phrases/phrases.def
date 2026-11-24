@@ -574,7 +574,33 @@ X(PHRASE_APP_UPDATE_SERVER       ,   "سرور به روزرسانی"       ,   
 X(PHRASE_WIFI                   ,   "وایفای"                         ,   "wifi" 
 )
 X(PHRASE_GPRS                   ,   "جی پی آر اس"                    ,   "gprs"
-)         
+)
+
+/**********************************************************************
+ *
+ *                          Input Titles
+ *
+ * 
+ **********************************************************************/
+X(PHRASE_INP_AMOUNT                   ,   "ورود مبلغ"                    ,   "gprs"
+)
+X(PHRASE_INP_MERCHANT_PIN                   ,  "رمز پذیرنده"                    ,   "gprs"
+)
+X(PHRASE_INP_SUPERVISOR_PIN                   ,   "رمز سرپرست"                    ,   "gprs"
+)
+X(PHRASE_INP_BILL_ID                   ,   "شناسه قبض"                    ,   "gprs"
+)
+X(PHRASE_INP_PAY_ID                   ,   "شناسه پرداخت"                    ,   "gprs"
+)
+X(PHRASE_INP_PHONE                   ,   "شماره تلفن"                    ,   "gprs"
+)
+X(PHRASE_INP_CARD_PIN                   ,   "رمز کارت"                    ,   "gprs"
+)
+X(PHRASE_INP_PIN                   ,   "ورود رمز"                    ,   "gprs"
+)
+X(PHRASE_INP_IP                   ,   "مشخصات سرور"                    ,   "gprs"
+)
+
 
 /**********************************************************************
  *

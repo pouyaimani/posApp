@@ -130,13 +130,14 @@ static void energySettingsCb(int idx, void* userData) {
     inFinishCtx.onCancel = settingsState;
     inFinishCtx.cb       = cb;
     inFinishCtx.userData = settingsState;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_NUMBERS,
-                             .title   = phraseGetDef(phrase),
-                             .info    = phraseGetDef(PHRASE_MINUTE),
-                             .maxLen  = 2,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_NUMBERS,
+                             .title          = phraseGetDef(phrase),
+                             .info           = phraseGetDef(PHRASE_MINUTE),
+                             .maxLen         = 2,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(phrase)},
                  inputComplete, &inFinishCtx);
     DEFINE_STRING(str, 4);
     U8_TO_STRING(&val, str);
@@ -200,14 +201,16 @@ static void getSecRecPrintTime(InputResult result, void* userData) {
 }
 
 static void secPrintTime() {
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_NUMBERS,
-                             .title   = phraseGetDef(PHRASE_SEC_REC_TIME),
-                             .info    = phraseGetDef(PHRASE_SECOND),
-                             .maxLen  = 2,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
-                 getSecRecPrintTime, NULL);
+    inmgr()->run(
+        &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                    .mode           = INMD_ENTER_NUMBERS,
+                    .title          = phraseGetDef(PHRASE_SEC_REC_TIME),
+                    .info           = phraseGetDef(PHRASE_SECOND),
+                    .maxLen         = 2,
+                    .timeout        = BACK_IDLE_TMO,
+                    .tocb           = back2idle,
+                    .statusBarTitle = phraseGetDef(PHRASE_SEC_REC_TIME)},
+        getSecRecPrintTime, NULL);
     DEFINE_STRING(str, 4);
     uint8_t val = settings()->terminal.secReceiptPrintTime;
     U8_TO_STRING(&val, str);

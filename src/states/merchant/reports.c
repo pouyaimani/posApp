@@ -120,21 +120,23 @@ void showReportResultError(const ReportMgrResult* result, State* prev) {
 
 static void runReportInput(InputMode mode, const char* title, char* output,
                            size_t outputSize, uint16_t max, SubState* next,
-                           CallBack_t cb, void* userData) {
+                           CallBack_t cb, void* userData, const char* def) {
     memset(&inFinishCtx, 0, sizeof(inFinishCtx));
     inFinishCtx.onFinish = next;
     inFinishCtx.onCancel = mainMenu;
     inFinishCtx.cb       = cb;
     inFinishCtx.userData = userData;
 
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = mode,
-                             .title   = title,
-                             .info    = "",
-                             .maxLen  = max,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = mode,
+                             .title          = title,
+                             .info           = "",
+                             .maxLen         = max,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = title},
                  inputCompleteCbOnFinish, &inFinishCtx);
+    inmgr()->set(INPUT_TYPE_KEYPAD, def);
     inmgr()->commit(output, NULL, outputSize);
 }
 
@@ -266,13 +268,13 @@ static void setReprintItem(int idx, void* userData) {
         request.operation = REPORT_MGR_REPRINT_TRACE;
         runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_TRACE),
                        inputValues.trace, sizeof(inputValues.trace),
-                       LEN_MAX_TRACE_IN, extractData, NULL, NULL);
+                       LEN_MAX_TRACE_IN, extractData, NULL, NULL, "");
         return;
     case REPRINT_REF:
         request.operation = REPORT_MGR_REPRINT_REF;
         runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_REF_NUM),
                        inputValues.refNum, sizeof(inputValues.refNum),
-                       LEN_MAX_REF_NUM_IN, extractData, NULL, NULL);
+                       LEN_MAX_REF_NUM_IN, extractData, NULL, NULL, "");
         return;
     default:
         return;
@@ -365,9 +367,14 @@ static void validateStartDate(void* userData) {
 }
 
 STATE_DEF_ENTER(GetStartDate) {
+    uint32_t date, time;
+    getDateTimeUint(&date, &time);
+    DEFINE_STRING(datestr, 32);
+    dateToRawStr(date, datestr, sizeof(datestr));
     runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_FROM_DATE),
                    inputValues.startDate, sizeof(inputValues.startDate),
-                   LEN_MAX_DATE_IN, getStartTime, validateStartDate, NULL);
+                   LEN_MAX_DATE_IN, getStartTime, validateStartDate, NULL,
+                   datestr);
 }
 
 static void validateStartTime(void* userData) {
@@ -380,7 +387,8 @@ static void validateStartTime(void* userData) {
 STATE_DEF_ENTER(GetStartTime) {
     runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_FROM_TIME),
                    inputValues.startTime, sizeof(inputValues.startTime),
-                   LEN_MAX_TIME_IN, getEndDate, validateStartTime, NULL);
+                   LEN_MAX_TIME_IN, getEndDate, validateStartTime, NULL,
+                   "000000");
 }
 
 static void validateEndDate(void* userData) {
@@ -392,9 +400,13 @@ static void validateEndDate(void* userData) {
 }
 
 STATE_DEF_ENTER(GetEndDate) {
+    uint32_t date, time;
+    getDateTimeUint(&date, &time);
+    DEFINE_STRING(datestr, 32);
+    dateToRawStr(date, datestr, sizeof(datestr));
     runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_TO_DATE),
                    inputValues.endDate, sizeof(inputValues.endDate),
-                   LEN_MAX_DATE_IN, getEndTime, validateEndDate, NULL);
+                   LEN_MAX_DATE_IN, getEndTime, validateEndDate, NULL, datestr);
 }
 
 static void validateEndTime(void* userData) {
@@ -405,9 +417,14 @@ static void validateEndTime(void* userData) {
 }
 
 STATE_DEF_ENTER(GetEndTime) {
+    uint32_t date, time;
+    getDateTimeUint(&date, &time);
+    DEFINE_STRING(timestr, 32);
+    timeToRawStr(time, timestr, sizeof(timestr));
     runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_TO_TIME),
                    inputValues.endTime, sizeof(inputValues.endTime),
-                   LEN_MAX_TIME_IN, extractData, validateEndTime, NULL);
+                   LEN_MAX_TIME_IN, extractData, validateEndTime, NULL,
+                   timestr);
 }
 
 /* ----------------------------- Execute UI ------------------------------- */

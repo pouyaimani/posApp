@@ -40,6 +40,7 @@ typedef struct {
     uint32_t      timeout;
     InPutComplete tocb;
     void*         cbData;
+    char*         statusBarTitle;
 } InputCfg;
 
 #endif

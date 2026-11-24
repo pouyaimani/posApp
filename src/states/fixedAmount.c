@@ -33,13 +33,14 @@ static void singleAmount() {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = STATE_IDLE;
     inFinishCtx.onCancel = STATE_IDLE;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_AMOUNT,
-                             .title   = "",
-                             .info    = "",
-                             .maxLen  = LEN_MAX_AMOUNT,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_AMOUNT,
+                             .title          = "",
+                             .info           = "",
+                             .maxLen         = LEN_MAX_AMOUNT,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)},
                  inputComplete, &inFinishCtx);
     // GOTO_INPUT(STATE_IDLE, STATE_IDLE, "", "", LEN_MAX_AMOUNT,
     // IN_MODE_AMOUNT,
@@ -54,13 +55,14 @@ static void variantAmount() {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = STATE_IDLE;
     inFinishCtx.onCancel = STATE_IDLE;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_NUMBERS,
-                             .title   = str,
-                             .info    = phraseGetDef(PHRASE_ENTER_COUNT),
-                             .maxLen  = 4,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_NUMBERS,
+                             .title          = str,
+                             .info           = phraseGetDef(PHRASE_ENTER_COUNT),
+                             .maxLen         = 4,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = str},
                  inputComplete, &inFinishCtx);
     // GOTO_INPUT(STATE_IDLE, STATE_IDLE, str, phraseGetDef(PHRASE_ENTER_COUNT),
     // 4,

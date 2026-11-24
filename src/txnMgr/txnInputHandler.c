@@ -283,37 +283,40 @@ void enterAmount(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
     LOG_TXN("TxnMgr: starting amount input");
-    inputCfg = (InputCfg){.mode    = INMD_ENTER_AMOUNT,
-                          .title   = phraseGetDef(PHRASE_AMOUNT),
-                          .info    = phraseGetDef(PHRASE_TO_RIAL_1),
-                          .maxLen  = LEN_MAX_AMOUNT,
-                          .timeout = BACK_IDLE_TMO,
-                          .tocb    = onInputTimeout,
-                          .cbData  = txnMgr()};
+    inputCfg = (InputCfg){.mode           = INMD_ENTER_AMOUNT,
+                          .title          = phraseGetDef(PHRASE_AMOUNT),
+                          .info           = phraseGetDef(PHRASE_TO_RIAL_1),
+                          .maxLen         = LEN_MAX_AMOUNT,
+                          .timeout        = BACK_IDLE_TMO,
+                          .tocb           = onInputTimeout,
+                          .cbData         = txnMgr(),
+                          .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)};
 
     inmgr()->run(&inputCfg, onInputComplete, txnMgr());
 }
 
 void enterBillId(void) {
-    inputCfg = (InputCfg){.mode    = INMD_ENTER_NUMBERS,
-                          .title   = phraseGetDef(PHRASE_BILL_ID),
-                          .info    = "",
-                          .maxLen  = LEN_MAX_BILL_ID,
-                          .timeout = BACK_IDLE_TMO,
-                          .tocb    = onInputTimeout,
-                          .cbData  = txnMgr()};
+    inputCfg = (InputCfg){.mode           = INMD_ENTER_NUMBERS,
+                          .title          = phraseGetDef(PHRASE_BILL_ID),
+                          .info           = "",
+                          .maxLen         = LEN_MAX_BILL_ID,
+                          .timeout        = BACK_IDLE_TMO,
+                          .tocb           = onInputTimeout,
+                          .cbData         = txnMgr(),
+                          .statusBarTitle = phraseGetDef(PHRASE_INP_BILL_ID)};
 
     inmgr()->run(&inputCfg, onInputComplete, txnMgr());
 }
 
 void enterPaymentId(void) {
-    inputCfg = (InputCfg){.mode    = INMD_ENTER_NUMBERS,
-                          .title   = phraseGetDef(PHRASE_PAYMENT_ID),
-                          .info    = "",
-                          .maxLen  = LEN_MAX_PAYMENT_ID,
-                          .timeout = BACK_IDLE_TMO,
-                          .tocb    = onInputTimeout,
-                          .cbData  = txnMgr()};
+    inputCfg = (InputCfg){.mode           = INMD_ENTER_NUMBERS,
+                          .title          = phraseGetDef(PHRASE_PAYMENT_ID),
+                          .info           = "",
+                          .maxLen         = LEN_MAX_PAYMENT_ID,
+                          .timeout        = BACK_IDLE_TMO,
+                          .tocb           = onInputTimeout,
+                          .cbData         = txnMgr(),
+                          .statusBarTitle = phraseGetDef(PHRASE_INP_PAY_ID)};
 
     inmgr()->run(&inputCfg, onInputComplete, txnMgr());
 }
@@ -399,21 +402,23 @@ void enterPhone(void) {
                              .info    = "",
                              .maxLen  = LEN_MAX_PHONE_NUMBER,
                              .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+                             .tocb    = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PHONE)},
                  onInputComplete, txnMgr());
     inmgr()->set(INPUT_TYPE_KEYPAD, "09");
 }
 
 void enterPin(void) {
     LOG_TXN("TxnMgr: starting PED PIN input");
-    inputCfg = (InputCfg){.type    = INPUT_TYPE_PED,
-                          .mode    = INMD_ENTER_PIN,
-                          .title   = phraseGetDef(PHRASE_CARD_PIN),
-                          .info    = phraseGetDef(PHRASE_BY_CUSTOMER),
-                          .maxLen  = LEN_MAX_CARD_PIN,
-                          .timeout = BACK_IDLE_TMO,
-                          .tocb    = onInputTimeout,
-                          .cbData  = txnMgr()};
+    inputCfg = (InputCfg){.type           = INPUT_TYPE_PED,
+                          .mode           = INMD_ENTER_PIN,
+                          .title          = phraseGetDef(PHRASE_CARD_PIN),
+                          .info           = phraseGetDef(PHRASE_BY_CUSTOMER),
+                          .maxLen         = LEN_MAX_CARD_PIN,
+                          .timeout        = BACK_IDLE_TMO,
+                          .tocb           = onInputTimeout,
+                          .cbData         = txnMgr(),
+                          .statusBarTitle = phraseGetDef(PHRASE_INP_CARD_PIN)};
 
     /*
      * TODO:

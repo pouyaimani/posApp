@@ -14,6 +14,7 @@
 #include "font/myFont.h"
 #include "sys/sys.h"
 #include "error.h"
+#include "statusBar/statusBar.h"
 
 /*
  * Diagnostic policy:
@@ -731,6 +732,8 @@ static bool run(InputCfg* cfg, InPutComplete cb, void* cbData) {
     OOP_CALL(manager.state, setTimeOut, request.timeout);
     LOG_INPMGR("inputMgr.run: timeout configured; navigating to input state=%p",
                (void*)manager.state);
+
+    statusBar()->setInfo(request.statusBarTitle);
 
     SM_GOTO(manager.state);
     LOG_INPMGR("inputMgr.run: state transition call returned");

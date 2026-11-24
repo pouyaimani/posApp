@@ -66,26 +66,30 @@ static void enterFixedAmount() {
             SM_GOTO(otherProjectMain);
             return;
         }
-        inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                                 .mode    = INMD_ENTER_AMOUNT,
-                                 .title   = phraseGetDef(phrase),
-                                 .info    = phraseGetDef(PHRASE_RIAL),
-                                 .maxLen  = LEN_MAX_AMOUNT,
-                                 .timeout = BACK_IDLE_TMO,
-                                 .tocb    = back2idle},
-                     enterFixedAmountComplete, NULL);
+        inmgr()->run(
+            &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                        .mode           = INMD_ENTER_AMOUNT,
+                        .title          = phraseGetDef(phrase),
+                        .info           = phraseGetDef(PHRASE_RIAL),
+                        .maxLen         = LEN_MAX_AMOUNT,
+                        .timeout        = BACK_IDLE_TMO,
+                        .tocb           = back2idle,
+                        .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)},
+            enterFixedAmountComplete, NULL);
         inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[listCnt]);
         listCnt++;
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_SINGLE) {
         if (listCnt == 0) {
-            inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                                     .mode    = INMD_ENTER_AMOUNT,
-                                     .title   = phraseGetDef(PHRASE_AMOUNT),
-                                     .info    = phraseGetDef(PHRASE_RIAL),
-                                     .maxLen  = LEN_MAX_AMOUNT,
-                                     .timeout = BACK_IDLE_TMO,
-                                     .tocb    = back2idle},
-                         enterFixedAmountComplete, NULL);
+            inmgr()->run(
+                &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                            .mode           = INMD_ENTER_AMOUNT,
+                            .title          = phraseGetDef(PHRASE_AMOUNT),
+                            .info           = phraseGetDef(PHRASE_RIAL),
+                            .maxLen         = LEN_MAX_AMOUNT,
+                            .timeout        = BACK_IDLE_TMO,
+                            .tocb           = back2idle,
+                            .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)},
+                enterFixedAmountComplete, NULL);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[10]);
             listCnt++;
         } else {
@@ -94,14 +98,16 @@ static void enterFixedAmount() {
         }
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_VARIANT) {
         if (listCnt == 0) {
-            inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                                     .mode    = INMD_ENTER_AMOUNT,
-                                     .title   = phraseGetDef(PHRASE_AMOUNT),
-                                     .info    = "",
-                                     .maxLen  = LEN_MAX_AMOUNT,
-                                     .timeout = BACK_IDLE_TMO,
-                                     .tocb    = back2idle},
-                         enterFixedAmountComplete, NULL);
+            inmgr()->run(
+                &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                            .mode           = INMD_ENTER_AMOUNT,
+                            .title          = phraseGetDef(PHRASE_AMOUNT),
+                            .info           = "",
+                            .maxLen         = LEN_MAX_AMOUNT,
+                            .timeout        = BACK_IDLE_TMO,
+                            .tocb           = back2idle,
+                            .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)},
+                enterFixedAmountComplete, NULL);
             inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->amountList[11]);
             listCnt++;
         } else {
@@ -177,13 +183,14 @@ static void enterMaxAmountComplete(InputResult result, void* userData) {
 }
 
 static void enterMaxAmnt() {
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_AMOUNT,
-                             .title   = phraseGetDef(PHRASE_AMNT_CEIL),
-                             .info    = phraseGetDef(PHRASE_RIAL),
-                             .maxLen  = LEN_MAX_AMOUNT,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_AMOUNT,
+                             .title          = phraseGetDef(PHRASE_AMNT_CEIL),
+                             .info           = phraseGetDef(PHRASE_RIAL),
+                             .maxLen         = LEN_MAX_AMOUNT,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_AMOUNT)},
                  enterMaxAmountComplete, NULL);
     inmgr()->set(INPUT_TYPE_KEYPAD, termStorage->maxAmnt);
 }

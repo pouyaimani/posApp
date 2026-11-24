@@ -68,13 +68,14 @@ STATE_DEF_ENTER(EnterPassword) {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = checkPass;
     inFinishCtx.onCancel = STATE_IDLE;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_ENTER_PIN),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_PIN,
+                             .title          = phraseGetDef(PHRASE_ENTER_PIN),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_PASSWORD,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PIN)},
                  inputComplete, &inFinishCtx);
 }
 
@@ -114,13 +115,14 @@ STATE_DEF_ENTER(EnterNewPin) {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = reEnterNewPin;
     inFinishCtx.onCancel = state->parent;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = PHRASE_NEW_PIN,
-                             .info    = PHRASE_NONE,
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_PIN,
+                             .title          = PHRASE_NEW_PIN,
+                             .info           = PHRASE_NONE,
+                             .maxLen         = LEN_MAX_PASSWORD,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PIN)},
                  inputComplete, &inFinishCtx);
 }
 
@@ -137,7 +139,8 @@ STATE_DEF_ENTER(ReEnterNewPin) {
                              .info    = "",
                              .maxLen  = LEN_MAX_PASSWORD,
                              .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+                             .tocb    = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PIN)},
                  inputComplete, &inFinishCtx);
     // GOTO_INPUT(supervisorMenu, checkNewPin,
     // phraseGetDef(PHRASE_REPEAT_NEW_PIN),
@@ -165,13 +168,14 @@ STATE_DEF_ENTER(ChangeMerPin) {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = checkPin;
     inFinishCtx.onCancel = state->parent;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_PIN,
-                             .title   = phraseGetDef(PHRASE_CURRENT_PIN),
-                             .info    = "",
-                             .maxLen  = LEN_MAX_PASSWORD,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_PIN,
+                             .title          = phraseGetDef(PHRASE_CURRENT_PIN),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_PASSWORD,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PIN)},
                  inputComplete, &inFinishCtx);
     // GOTO_INPUT(state->parent, checkPin, phraseGetDef(PHRASE_CURRENT_PIN), "",
     // 4,
@@ -238,7 +242,8 @@ STATE_DEF_ENTER(EnterIp) {
                              .info    = "",
                              .maxLen  = LEN_MAX_IP,
                              .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+                             .tocb    = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_IP)},
                  inputComplete, &inFinishCtx);
     inmgr()->set(INPUT_TYPE_KEYPAD, serverItem == SERV_SET_MAIN
                                         ? settings()->server.mainServerIp
@@ -257,7 +262,8 @@ STATE_DEF_ENTER(EnterPort) {
                              .info    = "",
                              .maxLen  = 4,
                              .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+                             .tocb    = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_IP)},
                  inputComplete, &inFinishCtx);
     inmgr()->commit(port, NULL, sizeof(port));
     intToStr(serverItem == SERV_SET_MAIN ? settings()->server.mainServerPort
@@ -276,7 +282,8 @@ STATE_DEF_ENTER(EnterServerId) {
                              .info    = "",
                              .maxLen  = 4,
                              .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+                             .tocb    = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_IP)},
                  inputComplete, &inFinishCtx);
     inmgr()->commit(nii, NULL, sizeof(nii));
     intToStr(settings()->server.mainServerNii, nii, sizeof(nii));

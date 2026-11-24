@@ -177,13 +177,14 @@ STATE_DEF_ENTER(WifiEnterPass) {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
     inFinishCtx.onFinish = wifiConnect;
     inFinishCtx.onCancel = state->parent;
-    inmgr()->run(&(InputCfg){.type    = INPUT_TYPE_KEYPAD,
-                             .mode    = INMD_ENTER_ALPHAB,
-                             .title   = phraseGetDef(PHRASE_WIFI_PIN),
-                             .info    = "",
-                             .maxLen  = 32,
-                             .timeout = BACK_IDLE_TMO,
-                             .tocb    = back2idle},
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_ALPHAB,
+                             .title          = phraseGetDef(PHRASE_WIFI_PIN),
+                             .info           = "",
+                             .maxLen         = 32,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_INP_PIN)},
                  inputComplete, &inFinishCtx);
 }
 

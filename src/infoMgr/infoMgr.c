@@ -7,6 +7,7 @@
 #include "states/states.h"
 #include "ui/devInfoPage.h"
 #include "receipt/receiptTemplates.h"
+#include "statusBar/statusBar.h"
 
 static InfoMgr __infomgr;
 
@@ -81,6 +82,7 @@ static void run(InfoType_t type, InfoFinishCtx* ctx, const char* title,
     SM_GOTO(__infomgr.state);
     infoPage()->show();
     __infomgr.timeout = 30000;
+    statusBar()->setInfo("");
     OOP_CALL(__infomgr.state, setTimeOut, __infomgr.timeout);
 }
 
