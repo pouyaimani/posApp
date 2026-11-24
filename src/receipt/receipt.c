@@ -16,7 +16,7 @@
 // #define COLOR_INVERSE 1
 
 #define PRINTER_WIDTH_PIX 384
-#define MAX_HEIGHT        384 // dynamic safe max
+#define MAX_HEIGHT        340 // dynamic safe max
 #define SHAPED_MAX        128
 
 /* =========================
@@ -30,6 +30,34 @@ typedef struct {
 } ReceiptCachedSection;
 
 static ReceiptCachedSection footerCache;
+
+static uint8_t* gRecBuf;
+
+#include <stdint.h>
+
+/*
+ * Returns value unchanged if it is already a power of two.
+ * Returns 1 for zero, or 0 if the result exceeds uint32_t.
+ */
+uint32_t nextPowerOfTwo(uint32_t value) {
+    if (value <= 1) {
+        return 1;
+    }
+
+    if (value > UINT32_C(0x80000000)) {
+        return 0;
+    }
+
+    --value;
+
+    value |= value >> 1;
+    value |= value >> 2;
+    value |= value >> 4;
+    value |= value >> 8;
+    value |= value >> 16;
+
+    return value + 1;
+}
 
 static int safe_shape(const char* in, char* out, size_t max) {
     if (!in || !out) {
@@ -688,10 +716,30 @@ static void destroyReceipt(Receipt* r) {
         LV_DELETE(r->canvas);
         r->canvas = NULL;
     }
-    if (r->buf) {
-        MEM_FREE(r->buf);
-        r->buf = NULL;
-    }
+    // if (r->buf) {
+    //     MEM_FREE(r->buf);
+    //     r->buf = NULL;
+    // }
+}
+
+static bool     isMemInited = false;
+static uint32_t gBuferSize  = 0;
+
+static void allocBuffer() {
+    uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
+    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
+                           sizeof(lv_color32_t);
+
+    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
+
+    LOG_TRACE("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
+              "%d, MAX_HEIGHT = %lu, buffer size = %lu",
+              stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
+
+    gBuferSize = nextPowerOfTwo(bufSize);
+    gRecBuf    = MEM_ALLOC(gBuferSize);
+
+    isMemInited = gRecBuf ? true : false;
 }
 
 OOP_CTOR(Receipt) {
@@ -710,22 +758,26 @@ OOP_CTOR(Receipt) {
 
     RETURN_IF_NOT(printer()->init(), PRNT_ERR_OK, ;);
 
-    self->maxHeight      = MAX_HEIGHT;
-    self->height         = 0;
-    self->width          = PRINTER_WIDTH_PIX;
-    uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
-    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
-                           sizeof(lv_color32_t);
+    self->maxHeight = MAX_HEIGHT;
+    self->height    = 0;
+    self->width     = PRINTER_WIDTH_PIX;
 
-    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
-    self->buf        = MEM_ALLOC(bufSize);
+    CALL_ONCE(allocBuffer(););
 
-    if (!self->buf) {
+    if (!isMemInited) {
         LOG_ERROR("Receipt: error in allocating memory for buffer.");
         self->canvas = NULL;
         self->bitmap = NULL;
         return;
     }
+    self->buf = gRecBuf;
+    memset(self->buf, 0, gBuferSize);
+
+    uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
+    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
+                           sizeof(lv_color32_t);
+
+    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
 
     lv_draw_buf_init(&self->draw_buf, PRINTER_WIDTH_PIX, MAX_HEIGHT,
                      LV_COLOR_FORMAT_I1, stride, self->buf, bufSize);
