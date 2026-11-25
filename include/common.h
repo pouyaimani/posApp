@@ -17,6 +17,7 @@ typedef enum { LNG_EN = 0, LNG_FA, LNG_COUNT } Language_t;
 
 typedef void (*CallBack_t)(void* arg);
 typedef int8_t (*ErrCallBack_t)(void* arg);
+typedef void (*CallBackNoArg_t)();
 
 /**********************************************************/
 //                         TMS
