@@ -180,7 +180,7 @@ STATE_DEF_ENTER(WifiEnterPass) {
     inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
                              .mode           = INMD_ENTER_ALPHAB,
                              .title          = phraseGetDef(PHRASE_WIFI_PIN),
-                             .info           = "",
+                             .info           = selectedAp->essid,
                              .maxLen         = 32,
                              .timeout        = BACK_IDLE_TMO,
                              .tocb           = back2idle,
@@ -293,6 +293,12 @@ STATE_DEF_HANDLE(WifiScan, KeypadEvent) {
             ui_menu_hide(wifiMenu);
             SM_GOTO(wifiEnterPass);
             selectedAp = &wifi()->apList.list[wifiMenu->idx];
+        } else if (ev->key > KEY_0 && ev->key <= KEY_9) {
+            if (((int)ev->key) <= wifi()->apList.size) {
+                selectedAp = &wifi()->apList.list[((int)ev->key) - 1];
+                ui_menu_hide(wifiMenu);
+                SM_GOTO(wifiEnterPass);
+            }
         }
     }
 }

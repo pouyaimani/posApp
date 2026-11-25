@@ -194,19 +194,14 @@ static ErrorDsc_t logRecord(uint8_t* rec, uint64_t* key) {
  * @return Result_t containing the insertion status.
  */
 static Result_t txnInsert(TxnData* txn) {
-    TRACE_POINT;
     Result_t res = {.err = ERR_DSC_OK};
     RETURN_VALUE_IF_NULL(txn, res.err = ERR_DSC_INVALID_ARG, res);
     RETURN_VALUE_IF_NULL(state, res.err = ERR_DSC_INVALID_ARG, res);
-    TRACE_POINT;
     LOG_TRACE("Txn Record insert: time stamp = %llu", txn->dateTime);
-    TRACE_POINT;
     uint32_t date, time;
     unpackDateTime(&txn->dateTime, &date, &time);
     uint8_t rec[TXN_RECORD_SIZE];
-    TRACE_POINT;
     serialize(rec, txn);
-    TRACE_POINT;
     logTxnCore(txn);
     if (embedDBPut(state, &txn->dateTime, rec) != 0) {
         LOG_ERROR("Transaction record: error in inserting record.");
@@ -484,12 +479,8 @@ static bool    processTxnRecord(const uint8_t* buf, TxnHandler handler,
 static bool selectAllTransactions(QueryOperator* qo, TxnHandler handler,
                                   void* userData) {
     bool found = false;
-    TRACE_POINT;
-    TRACE_POINT;
     while (exec(qo->op)) {
         found = true;
-        TRACE_POINT;
-        TRACE_POINT;
         if (!processTxnRecord((const uint8_t*)qo->op->recordBuffer, handler,
                               userData)) {
             break;
@@ -571,16 +562,12 @@ static void processLimitedTransactions(uint32_t count, TxnHandler handler,
 static Result_t txnSelect(QueryOperator* qo, TxnHandler handler,
                           void* userData) {
     Result_t res;
-    // TRACE_POINT;
-    // TRACE_POINT;
     RETURN_VALUE_IF_NULL(qo, res.err = ERR_DSC_INVALID_ARG, res);
     RETURN_VALUE_IF_NULL(handler, res.err = ERR_DSC_INVALID_ARG, res);
 
     (qo->op)->init(qo->op);
     LOG_TRACE("Txn select: limit mode = %d, limit count = %lu", qo->limit.mode,
               qo->limit.count);
-    // TRACE_POINT;
-    // TRACE_POINT;
 
     if (qo->limit.mode == QUERY_LIMIT_NO) {
         bool found = selectAllTransactions(qo, handler, userData);
@@ -588,16 +575,12 @@ static Result_t txnSelect(QueryOperator* qo, TxnHandler handler,
         res.err = found ? ERR_DSC_OK : ERR_DSC_NOT_FOUND;
         return res;
     }
-    // TRACE_POINT;
-    // TRACE_POINT;
     uint32_t count = collectLimitedKeys(qo);
 
     if (count == 0) {
         res.err = ERR_DSC_NOT_FOUND;
         return res;
     }
-    // TRACE_POINT;
-    // TRACE_POINT;
     processLimitedTransactions(count, handler, userData);
 
     res.err = ERR_DSC_OK;

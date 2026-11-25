@@ -376,11 +376,11 @@ static void setAmnt(int idx, void* userData) {
 
 void setChargeAmnt() {
     // 5-10-20-50
-    ui_menu_addItem(&menu, "200,000", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
+    ui_menu_addItem(&menu, "200,000 ریال", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
                     &amnt[0]);
-    ui_menu_addItem(&menu, "500,000", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
+    ui_menu_addItem(&menu, "500,000 ریال", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
                     &amnt[1]);
-    ui_menu_addItem(&menu, "1,000,000", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
+    ui_menu_addItem(&menu, "1,000,000 ریال", LV_TEXT_ALIGN_LEFT, NULL, setAmnt,
                     &amnt[2]);
     ui_menu_addItem(&menu, phraseGetDef(PHRASE_ENTER_CHARGE_AMNT),
                     LV_TEXT_ALIGN_LEFT, NULL, enterAmount, NULL);
