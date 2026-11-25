@@ -137,12 +137,11 @@ static void draw_text_line(lv_layer_t* layer, int x, int y, int w, int height,
 
 static uint16_t measure_text_height(const char* txt, int width,
                                     const lv_font_t* font) {
-    lv_point_t size;
-    // uint32_t   tick = OOP_CALL(sys(), getTick);
+    lv_point_t size = {0};
+
     lv_text_get_size(&size, txt, font, 0, 0, width, LV_TEXT_FLAG_FIT);
-    // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
-    // LOG_DEBUG("measure_text_height process time = %u ms", elapsed);
-    return size.y - VERTICAL_TEXT_HEIGHT_OFFSET;
+
+    return size.y;
 }
 
 static int8_t addText(Receipt* r, RecFont_t font, int count,
@@ -270,7 +269,7 @@ static int8_t addTable(Receipt* r, RecFont_t font, int count,
     // Top border
     line.p1.x = 0;
     line.p1.y = row_y1;
-    line.p2.x = PRINTER_WIDTH_PIX;
+    line.p2.x = PRINTER_WIDTH_PIX - 1;
     line.p2.y = row_y1;
     lv_draw_line(&layer, &line);
 
@@ -482,7 +481,7 @@ static int8_t addTextWithBorder(Receipt* r, RecFont_t font, int count,
     line.width = 1;
 
     int row_y1 = r->height;
-    int row_y2 = r->height + max_h;
+    int row_y2 = r->height + max_h - 1;
 
     // Top border
     line.p1.x = 0;
