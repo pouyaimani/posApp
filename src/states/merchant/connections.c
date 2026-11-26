@@ -173,11 +173,46 @@ static void WifiConnect(State* parent) {
 
 /******************** Wifi Enter pass sub state **********************/
 
+static bool loadSavedWifiPassword(const WifiApInfo_t* ap, char* password,
+                                  size_t capacity) {
+    WifiPmAccessPoint pmAp = {0};
+
+    if (ap == NULL || password == NULL || capacity == 0u)
+        return false;
+
+    /* Keep empty on lookup failure. */
+    password[0] = '\0';
+
+    if (!wifiPwdMgr()->isReady())
+        return false;
+
+    pmAp.ssid     = ap->essid;
+    pmAp.bssid    = ap->mac;
+    pmAp.security = ap->secMode;
+
+    WifiPmResult result = wifiPwdMgr()->lookup(&pmAp, password, capacity);
+
+    if (result == WIFI_PM_OK) {
+        LOG_TRACE("WiFi: saved password found");
+        return true;
+    }
+
+    LOG_TRACE("WiFi: no saved password, result=%d", (int)result);
+
+    return false;
+}
+
 STATE_DEF_ENTER(WifiEnterPass) {
     memset(&inFinishCtx, 0, sizeof(InputFinishCtx));
+
     inFinishCtx.onFinish = wifiConnect;
     inFinishCtx.onCancel = state->parent;
-    inmgr()->run(
+
+    if (selectedAp == NULL)
+        return;
+
+    /* Initialize password input screen. */
+    bool started = inmgr()->run(
         &(InputCfg){
             .type           = INPUT_TYPE_KEYPAD,
             .mode           = INMD_ENTER_ALPHAB,
@@ -190,6 +225,49 @@ STATE_DEF_ENTER(WifiEnterPass) {
             .maskAlphaB     = true,
         },
         inputComplete, &inFinishCtx);
+
+    if (!started)
+        return;
+
+    /* Look up previously saved credentials. */
+    if (!wifiPwdMgr()->isReady())
+        return;
+
+    WifiPmAccessPoint ap = {.ssid     = selectedAp->essid,
+                            .bssid    = selectedAp->mac,
+                            .security = selectedAp->secMode};
+
+    char savedPwd[WIFI_PM_PASSWORD_CAPACITY] = {0};
+
+    WifiPmResult result = wifiPwdMgr()->lookup(&ap, savedPwd, sizeof(savedPwd));
+
+    if (result == WIFI_PM_OK) {
+
+        /*
+         * Current input configuration supports 32 characters.
+         * Do not silently truncate longer saved passwords.
+         */
+        if (strlen(savedPwd) <= 32u) {
+
+            inmgr()->set(INPUT_TYPE_KEYPAD, savedPwd);
+
+            LOG_TRACE("WiFi: saved password loaded into input");
+
+        } else {
+            LOG_WARN("WiFi: saved password exceeds input limit");
+        }
+
+    } else if (result == WIFI_PM_ERR_NOT_FOUND) {
+
+        LOG_TRACE("WiFi: no saved password for selected AP");
+
+    } else {
+
+        LOG_ERROR("WiFi: password lookup failed, err=%d", (int)result);
+    }
+
+    /* Remove the temporary plaintext copy from the stack. */
+    wifiPmSecureZero(savedPwd, sizeof(savedPwd));
 }
 
 STATE_DEF_EXIT(WifiEnterPass) {}
