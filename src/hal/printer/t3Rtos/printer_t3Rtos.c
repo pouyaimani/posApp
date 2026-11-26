@@ -63,12 +63,33 @@ PrinterErr_t translateSdkErr(int err) {
 static void init(Printer* dev) { sdkPrintSetDrawFunc(drawFunc); }
 
 static PrinterErr_t open(Printer* dev) {
-    int ret = translateSdkErr(sdkPrintOpen());
-    return ret;
+    int ret = ddi_thmprn_open();
+    if (ret != DDI_OK) {
+        return translateSdkErr(SDK_PRINT_ERR_BASE);
+    }
+    return translateSdkErr(PRNT_ERR_OK);
+}
+
+static s32 waitPrinterDone(void) {
+    s32 ret;
+
+    while (1) {
+        ret = ddi_thmprn_get_status();
+        if (ret == PRN_FREE) {
+            return DDI_OK;
+        }
+        if (ret == PRN_NO_PAPER || ret == PRN_OVER_TEMP ||
+            ret == PRN_PRINTERERR) {
+            return ret;
+        }
+        sdkSysSleep(10);
+    }
 }
 
 static PrinterErr_t close(Printer* dev) {
-    return translateSdkErr(sdkPrintClose());
+    waitPrinterDone();
+    ddi_thmprn_close();
+    return translateSdkErr(PRNT_ERR_OK);
 }
 
 static PrinterStatus_t getStatus(Printer* priter) {
@@ -82,7 +103,8 @@ static PrinterErr_t setGray(Printer* priter, PrinterGrayLevel_t level) {
     } else if (level == PRNT_GRAY_LVL_HIGH) {
         lv = SDK_PRINT_GRAY_H;
     }
-    return translateSdkErr(sdkPrintSetGray(lv));
+    ddi_thmprn_ioctl(DDI_THMPRN_CTL_GRAY, 1, 0);
+    return translateSdkErr(PRNT_ERR_OK);
 }
 
 static PrinterGrayLevel_t getGray(Printer* printer) {
@@ -110,9 +132,13 @@ static PrinterErr_t printBmp(Printer* priter, uint8_t* bmp, uint16_t width,
             gBuf[i] = ~gBuf[i];
         }
     }
-    int ret = sdkPrintImage(&format, (const u8*)gBuf, width, height);
-    ret     = sdkPrintStart();
-    return translateSdkErr(ret);
+    // int ret = sdkPrintImage(&format, (const u8*)gBuf, width, height);
+    // ret     = sdkPrintStart();
+    int ret = ddi_thmprn_print_image(0, width, height, gBuf);
+    if (ret != DDI_OK) {
+        return translateSdkErr(SDK_PRINT_ERR_BASE);
+    }
+    return translateSdkErr(PRNT_ERR_OK);
 }
 
 OOP_CTOR(PrinterT3Rtos) {
