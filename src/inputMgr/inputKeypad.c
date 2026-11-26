@@ -308,6 +308,29 @@ static void handleNumbers(KeypadEvent* ev) {
     LOG_TRACE("inputKeypad.handleNumbers: formatting complete");
 }
 
+static void formatAlphaB(void) {
+    const size_t len = boundedTextLength(input, sizeof(keypadCtrl.input));
+
+    const size_t capacity = sizeof(keypadCtrl.finput);
+
+    if (len >= sizeof(keypadCtrl.input) || len >= capacity) {
+        finput[0] = '\0';
+        return;
+    }
+
+    if (!keypadCtrl.cfg.maskAlphaB) {
+        memcpy(finput, input, len + 1U);
+        return;
+    }
+
+    if (len > 0U) {
+        memset(finput, '*', len - 1U);
+        finput[len - 1U] = input[len - 1U];
+    }
+
+    finput[len] = '\0';
+}
+
 /** Multi-tap alphabetic input and mode-switch handling. */
 static void handleAlphaB(KeypadEvent* ev) {
     if (ev == NULL) {
@@ -333,7 +356,7 @@ static void handleAlphaB(KeypadEvent* ev) {
         LOG_TRACE("inputKeypad.handleAlphaB: clear handled before dispatch");
     }
 
-    strcpy(finput, input);
+    formatAlphaB();
     LOG_TRACE("inputKeypad.handleAlphaB: formatted buffer updated");
 }
 

@@ -41,6 +41,7 @@ typedef struct {
     InPutComplete tocb;
     void*         cbData;
     char*         statusBarTitle;
+    bool          maskAlphaB;
 } InputCfg;
 
 #endif
