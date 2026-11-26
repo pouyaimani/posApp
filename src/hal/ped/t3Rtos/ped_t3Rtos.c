@@ -213,7 +213,7 @@ static PedErr_t injectKey(Ped* self, PedKeyType_t type, uint8_t* key,
 /**
  * Retrieve Key Check Value (first 4 bytes).
  */
-static PedErr_t getKcv(PedKeyType_t key, char* out, size_t size) {
+static PedErr_t getKcv(Ped* self, PedKeyType_t key, char* out, size_t size) {
     LOG_PED("PED: getKcv: start type=%d outputSize=%u", (int)key,
             (unsigned int)size);
 
