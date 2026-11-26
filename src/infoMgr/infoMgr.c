@@ -9,6 +9,8 @@
 #include "receipt/receiptTemplates.h"
 #include "statusBar/statusBar.h"
 
+#define INFO_TIMEOUT 5000
+
 static InfoMgr __infomgr;
 
 lv_obj_t* devInfoPage;
@@ -81,7 +83,7 @@ static void run(InfoType_t type, InfoFinishCtx* ctx, const char* title,
     infoPage()->setData(type, title, body);
     SM_GOTO(__infomgr.state);
     infoPage()->show();
-    __infomgr.timeout = 30000;
+    __infomgr.timeout = INFO_TIMEOUT;
     statusBar()->setInfo("");
     OOP_CALL(__infomgr.state, setTimeOut, __infomgr.timeout);
 }
