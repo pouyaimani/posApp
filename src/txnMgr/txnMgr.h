@@ -102,6 +102,7 @@ typedef struct {
     TxnData*       data;
     InfoDone       onDone;
     bool           store;
+    bool           forcePrint;
 } TxnResultHandle;
 
 /* No valid host response was received. */

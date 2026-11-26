@@ -132,7 +132,7 @@ void showReceiving(TxnFlow* f) {
 #define TXN_FLOW_COMMON                                                        \
     .build = buildCommon, .parse = parseCommon,                                \
     .onConnecting = showConnecting, .onSending = showSending,                  \
-    .onReceiving = showReceiving, .digitalReceipt = true
+    .onReceiving = showReceiving, .digitalReceipt = true, .forcePrint = false
 
 /**********************************************************************
  *
@@ -254,7 +254,10 @@ const TxnFlowConfig cfgTxnFlowCfg = {
 
     .compose = NULL,
 
-    .digitalReceipt = false};
+    .digitalReceipt = false,
+
+    .forcePrint = true,
+};
 
 const TxnMgrCfg cfgTxnCfg = {
     .txnFlowCfg = &cfgTxnFlowCfg, .onSuccess = NULL, .onFailure = NULL};
@@ -290,7 +293,10 @@ const TxnFlowConfig logOnTxnFlowCfg = {
 
     .compose = NULL,
 
-    .digitalReceipt = false};
+    .digitalReceipt = false,
+
+    .forcePrint = true,
+};
 
 const TxnMgrCfg logonTxnCfg = {
     .txnFlowCfg = &logOnTxnFlowCfg, .onSuccess = NULL, .onFailure = NULL};

@@ -86,7 +86,7 @@ static int8_t printResult() {
 static void pendDone(const TxnPendingReport* report, void* userData) {
     InfoDone done = (InfoDone)userData;
     if (done) {
-        done(1, NULL);
+        done(1, &resultStatus);
     }
 }
 
@@ -99,12 +99,10 @@ static void digitalRecDone(InfoResult res, void* arg) {
 
 static void onNonDigitalRecSuccess(InfoResult res, void* arg) {
     InfoDone done = (InfoDone)arg;
-    if (res == INFO_RES_FINISH) {
-        printResult();
-    }
     if (done) {
-        done(res, NULL);
+        done(res, &resultStatus);
     }
+    printResult();
 }
 
 /*
@@ -113,7 +111,8 @@ static void onNonDigitalRecSuccess(InfoResult res, void* arg) {
  * is unavailable.
  */
 static bool showTransactionResult(const TxnFlowStatus* st, const TxnData* data,
-                                  InfoDone onDone, bool digitalRec) {
+                                  InfoDone onDone, bool digitalRec,
+                                  bool forcePrint) {
     TxnMgr* mgr = txnMgr();
 
     if (!st || !data || !mgr->config.txnFlowCfg) {
@@ -233,7 +232,7 @@ static void handleFailure(TxnResultHandle handle) {
             handle.flowStatus->result == TXN_FLOW_SUCCESS &&
             handle.flowStatus->code != RESP_CODE_SUCESS &&
             showTransactionResult(handle.flowStatus, handle.data, handle.onDone,
-                                  handle.digitalRec)) {
+                                  handle.digitalRec, handle.forcePrint)) {
             return;
         }
 
@@ -320,7 +319,8 @@ void txnResultHandle(TxnResultHandle handle) {
         LOG_TXN("TxnResult: displaying approved transaction");
 
         if (!showTransactionResult(handle.flowStatus, handle.data,
-                                   handle.onDone, handle.digitalRec)) {
+                                   handle.onDone, handle.digitalRec,
+                                   handle.forcePrint)) {
             showFailure("", handle.onDone);
         }
 
@@ -330,7 +330,7 @@ void txnResultHandle(TxnResultHandle handle) {
     if (handle.result == TXN_MGR_RESULT_FAILURE &&
         handle.step == TXN_STEP_SETTLEMENT) {
         if (!showTransactionResult(handle.flowStatus, handle.data,
-                                   handle.onDone, true)) {
+                                   handle.onDone, true, handle.forcePrint)) {
             showFailure("", handle.onDone);
         }
         return;

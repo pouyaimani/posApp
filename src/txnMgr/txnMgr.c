@@ -1221,7 +1221,8 @@ void complete(TxnMgrResult result, TxnMgrError err, TxnFlowStatus* status) {
             .digitalRec = mgr->config.txnFlowCfg->digitalReceipt,
             .data       = &mgr->data,
             .onDone     = done,
-            .store      = mgr->config.txnFlowCfg->needSettlement};
+            .store      = mgr->config.txnFlowCfg->needSettlement,
+            .forcePrint = mgr->config.txnFlowCfg->forcePrint};
         txnResultHandle(resHandle);
         return;
     }

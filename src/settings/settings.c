@@ -40,7 +40,7 @@ static TxnTraceInfo __txnTraceInfo;
 #define DEFAULT_FIXED_AMNT_COEF      "0"
 #define DEFAULT_AMNT_LIST_CNT        "0"
 #define DEFAULT_SSL_EN               "0"
-#define DEFAULT_MAIN_SERVER_ID       "0"
+#define DEFAULT_MAIN_SERVER_ID       "8"
 #define DEFAULT_TMS_ID               "0"
 #define DEFAULT_MERCHANT_PIN         MERCHANT_DEFAULT_PIN
 #define DEFAULT_BALANCE_INQUIRY_WAGE "1800"

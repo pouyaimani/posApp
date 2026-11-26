@@ -106,6 +106,8 @@ typedef struct {
 
     bool digitalReceipt;
 
+    bool forcePrint;
+
 } TxnFlowConfig;
 
 /* ================= Runtime ================= */
