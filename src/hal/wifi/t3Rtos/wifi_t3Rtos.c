@@ -144,18 +144,44 @@ static WifiErr_t close(Wifi* wifi) {
     return translateSdkErr(sdkWifiClose());
 }
 
+static void releaseScanBuffer(void) {
+    if (apinfo != NULL) {
+        MEM_FREE(apinfo);
+        apinfo = NULL;
+    }
+}
+
 static WifiErr_t startScan(Wifi* wifi) {
-    wifi->scanSt = WIFI_SCAN_FAILED;
-    if (apinfo == NULL)
-        apinfo = MEM_ALLOC(sizeof(WifiAPInfo) * LEN_WIFI_AP_LIST);
+    LOG_TRACE("WiFi HAL: starting scan");
+
+    if (apinfo != NULL) {
+        LOG_ERROR("WiFi HAL: previous scan still owns buffer");
+        return WIFI_ERR_NOK;
+    }
+
+    wifi->scanSt      = WIFI_SCAN_FAILED;
+    wifi->apList.size = 0u;
+
+    apinfo = MEM_ALLOC(sizeof(WifiAPInfo) * LEN_WIFI_AP_LIST);
+
+    if (apinfo == NULL) {
+        LOG_ERROR("WiFi HAL: scan buffer allocation failed");
+        return WIFI_ERR_NOK;
+    }
+
     WifiErr_t err =
         translateSdkErr(sdkWifiStartScanAP(apinfo, LEN_WIFI_AP_LIST));
+
     if (err != WIFI_ERR_OK) {
-        if (apinfo)
-            MEM_FREE(apinfo);
+        LOG_ERROR("WiFi HAL: sdkWifiStartScanAP failed=%d", (int)err);
+        releaseScanBuffer();
         return err;
     }
+
     wifi->scanSt = WIFI_SCAN_UNDER_PROCESS;
+
+    LOG_TRACE("WiFi HAL: scan started");
+
     return WIFI_ERR_OK;
 }
 
@@ -176,25 +202,61 @@ static WifiErr_t disconnect(Wifi* wifi) {
 }
 
 static WifiScanSt_t getScanStatus(Wifi* wifi) {
-    uint32_t            apNum = 0;
-    WIFI_SCAN_AP_STATUS st    = sdkWifiGetScanAPStatus(&apNum);
+    uint32_t apNum = 0u;
+
+    WIFI_SCAN_AP_STATUS st = sdkWifiGetScanAPStatus(&apNum);
+
     if (st == WIFI_SCAN_AP_ING) {
         wifi->scanSt = WIFI_SCAN_UNDER_PROCESS;
-    } else if (st == WIFI_SCAN_AP_SUCCESS && apNum > 0) {
+        return wifi->scanSt;
+    }
+
+    wifi->scanSt = WIFI_SCAN_FAILED;
+
+    if (st == WIFI_SCAN_AP_SUCCESS && apNum > 0u) {
+
+        if (apinfo == NULL) {
+            LOG_ERROR("WiFi HAL: scan complete but buffer is NULL");
+            wifi->apList.size = 0u;
+            return wifi->scanSt;
+        }
+
+        if (apNum > LEN_WIFI_AP_LIST) {
+            LOG_WARN("WiFi HAL: AP count exceeds capacity, count=%lu",
+                     (unsigned long)apNum);
+            apNum = LEN_WIFI_AP_LIST;
+        }
+
         int ret = sdkWifiGetScanApInfos(apinfo, &apNum);
+
         if (ret == SDK_WIFI_OK) {
-            wifi->scanSt = WIFI_SCAN_SUCCEED;
-            sortApInfo(apinfo, apNum);
+
+            if (apNum > LEN_WIFI_AP_LIST)
+                apNum = LEN_WIFI_AP_LIST;
+
+            sortApInfo(apinfo, (int)apNum);
             filterEmptySSID(apinfo, &apNum);
             copyWifiAp(wifi, apinfo, apNum);
+
+            wifi->scanSt = (apNum > 0u) ? WIFI_SCAN_SUCCEED : WIFI_SCAN_FAILED;
+
+            LOG_TRACE("WiFi HAL: scan result=%d, AP count=%lu",
+                      (int)wifi->scanSt, (unsigned long)apNum);
+
         } else {
-            wifi->scanSt = WIFI_SCAN_FAILED;
+            LOG_ERROR("WiFi HAL: cannot read scan results, ret=%d", ret);
+            wifi->apList.size = 0u;
         }
-        if (apinfo)
-            MEM_FREE(apinfo);
+
     } else {
-        wifi->scanSt = WIFI_SCAN_FAILED;
+        LOG_TRACE("WiFi HAL: scan unsuccessful, SDK status=%d, AP count=%lu",
+                  (int)st, (unsigned long)apNum);
+        wifi->apList.size = 0u;
     }
+
+    /* Always release the buffer after the terminal scan result. */
+    releaseScanBuffer();
+
     return wifi->scanSt;
 }
 
@@ -225,13 +287,21 @@ static WifiConnectSt_t getConnectStatus(Wifi* wifi) {
     }
 }
 
-/* Check whether the SDK reports Wi-Fi as disconnected. */
 static bool isDisconnected(Wifi* wifi) {
     VAR_UNUSED(wifi);
 
     WIFI_CONNECT_AP_STATUS st = sdkWifiGetConnectAPStatus();
 
-    return (int)st == WIFI_CONNECT_AP_ERR;
+    static int lastStatus = -1;
+
+    if (lastStatus != (int)st) {
+
+        LOG_TRACE("WiFi HAL: disconnect check, SDK status=%d", (int)st);
+
+        lastStatus = (int)st;
+    }
+
+    return st == WIFI_CONNECT_AP_ERR;
 }
 
 static WifiSigStrength_t getSignalStrength(Wifi* self) {

@@ -227,6 +227,9 @@ void wifiAutoPortHandleEvent(const WifiEvent* ev) {
 
     WifiAutoStage stage = ac->getStage();
 
+    LOG_TRACE("WiFi auto: event received, type=%d, stage=%d", (int)ev->type,
+              (int)stage);
+
     switch (ev->type) {
 
     case WIFI_EV_SCAN:
@@ -239,8 +242,12 @@ void wifiAutoPortHandleEvent(const WifiEvent* ev) {
         break;
 
     case WIFI_EV_DISCONNECT:
-        if (stage == WIFI_AUTO_WAIT_DISCONNECT)
+        LOG_TRACE("WiFi auto: disconnect event received");
+
+        if (stage == WIFI_AUTO_WAIT_DISCONNECT) {
+            LOG_TRACE("WiFi auto: forwarding disconnect completion");
             ac->onDisconnected();
+        }
         break;
 
     case WIFI_EV_CONNECT:

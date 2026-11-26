@@ -21,16 +21,87 @@ static void constructT3Rtos() {
 
 static WifiApList_t* getApList(Wifi* self) { return &self->apList; }
 
-static void checkWifiScanResult() {
+static WifiErr_t scanInBg() { return OOP_CALL(__wifi, hstartScan); }
+
+static void checkWifiScanResult(void) {
     WifiScanSt_t st = OOP_CALL(__wifi, hgetScanStatus);
-    if (st != WIFI_SCAN_UNDER_PROCESS) {
-        WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
-        RETURN_IF_NULL(ev, ;);
-        ev->type       = WIFI_EV_SCAN;
-        ev->scanStatus = st;
-        DISPATCH_EVENT(ev);
-        getEventloop()->unregisterChecker(checkWifiScanResult);
+
+    if (st == WIFI_SCAN_UNDER_PROCESS)
+        return;
+
+    WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
+
+    if (ev == NULL) {
+        LOG_ERROR("Wifi: cannot create scan event");
+        return;
     }
+
+    ev->type       = WIFI_EV_SCAN;
+    ev->scanStatus = st;
+
+    LOG_TRACE("Wifi: scan completed, status=%d, AP count=%u", (int)st,
+              (unsigned)__wifi->apList.size);
+
+    /* Critical: unregister BEFORE dispatch. */
+    getEventloop()->unregisterChecker(checkWifiScanResult);
+
+    DISPATCH_EVENT(ev);
+}
+
+static void checkWifiConnectResult(void) {
+    WifiConnectSt_t st = OOP_CALL(__wifi, getConnectStatus);
+
+    if (st == WIFI_CONNECT_UNDER_PROCESS)
+        return;
+
+    WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
+
+    if (ev == NULL) {
+        LOG_ERROR("Wifi: cannot create connect event");
+        return;
+    }
+
+    ev->type          = WIFI_EV_CONNECT;
+    ev->connectStatus = st;
+
+    LOG_TRACE("Wifi: connection completed, status=%d", (int)st);
+
+    /* Critical: unregister BEFORE dispatch. */
+    getEventloop()->unregisterChecker(checkWifiConnectResult);
+
+    DISPATCH_EVENT(ev);
+}
+
+static uint32_t disconnectPollCount = 0;
+
+static void checkWifiDisconnectResult(void) {
+    disconnectPollCount++;
+
+    if (disconnectPollCount == 1u || disconnectPollCount % 100u == 0u) {
+
+        LOG_TRACE("Wifi: disconnect checker running, polls=%lu",
+                  (unsigned long)disconnectPollCount);
+    }
+
+    bool disconnected = OOP_CALL(__wifi, isDisconnected);
+
+    if (!disconnected)
+        return;
+
+    LOG_TRACE("Wifi: disconnection confirmed");
+
+    WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
+
+    if (ev == NULL) {
+        LOG_ERROR("Wifi: cannot create disconnect event");
+        return;
+    }
+
+    ev->type = WIFI_EV_DISCONNECT;
+
+    getEventloop()->unregisterChecker(checkWifiDisconnectResult);
+
+    DISPATCH_EVENT(ev);
 }
 
 static WifiErr_t startScan(void) {
@@ -48,48 +119,6 @@ static WifiErr_t startScan(void) {
     getEventloop()->registerChecker(checkWifiScanResult);
 
     return WIFI_ERR_OK;
-}
-
-static WifiErr_t scanInBg() { return OOP_CALL(__wifi, hstartScan); }
-
-static void checkWifiConnectResult(void) {
-    WifiConnectSt_t st = OOP_CALL(__wifi, getConnectStatus);
-
-    if (st == WIFI_CONNECT_UNDER_PROCESS)
-        return;
-
-    WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
-    RETURN_IF_NULL(ev, ;);
-
-    ev->type          = WIFI_EV_CONNECT;
-    ev->connectStatus = st;
-
-    DISPATCH_EVENT(ev);
-
-    getEventloop()->unregisterChecker(checkWifiConnectResult);
-}
-
-static void checkWifiDisconnectResult(void) {
-    bool disconnected = OOP_CALL(__wifi, isDisconnected);
-
-    if (!disconnected)
-        return;
-
-    LOG_TRACE("Wifi: disconnection confirmed");
-
-    /* Stop polling before dispatching the event. */
-    getEventloop()->unregisterChecker(checkWifiDisconnectResult);
-
-    WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
-
-    if (ev == NULL) {
-        LOG_ERROR("Wifi: cannot create disconnect event");
-        return;
-    }
-
-    ev->type = WIFI_EV_DISCONNECT;
-
-    DISPATCH_EVENT(ev);
 }
 
 static WifiErr_t connect(WifiApInfo_t* apinfo, char* password) {
@@ -124,6 +153,8 @@ static WifiErr_t disconnect(void) {
      * as connection attempts.
      */
     getEventloop()->unregisterChecker(checkWifiConnectResult);
+
+    disconnectPollCount = 0u;
 
     getEventloop()->registerChecker(checkWifiDisconnectResult);
 

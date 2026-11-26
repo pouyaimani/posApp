@@ -284,6 +284,8 @@ static void WifiEnterPass(State* parent) {
 static Menu* wifiMenu = NULL;
 
 static void startManualWifiScan(State* state) {
+    LOG_TRACE("Manual WiFi: startManualWifiScan entered");
+
     Result_t res = network()->init(NET_ROUTE_WIFI);
 
     settings()->terminal.netRoute = NET_ROUTE_WIFI;
@@ -298,14 +300,24 @@ static void startManualWifiScan(State* state) {
 
     WifiScanSt_t scanSt = OOP_CALL(wifi(), hgetScanStatus);
 
-    if (scanSt == WIFI_SCAN_UNDER_PROCESS)
+    LOG_TRACE("Manual WiFi: current scan status=%d, AP count=%u", (int)scanSt,
+              (unsigned)wifi()->apList.size);
+
+    if (scanSt == WIFI_SCAN_UNDER_PROCESS) {
+        LOG_WARN("Manual WiFi: scan already in progress; "
+                 "waiting for existing completion event");
         return;
+    }
 
     if (scanSt == WIFI_SCAN_SUCCEED) {
+        LOG_TRACE("Manual WiFi: reusing existing scan status");
+
         WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
 
-        if (ev == NULL)
+        if (ev == NULL) {
+            LOG_ERROR("Manual WiFi: unable to create scan event");
             return;
+        }
 
         ev->type       = WIFI_EV_SCAN;
         ev->scanStatus = WIFI_SCAN_SUCCEED;
@@ -314,11 +326,18 @@ static void startManualWifiScan(State* state) {
         return;
     }
 
-    if (wifi()->startScan() != WIFI_ERR_OK) {
+    LOG_TRACE("Manual WiFi: requesting a new scan");
+
+    WifiErr_t err = wifi()->startScan();
+    if (err != WIFI_ERR_OK) {
+        LOG_ERROR("Manual WiFi: startScan failed, err=%d", (int)err);
         infoMgrsetCommon(state->parent, state->parent);
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
+        return;
     }
+
+    LOG_TRACE("Manual WiFi: new scan request accepted");
 }
 
 STATE_DEF_ENTER(WifiScan) {
@@ -386,8 +405,15 @@ STATE_DEF_HANDLE(WifiScan, KeypadEvent) {
 }
 
 STATE_DEF_HANDLE(WifiScan, WifiEvent) {
-    if (manualWifiWaiting) {
+    LOG_TRACE("Manual WiFi: event type=%d, waiting=%d, AP count=%u",
+              (int)ev->type, (int)manualWifiWaiting,
+              (unsigned)wifi()->apList.size);
 
+    if (ev->type == WIFI_EV_SCAN) {
+        LOG_TRACE("Manual WiFi: scan event status=%d", (int)ev->scanStatus);
+    }
+
+    if (manualWifiWaiting) {
         WifiAutoConnector* ac = wifiAutoConnector();
 
         if (!ac->canHandoff()) {
@@ -396,36 +422,87 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
             return;
         }
 
-        LOG_TRACE("Manual WiFi: automatic operation completed");
-
         manualWifiWaiting = false;
+        LOG_TRACE("Manual WiFi: auto operation completed, event type=%d",
+                  (int)ev->type);
 
-        startManualWifiScan(state);
+        if (ev->type == WIFI_EV_SCAN) {
+            /*
+             * The automatic scan completed while manual selection waited.
+             * Its AP list is already in wifi()->apList.
+             * Let the scan-result handler below inspect that list.
+             */
+            LOG_TRACE("Manual WiFi: reusing auto scan, status=%d, AP count=%u",
+                      (int)ev->scanStatus, (unsigned)wifi()->apList.size);
+        } else {
+            /*
+             * The automatic disconnect/connect completed.
+             * We still need a scan result to populate the manual menu.
+             */
+            LOG_TRACE("Manual WiFi: handoff after non-scan event, "
+                      "starting manual scan");
+            startManualWifiScan(state);
+            return;
+        }
+    }
+
+    if (ev->type != WIFI_EV_SCAN) {
+        LOG_TRACE("Manual WiFi: ignoring non-scan event type=%d",
+                  (int)ev->type);
         return;
     }
 
-    /* Ignore events unrelated to manual scanning. */
-    if (ev->type != WIFI_EV_SCAN)
-        return;
-
     if (ev->scanStatus == WIFI_SCAN_SUCCEED) {
+        uint16_t count = wifi()->apList.size;
+
+        LOG_TRACE("Manual WiFi: scan succeeded, AP count=%u", (unsigned)count);
+
+        if (count == 0u) {
+            LOG_WARN("Manual WiFi: scan succeeded but AP list is empty");
+            infoMgrsetCommon(state->parent, state->parent);
+            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                           phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
+            return;
+        }
+
+        if (wifiMenu != NULL) {
+            LOG_WARN("Manual WiFi: AP menu already exists, ignoring scan");
+            return;
+        }
+
         wifiMenu = MEM_ALLOC(sizeof(*wifiMenu));
+        if (wifiMenu == NULL) {
+            LOG_ERROR("Manual WiFi: AP menu allocation failed");
+            infoMgrsetCommon(state->parent, state->parent);
+            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                           phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
+            return;
+        }
+
         ui_menu_create(wifiMenu, disp()->screen, phraseGetDef(PHRASE_WIFI));
-        LOG_TRACE("wifi()->apList.size = %d", wifi()->apList.size);
-        for (uint8_t i = 0; i < wifi()->apList.size; i++) {
+
+        for (uint16_t i = 0; i < count; i++) {
             DEFINE_STRING(safeSsid, 64);
             normalizeSsid(wifi()->apList.list[i].essid,
                           sizeof(wifi()->apList.list[i].essid), safeSsid,
                           sizeof(safeSsid));
+            LOG_TRACE("Manual WiFi: adding AP menu item index=%u", (unsigned)i);
             ui_menu_addItem(wifiMenu, safeSsid, LV_TEXT_ALIGN_RIGHT,
                             wifiEnterPass, NULL, NULL);
         }
+
+        LOG_TRACE("Manual WiFi: displaying AP menu, count=%u", (unsigned)count);
+
         HIDE_INFO();
         ui_menu_show(wifiMenu);
     } else if (ev->scanStatus == WIFI_SCAN_FAILED) {
+        LOG_ERROR("Manual WiFi: scan failed");
         infoMgrsetCommon(state->parent, state->parent);
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
+    } else {
+        LOG_TRACE("Manual WiFi: scan event is not terminal, status=%d",
+                  (int)ev->scanStatus);
     }
 }
 
