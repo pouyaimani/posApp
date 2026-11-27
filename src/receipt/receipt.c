@@ -139,7 +139,7 @@ static uint16_t measure_text_height(const char* txt, int width,
                                     const lv_font_t* font) {
     lv_point_t size = {0};
 
-    lv_text_get_size(&size, txt, font, 0, 0, width, LV_TEXT_FLAG_FIT);
+    lv_text_get_size(&size, txt, font, 0, 0, width, LV_TEXT_FLAG_NONE);
 
     return size.y;
 }
@@ -202,113 +202,175 @@ static int8_t addText(Receipt* r, RecFont_t font, int count,
     }
     lv_canvas_finish_layer(r->canvas, &layer);
     r->height += height;
+
+    r->lastWasTable = false;
+
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("addText process time = %u ms", elapsed);
     return ERR_OK;
 }
 
+#define TABLE_PAD_X 2
+#define TABLE_PAD_Y 1
+
 static int8_t addTable(Receipt* r, RecFont_t font, int count,
                        const RecColumn_t* cols) {
-    RETURN_VALUE_IF_NULL(r, ;, ERR_BAD_PARAMETER);
-    RETURN_VALUE_IF_NULL(r->buf, ;, ERR_BAD_PARAMETER);
-    RETURN_VALUE_IF_NULL(r->canvas, ;, ERR_BAD_PARAMETER);
-    // uint32_t tick = OOP_CALL(sys(), getTick);
-    if (count > MAX_CULOMN_CNT) {
-        LOG_ERROR("Too many columns");
-        count = MAX_CULOMN_CNT;
-    }
-    RETURN_VALUE_IF_NOT(count == 0, false, ;, ERR_NOK);
-    RETURN_VALUE_IF_NULL(cols, ;, ERR_NOK);
+    if (!r || !r->buf || !r->canvas || !cols)
+        return ERR_BAD_PARAMETER;
+
+    if (count <= 0 || count > MAX_CULOMN_CNT)
+        return ERR_BAD_PARAMETER;
+
+    const lv_font_t* lvFont = font == REC_FONT_REGULAR ? &FONT_16 : &FONT_20;
 
     uint32_t totalWeight = 0;
 
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < count; i++)
         totalWeight += cols[i].weight;
-    }
 
-    if (totalWeight == 0) {
+    if (totalWeight == 0)
         return ERR_BAD_PARAMETER;
-    }
 
-    int      x     = 0;
-    uint16_t max_h = 0;
+    /*
+     * Calculate column widths once.
+     */
+    uint16_t colWidth[MAX_CULOMN_CNT];
+    int      remaining = PRINTER_WIDTH_PIX;
 
-    lv_font_t* lvFont = font == REC_FONT_REGULAR ? &FONT_16 : &FONT_20;
-
-    // Calculate row height
     for (int i = 0; i < count; i++) {
-        uint32_t w = (PRINTER_WIDTH_PIX / totalWeight) * cols[i].weight;
-        RETURN_VALUE_IF_NOT(safe_shape(cols[i].src, r->shaped[i], SHAPED_MAX),
-                            ERR_OK,
-                            ;, ERR_NOK);
-        uint16_t h = measure_text_height(r->shaped[i], w - 4, lvFont);
-        if (h > max_h)
-            max_h = h;
+        int w = (i == count - 1)
+                    ? remaining
+                    : (PRINTER_WIDTH_PIX * cols[i].weight) / totalWeight;
+
+        if (w <= TABLE_PAD_X * 2)
+            return ERR_BAD_PARAMETER;
+
+        colWidth[i] = (uint16_t)w;
+        remaining -= w;
     }
 
-    // Add some padding
-    // TODO: add pading based on font
-    max_h += VERTICAL_LINE_TEXT_SPACE;
+    /*
+     * Shape text and calculate required height.
+     */
+    uint16_t maxTextHeight = lv_font_get_line_height(lvFont);
 
-    // Flush if needed
-    RETURN_VALUE_IF_NOT(flushIfNeeded(r, max_h), true, ;, ERR_NOK);
+    for (int i = 0; i < count; i++) {
+        if (!cols[i].src)
+            return ERR_BAD_PARAMETER;
 
-    // Start drawing
+        if (safe_shape(cols[i].src, r->shaped[i], SHAPED_MAX) != ERR_OK)
+            return ERR_NOK;
+
+        uint16_t h = measure_text_height(r->shaped[i],
+                                         colWidth[i] - TABLE_PAD_X * 2, lvFont);
+
+        if (h > maxTextHeight)
+            maxTextHeight = h;
+    }
+
+    /*
+     * Draw top border only for the first row.
+     * Consecutive rows share the previous bottom border.
+     */
+    bool drawTop = !r->lastWasTable;
+
+    /*
+     * Reserve:
+     * optional top border + padding +
+     * text + padding + bottom border.
+     */
+    uint32_t requiredHeight =
+        (drawTop ? 1U : 0U) + TABLE_PAD_Y + maxTextHeight + TABLE_PAD_Y + 1U;
+
+    if (requiredHeight > UINT16_MAX)
+        return ERR_BAD_PARAMETER;
+
+    uint16_t rowHeight = (uint16_t)requiredHeight;
+
+    if (!flushIfNeeded(r, rowHeight))
+        return ERR_NOK;
+
+    /*
+     * Initialize drawing.
+     */
     lv_layer_t layer;
     lv_canvas_init_layer(r->canvas, &layer);
 
-    int row_y1 = r->height;
-    int row_y2 = r->height + max_h - 1;
+    int rowTop    = r->height;
+    int rowBottom = rowTop + rowHeight - 1;
 
-    // --- Draw outer horizontal lines ---
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
     line.color = lv_color_black();
     line.width = 1;
 
-    // Top border
+    /*
+     * Top border only when beginning a table.
+     */
+    if (drawTop) {
+        line.p1.x = 0;
+        line.p1.y = rowTop;
+        line.p2.x = PRINTER_WIDTH_PIX - 1;
+        line.p2.y = rowTop;
+
+        lv_draw_line(&layer, &line);
+    }
+
+    /*
+     * Bottom border for every row.
+     * This is the separator for the next row.
+     */
     line.p1.x = 0;
-    line.p1.y = row_y1;
+    line.p1.y = rowBottom;
     line.p2.x = PRINTER_WIDTH_PIX - 1;
-    line.p2.y = row_y1;
+    line.p2.y = rowBottom;
+
     lv_draw_line(&layer, &line);
 
-    // Bottom border
-    line.p1.y = row_y2;
-    line.p2.y = row_y2;
-    lv_draw_line(&layer, &line);
+    /*
+     * Text begins after optional top border
+     * and vertical padding.
+     */
+    int textY = rowTop + (drawTop ? 1 : 0) + TABLE_PAD_Y;
 
-    // Draw vertical lines + text ---
-    x = 0;
+    /*
+     * Draw column separators and text.
+     */
+    int x = 0;
+
     for (int i = 0; i < count; i++) {
-        uint32_t w = (PRINTER_WIDTH_PIX * cols[i].weight) / totalWeight;
+        int w = colWidth[i];
 
-        // Draw vertical line (left border + separators)
+        // Left border / separator
         line.p1.x = x;
-        line.p1.y = row_y1;
+        line.p1.y = rowTop;
         line.p2.x = x;
-        line.p2.y = row_y2;
+        line.p2.y = rowBottom;
+
         lv_draw_line(&layer, &line);
 
-        // Draw text (with padding)
-        draw_text_line(&layer, x + 2, r->height, w - 4, max_h, r->shaped[i],
-                       cols[i].align, lvFont);
+        // Column content
+        draw_text_line(&layer, x + TABLE_PAD_X, textY, w - TABLE_PAD_X * 2,
+                       maxTextHeight, r->shaped[i], cols[i].align, lvFont);
 
         x += w;
     }
 
-    // Rightmost border
+    /*
+     * Right border.
+     */
     line.p1.x = PRINTER_WIDTH_PIX - 1;
-    line.p1.y = row_y1;
+    line.p1.y = rowTop;
     line.p2.x = PRINTER_WIDTH_PIX - 1;
-    line.p2.y = row_y2;
+    line.p2.y = rowBottom;
+
     lv_draw_line(&layer, &line);
 
     lv_canvas_finish_layer(r->canvas, &layer);
 
-    r->height += max_h;
-    // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
-    // LOG_DEBUG("addTable process time = %u ms", elapsed);
+    r->height += rowHeight;
+    r->lastWasTable = true;
+
     return ERR_OK;
 }
 
@@ -420,6 +482,9 @@ static int8_t addImage(Receipt* r, int count, const RecColumn_t* cols) {
     lv_canvas_finish_layer(r->canvas, &layer);
 
     r->height += maxHeight;
+
+    r->lastWasTable = false;
+
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("addImage process time = %u ms", elapsed);
     return ERR_OK;
@@ -543,6 +608,9 @@ static int8_t addSpace(Receipt* r, uint16_t h) {
     RETURN_VALUE_IF_NOT(flushIfNeeded(r, h), true, ;, ERR_NOK);
     // uint32_t tick = OOP_CALL(sys(), getTick);
     r->height += h;
+
+    r->lastWasTable = false;
+
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("addSpace process time = %u ms", elapsed);
     return ERR_OK;
@@ -613,6 +681,8 @@ static int8_t addHighlightedText(Receipt* r, const char* text, RecFont_t font,
     lv_canvas_finish_layer(r->canvas, &layer);
 
     r->height += height;
+
+    r->lastWasTable = false;
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("addHighlightedText process time = %u ms", elapsed);
     return ERR_OK;
@@ -691,6 +761,9 @@ static int8_t addLineHorizontal(Receipt* r, uint16_t thickness,
     lv_canvas_finish_layer(r->canvas, &layer);
 
     r->height += total_h;
+
+    r->lastWasTable = false;
+
     // uint32_t elapsed = OOP_CALL(sys(), getTick) - tick;
     // LOG_DEBUG("addLineHorizontal process time = %u ms", elapsed);
     return ERR_OK;
@@ -705,6 +778,7 @@ static int8_t addFooter(Receipt* r) {
     addLineHorizontal(r, 3, 10, 10);
 
     RecColumn_t row1[] = {{ICON_EOP, LV_ALIGN_CENTER, 1}};
+
     return addImage(r, 1, row1);
 }
 
@@ -715,6 +789,7 @@ static void destroyReceipt(Receipt* r) {
         LV_DELETE(r->canvas);
         r->canvas = NULL;
     }
+    r->lastWasTable = false;
     // if (r->buf) {
     //     MEM_FREE(r->buf);
     //     r->buf = NULL;
@@ -757,11 +832,14 @@ OOP_CTOR(Receipt) {
 
     RETURN_IF_NOT(printer()->init(), PRNT_ERR_OK, ;);
 
-    self->maxHeight = MAX_HEIGHT;
-    self->height    = 0;
-    self->width     = PRINTER_WIDTH_PIX;
+    self->maxHeight    = MAX_HEIGHT;
+    self->height       = 0;
+    self->width        = PRINTER_WIDTH_PIX;
+    self->lastWasTable = false;
 
-    CALL_ONCE(allocBuffer(););
+    if (!isMemInited) {
+        allocBuffer();
+    }
 
     if (!isMemInited) {
         LOG_ERROR("Receipt: error in allocating memory for buffer.");

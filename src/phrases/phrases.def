@@ -502,7 +502,7 @@ X(PHRASE_TXN                            ,   "تراکنش"                      
 )
 X(PHRASE_COUNT                          ,   "تعداد"                         ,   "Count"
 )
-X(PHRASE_TO_RIAL                        ,   "مبغ به ریال"                   ,   "to Rial"
+X(PHRASE_TO_RIAL                        ,   "مبلغ به ریال"                   ,   "to Rial"
 )
 X(PHRASE_DETAILED_TXN                   ,   "ریزتراکنش"                     ,   ""
 )

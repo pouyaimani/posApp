@@ -47,6 +47,7 @@ OOP_CLASS(Receipt) {
     lv_obj_t*     canvas;
     uint8_t*      bitmap;
     char          shaped[MAX_CULOMN_CNT][128];
+    bool          lastWasTable;
 };
 
 int8_t createReceipt(Receipt* receipt);
