@@ -22,7 +22,7 @@ typedef enum Key_t {
     KEY_CLEAR,
     KEY_ALPHA,
     KEY_FUNCTION,
-    KEY_POWER
+    KEY_POWER_LONG
 } Key_t;
 
 typedef enum { KEY_STATE_PRESSED = 0, KEY_STATE_RELEASED } KeyState_t;

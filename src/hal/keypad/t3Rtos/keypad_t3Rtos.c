@@ -44,7 +44,7 @@ static Key_t sdk_key_to_key(SDK_KEY_VALUE sdk_key) {
     case KEY_VALUE_FUNCTION:
         return KEY_FUNCTION;
     case KEY_VALUE_POWER:
-        return KEY_POWER;
+        return KEY_POWER_LONG;
 
     default:
         return KEY_NONE;

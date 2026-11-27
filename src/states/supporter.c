@@ -32,18 +32,19 @@ static void onCustomer(int idx, void* userData) {
     SM_GOTO(getState(STATE_ID_CARD_HOLDER));
 }
 
-static poweroff(void* arg) {
+static void poweroff(void* arg) {
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_POWERING_OFF), "");
     infoPage()->forceUpdate();
     OOP_CALL(sys(), powerOff);
 }
 
-static void onExit(int idx, void* userData) {
+void onPoweroff(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
-    GOTO_DIAL(STATE_SUPPORTER, STATE_SUPPORTER, phraseGetDef(PHRASE_WANNA_EXIT),
-              "", poweroff, NULL);
+    GOTO_DIAL(STATE_IDLE, STATE_IDLE, phraseGetDef(PHRASE_WANNA_EXIT), "",
+              poweroff, NULL);
 }
+
 void enterMerchantPin();
 
 static void supporterMenuCb(uint16_t idx, void* userData) {
@@ -145,7 +146,7 @@ STATE_DEF_ENTER(Supporter) {
     ui_menu_addItem(menu, phraseGetDef(PHRASE_SUPERVISOR), LV_TEXT_ALIGN_RIGHT,
                     NULL, onSupervisor, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_TURN_OFF), LV_TEXT_ALIGN_RIGHT,
-                    NULL, onExit, NULL);
+                    NULL, onPoweroff, NULL);
     menuMgr()->run(menu, STATE_IDLE, &menuCfgBack2idleOBC);
 }
 

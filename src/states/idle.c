@@ -174,6 +174,10 @@ static void goToLatestPrint() {
     getMerchantPin(KEY_DOWN);
 }
 
+void onPoweroff(int idx, void* userData);
+
+static void poweroff() { onPoweroff(0, NULL); }
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
     {KEY_1, NULL},
@@ -191,6 +195,7 @@ static const KeyHandler keyHandler[] = {
     {KEY_FUNCTION, go2Supporter},
     {KEY_UP, goToSettings},
     {KEY_DOWN, goToLatestPrint},
+    {KEY_POWER_LONG, poweroff},
 };
 
 static void cellAutoConnect() {
