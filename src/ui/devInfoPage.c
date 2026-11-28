@@ -69,24 +69,50 @@ lv_obj_t* uiRowMenu(lv_obj_t* parent) {
     return main;
 }
 
+void getSimOpNameImsi(int op, char* out, size_t size) {
+    Phrases_t phrase;
+    switch (op) {
+    case 11:
+        phrase = PHRASE_SIM_OP_MCI;
+        break;
+    case 35:
+        phrase = PHRASE_SIM_OP_MTN;
+        break;
+    case 20:
+        phrase = PHRASE_SIM_OP_RIGHTEL;
+        break;
+    case 8:
+        phrase = PHRASE_SIM_OP_SHTL;
+        break;
+    default:
+        phrase = PHRASE_NKN_OPERATOR;
+    }
+    memset(out, 0, size);
+    snprintf(out, size, "%s", phraseGetDef(phrase));
+}
+
 static void getOperatorDsc(char* op, size_t size) {
     static char* current = NULL;
     if (OOP_CALL(cellular(), getSimStatus) != SIM_STATUS_OK) {
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
+        LOG_TRACE("Simcard status error.");
         return;
     }
     CellSimInfo simInfo;
     if (OOP_CALL(cellular(), getSimInfo, &simInfo) != CELL_ERR_OK) {
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
+        LOG_TRACE("get Simcard info error.");
         return;
     }
     Phrases_t      phrase;
     static uint8_t prevOpt    = 0;
     char           opt[2 + 1] = {0};
     memcpy(opt, &simInfo.imsi[3], 2);
+    LOG_TRACE("simInfo.imsi = %s", simInfo.imsi);
     uint8_t opType;
     STRING_TO_U16(opt, &opType);
-    getSimOpName(opType, op, size);
+    LOG_TRACE("opt = %s, opType = %d", opt, opType);
+    getSimOpNameImsi(opType, op, size);
 }
 
 lv_obj_t* ui_dev_info_create() {

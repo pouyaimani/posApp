@@ -794,14 +794,14 @@ X(PHRASE_PRINT_MODEL            ,   "مدل چاپ"                    ,   ""
  * 
  **********************************************************************/
 
- X(PHRASE_SIM_OP_MCI      ,    "همراه اول"  ,   "mci"  
- )
-
- X(PHRASE_SIM_OP_MTN      ,    "ایرانسل"  ,   "mtn"  
- )
-
- X(PHRASE_SIM_OP_RIGHTEL      ,    "رایتل"  ,   "rightel"  
- )
+X(PHRASE_SIM_OP_MCI      ,    "همراه اول"  ,   "mci"  
+)
+X(PHRASE_SIM_OP_MTN      ,    "ایرانسل"  ,   "mtn"  
+)
+X(PHRASE_SIM_OP_RIGHTEL      ,    "رایتل"  ,   "rightel"  
+)
+X(PHRASE_SIM_OP_SHTL      ,    "شاتل"  ,   "rightel"  
+)
 
 /**********************************************************************
  *
