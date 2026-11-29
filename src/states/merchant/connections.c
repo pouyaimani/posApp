@@ -539,17 +539,12 @@ static void WifiScan(State* parent) {
 /******************** Cellular connect sub state **********************/
 
 STATE_DEF_ENTER(CellularLogin) {
-    Result_t res                  = network()->init(NET_ROUTE_CELLULAR);
-    settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
-    settings()->save();
-    if (res.err != ERR_DSC_OK) {
-        LOG_ERROR("Network init error = %d", res.err);
-    }
+    Result_t res = network()->init(NET_ROUTE_CELLULAR);
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTIING_2_NET),
               phraseGetDef(PHRASE_PLEASE_WAIT));
     OOP_CALL(cel, checkSimStatus);
     if (OOP_CALL(cel, getSimStatus) != SIM_STATUS_OK) {
-        infoMgrsetCommon(STATE_IDLE, STATE_IDLE);
+        infoMgrsetCommon(state->parent, state->parent);
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_ERR),
                        phraseGetDef(PHRASE_CHECK_SIM_STAT));
@@ -562,15 +557,16 @@ STATE_DEF_EXIT(CellularLogin) {}
 
 STATE_DEF_HANDLE(CellularLogin, CellEvent) {
     if (ev->pppSt == CELL_PPP_SUCESS) {
-        // Result_t res = network()->setRoute(NET_ROUTE_CELLULAR);
-        // if (res.err != ERR_DSC_OK) {
-        //     LOG_TRACE("Unable to set device route.");
-        //     infoMgr()->run(state->parent, state->parent, INFO_ERROR,
-        //               phraseGetDef(PHRASE_CONNECTION_ERR), "");
-        //     return;
-        // }
-        // settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
-        // settings()->save();
+        Result_t res = network()->setRoute(NET_ROUTE_CELLULAR);
+        if (res.err != ERR_DSC_OK) {
+            LOG_TRACE("Unable to set device route.");
+            infoMgrsetCommon(state->parent, state->parent);
+            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                           phraseGetDef(PHRASE_CONNECTION_ERR), "");
+            return;
+        }
+        settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
+        settings()->save();
         infoMgrsetCommon(state->parent, state->parent);
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");

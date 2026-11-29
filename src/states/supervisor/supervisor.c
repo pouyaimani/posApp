@@ -234,7 +234,10 @@ static void configuration();
 
 static void transactionDone(InfoResult res, void* arg) {
     TxnFlowStatus* status = (TxnFlowStatus*)arg;
+    LOG_TRACE("status->result  = %d , status->code = %d", status->result,
+              status->code);
     if (status->result == TXN_FLOW_SUCCESS && status->code == 0) {
+        LOG_TRACE("saving settings ...");
         settings()->save();
     }
     configuration();
