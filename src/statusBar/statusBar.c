@@ -87,9 +87,9 @@ static void updateTime() {
 }
 
 static void updateBatteryIcon() {
-    static char* current = NULL;
-    char*        icon    = NULL;
-    BatteryStat* bat     = OOP_CALL(sys(), getBatteryStatus);
+    static const void* current = NULL;
+    const void*        icon    = NULL;
+    BatteryStat*       bat     = OOP_CALL(sys(), getBatteryStatus);
     if (bat == NULL)
         return;
     if (bat->isCharging) {
@@ -115,10 +115,22 @@ static void updateBatteryIcon() {
     setIconIfChanged(batteryIcon, icon, &current);
 }
 
-static void updateWifiIcon() {
-    static char* current = NULL;
-    char*        icon    = NULL;
+static void updateWifiIcon(void) {
+    static const void* current = NULL;
+
+    if (!sys()->module.wifi) {
+        LV_HIDE(wifiIcon);
+        return;
+    }
+
+    LV_SHOW(wifiIcon);
+
+    const void* icon = ICON_WIFI_DISCONNECT;
+
     if (OOP_CALL(wifi(), getConnectStatus) == WIFI_CONNECT_SUCCEED) {
+        /* A connected interface with unknown RSSI is not disconnected. */
+        icon = ICON_WIFI_STRENGTH_0;
+
         switch (OOP_CALL(wifi(), getSignalStrength)) {
         case WIFI_SIGNAL_STRENGTH_0:
             icon = ICON_WIFI_STRENGTH_0;
@@ -135,64 +147,104 @@ static void updateWifiIcon() {
         default:
             break;
         }
-    } else {
-        icon = ICON_WIFI_DISCONNECT;
     }
+
     setIconIfChanged(wifiIcon, icon, &current);
 }
 
-static void updateOperatorDsc() {
-    static char* current = NULL;
-    if (OOP_CALL(cellular(), getSimStatus) != SIM_STATUS_OK) {
-        setTextIfChanged(operator, "NoSim");
-        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
-        return;
+/* Retain the application's existing operator-code mapping. */
+static const char* getOperatorName(Cellular* cel) {
+    CellSimInfo simInfo = {0};
+
+    if (OOP_CALL(cel, getSimInfo, &simInfo) != CELL_ERR_OK)
+        return "NKN";
+
+    /* IMSI: three-digit MCC followed by the operator's MNC.
+     * This application uses the existing two-digit MNC mapping.
+     * Validate the prefix and avoid writing a U16 into a U8 buffer.
+     */
+    for (size_t i = 0; i < 5; ++i) {
+        if (simInfo.imsi[i] < '0' || simInfo.imsi[i] > '9')
+            return "NKN";
     }
-    CellSimInfo simInfo;
-    if (OOP_CALL(cellular(), getSimInfo, &simInfo) != CELL_ERR_OK) {
-        setTextIfChanged(operator, "NKN");
-        return;
-    }
-    static uint8_t prevOpt    = 0;
-    char           opt[2 + 1] = {0};
-    memcpy(opt, &simInfo.imsi[3], 2);
-    uint8_t opType;
-    STRING_TO_U16(opt, &opType);
-    if (prevOpt == opType)
-        return;
+
+    unsigned opType = (unsigned)(simInfo.imsi[3] - '0') * 10U +
+                      (unsigned)(simInfo.imsi[4] - '0');
+
     switch (opType) {
     case 11:
-        LV_SET_TEXT(operator, "MCI");
-        break;
+        return "MCI";
     case 35:
-        LV_SET_TEXT(operator, "MTN");
-        break;
+        return "MTN";
     case 20:
-        LV_SET_TEXT(operator, "RTL");
-        break;
+        return "RTL";
     case 8:
-        LV_SET_TEXT(operator, "STL");
-        break;
+        return "STL";
     default:
-        LV_SET_TEXT(operator, "NKN");
+        return "NKN";
     }
-    prevOpt = opType;
 }
 
-static void updateCellIcon() {
-    static char* current = NULL;
-    char*        icon    = NULL;
-    if (OOP_CALL(cellular(), getSimStatus) != SIM_STATUS_OK) {
-        icon = ICON_CELL_DISCONNECT;
-        setIconIfChanged(cellularIcon, icon, &current);
+/* One cellular refresh, one icon cache, one active-slot SIM query.
+ * This function is read-only with respect to the modem. It never opens,
+ * closes, selects a SIM or initiates PPP.
+ */
+static void updateCellularStatus(void) {
+    static const void* current = NULL;
+
+    if (!sys()->module.gprs) {
+        LV_HIDE(cellularIcon);
+        LV_HIDE(operator);
         return;
     }
-    if (OOP_CALL(cellular(), getPPPstatus) != CELL_PPP_SUCESS) {
-        icon = ICON_CELL_DISCONNECT;
-        setIconIfChanged(cellularIcon, icon, &current);
-        return;
+
+    LV_SHOW(cellularIcon);
+    LV_SHOW(operator);
+
+    Cellular*   cel  = cellular();
+    const void* icon = ICON_CELL_DISCONNECT;
+    const char* name = "NKN";
+
+    if (cel == NULL)
+        goto render;
+
+    /* Requires the generic Cellular method also used by Idle.
+     * Do not issue SIM/operator queries while a PPP request is pending.
+     */
+    if (cel->isPPPLoginInProgress()) {
+        name = "Dial";
+        goto render;
     }
-    switch (OOP_CALL(cellular(), getSignalStrength)) {
+
+    CellPPPStatus_t ppp = OOP_CALL(cel, getPPPstatus);
+
+    if (ppp == CELL_PPP_DIALING) {
+        name = "Dial";
+        goto render;
+    }
+
+    SimCardSlot slot;
+
+    if (OOP_CALL(cel, getActiveSlot, &slot) != CELL_ERR_OK)
+        goto render;
+
+    if (OOP_CALL(cel, getSimStatus, slot) != SIM_STATUS_OK) {
+        /* SDK detection failure does not prove physical SIM absence. */
+        name = "SIM?";
+        goto render;
+    }
+
+    name = getOperatorName(cel);
+
+    if (ppp != CELL_PPP_SUCCESS)
+        goto render;
+
+    /* Use the lowest-bars asset if RSSI is unavailable but PPP is up.
+     * There is no separate unknown-signal asset in the supplied code.
+     */
+    icon = ICON_CELL_STRENGTH_0;
+
+    switch (OOP_CALL(cel, getSignalStrength)) {
     case CELL_SIGNAL_STRENGTH_0:
         icon = ICON_CELL_STRENGTH_0;
         break;
@@ -208,6 +260,9 @@ static void updateCellIcon() {
     default:
         break;
     }
+
+render:
+    setTextIfChanged(operator, name);
     setIconIfChanged(cellularIcon, icon, &current);
 }
 
@@ -225,7 +280,7 @@ static void showDateTime() {
 }
 
 static void updateVolume() {
-    static char* current = NULL;
+    static const void* current = NULL;
     if (settings()->terminal.devVolume > 0) {
         setIconIfChanged(soundIcon, ICON_SOUND_ON, &current);
     } else {
@@ -237,8 +292,7 @@ static void update() {
     updateDate();
     updateTime();
     updateBatteryIcon();
-    updateCellIcon();
-    updateOperatorDsc();
+    updateCellularStatus();
     updateWifiIcon();
     updateVolume();
     if (infoMode == STBAR_INFO_DATE_TIME) {
@@ -406,7 +460,7 @@ static void uiCreateIndicators(void) {
     uiStyleLabel(operator, LV_TEXT_ALIGN_LEFT);
     lv_obj_align(operator, LV_ALIGN_LEFT_MID, STBAR_OPERATOR_X,
                  STBAR_OPERATOR_Y);
-    LV_SET_TEXT(operator, "NoSim");
+    LV_SET_TEXT(operator, "NKN");
 
     cellularIcon = uiCreateImage(LV_ALIGN_LEFT_MID, STBAR_CELL_X, STBAR_CELL_Y);
 }

@@ -25,6 +25,7 @@ OOP_CLASS(Menu) {
     lv_obj_t* selector;
     lv_obj_t* checker;
     lv_obj_t* item[MENU_ITEM_MAX];
+    lv_obj_t* detail[MENU_ITEM_MAX];
     /* Icon label owned by item[i] for toggle rows; NULL for regular rows. */
     lv_obj_t*          toggleIcon[MENU_ITEM_MAX];
     State*             state[MENU_ITEM_MAX];
@@ -57,5 +58,12 @@ void   ui_menu_hide(Menu* menu);
 int    ui_menu_get_idx(Menu* menu);
 void   ui_menu_toggle(Menu* menu, int idx);
 bool   ui_menu_validate(const Menu* menu);
+
+void ui_menu_addItemWithDetail(Menu* menu, const char* text, const char* detail,
+                               State* state, MenuItemCallback_t cb,
+                               void* user_data);
+
+void ui_menu_set_item_detail(Menu* menu, int idx, const char* detail,
+                             lv_color_t color);
 
 #endif

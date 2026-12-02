@@ -21,15 +21,32 @@ typedef enum CellNeyType_t {
     CELL_NET_TYPE_INVALID
 } CellNeyType_t;
 
-typedef enum SimStatus_t {
-    SIM_STATUS_ERR,
+typedef enum {
+    SIM_STATUS_UNKNOWN = 0,
     SIM_STATUS_OK,
+    SIM_STATUS_NOT_PRESENT,
+    SIM_STATUS_ERR
 } SimStatus_t;
 
 OOP_CLASS(CellSimInfo) {
     char iccId[32 + 1];
     char imsi[32 + 1];
 };
+
+typedef enum SimCardSlot {
+    SIM_SLOT_1,
+    SIM_SLOT_2,
+    SIM_SLOT_3,
+    SIM_SLOT_ALL
+} SimCardSlot;
+
+typedef enum {
+    CELL_SIM_SWITCH_IDLE,
+    CELL_SIM_SWITCH_PENDING,
+    CELL_SIM_SWITCH_SUCCESS,
+    CELL_SIM_SWITCH_FAILURE,
+    CELL_SIM_SWITCH_TIMEOUT
+} CellSimSwitchStatus_t;
 
 OOP_DECLARE_CLASS(Cellular)
 
@@ -49,9 +66,9 @@ OOP_VTABLE(Cellular) {
     OOP_IMETHOD(CellErr_t, Cellular, ussdSetCharset, char*);
     OOP_IMETHOD(CellNeyType_t, Cellular, getNetType);
     OOP_IMETHOD(CellErr_t, Cellular, getSimInfo, CellSimInfo*);
-    OOP_IMETHOD(CellErr_t, Cellular, selectSim, uint8_t);
-    OOP_IMETHOD(SimStatus_t, Cellular, getSimStatus);
-    OOP_IMETHOD(void, Cellular, checkSimStatus);
+    OOP_IMETHOD(CellErr_t, Cellular, selectSim, SimCardSlot slot);
+    OOP_IMETHOD(SimStatus_t, Cellular, getSimStatus, SimCardSlot);
+    OOP_IMETHOD(CellErr_t, Cellular, getActiveSlot, SimCardSlot * slot);
     OOP_IMETHOD(int8_t, Cellular, getImei, char*, size_t size);
 };
 
@@ -59,6 +76,15 @@ OOP_CLASS(Cellular) {
     OOP_IMPLEMENTS(Cellular);
     OOP_METHOD(CellErr_t, startPPPlogin, const char*, const char*, const char*,
                const char*);
+    OOP_METHOD(SimStatus_t, getActiveSimStatus);
+    OOP_METHOD(bool, isPPPLoginInProgress);
+    OOP_METHOD(CellErr_t, selectSim, SimCardSlot);
+
+    OOP_METHOD(CellSimSwitchStatus_t, getSimSwitchStatus);
+
+    OOP_METHOD(bool, isSimSwitchInProgress);
+
+    OOP_METHOD(bool, isBusy);
     CellSimInfo simInfo;
 };
 

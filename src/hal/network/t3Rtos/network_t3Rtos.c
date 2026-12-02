@@ -6,39 +6,63 @@
 #include "sys/sys.h"
 #include "logger.h"
 
-static NetError_t init(Network* self) {}
+static NetError_t init(Network* self) {
+    VAR_UNUSED(self);
+    return NET_ERR_OK;
+}
 
 static NetRoute_t getRoute(Network* self) {
     VAR_UNUSED(self);
+
     SOCKET_ROUTE route = sdkNetGetRoute();
+
     switch (route) {
+
     case SOCKET_ROUTE_CELLULAR:
         return NET_ROUTE_CELLULAR;
+
     case SOCKET_ROUTE_WIFI:
         return NET_ROUTE_WIFI;
+
     case SOCKET_ROUTE_ETH:
         return NET_ROUTE_ETH;
+
+    default:
+        LOG_ERROR("Network: invalid SDK route=%d", (int)route);
+
+        return NET_ROUTE_INVALID;
     }
 }
 
 static NetError_t setRoute(Network* self, NetRoute_t route) {
     VAR_UNUSED(self);
-    LOG_TRACE("Network: setting route to %d", route);
+
     SOCKET_ROUTE sdkRoute;
+
     switch (route) {
+
     case NET_ROUTE_CELLULAR:
         sdkRoute = SOCKET_ROUTE_CELLULAR;
         break;
+
     case NET_ROUTE_WIFI:
         sdkRoute = SOCKET_ROUTE_WIFI;
         break;
+
     case NET_ROUTE_ETH:
-        sdkRoute = SOCKET_ROUTE_CELLULAR;
+        sdkRoute = SOCKET_ROUTE_ETH;
         break;
+
     default:
         return NET_ERR_INPUT_ERR;
     }
+
+    LOG_TRACE("Network: sdkNetSetRoute BEGIN, route=%d", (int)sdkRoute);
+
     int ret = sdkNetSetRoute(sdkRoute);
+
+    LOG_TRACE("Network: sdkNetSetRoute END, ret=%d", ret);
+
     return ret == SDK_NET_OK ? NET_ERR_OK : NET_ERR_INPUT_ERR;
 }
 

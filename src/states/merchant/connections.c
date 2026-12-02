@@ -18,15 +18,25 @@
 #include "wifiMgr/wifiPwdMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
 
+static const SimCardSlot simSlots[] = {SIM_SLOT_1, SIM_SLOT_2};
+
+static const Phrases_t simPhrase[] = {PHRASE_FIRST_SIM, PHRASE_SEC_SIM};
+
+#define SIM_MENU_SLOT_COUNT (sizeof(simSlots) / sizeof(simSlots[0]))
+
 static Cellular* cel;
 static Network*  net;
 static SubState* wifiScan;
 static SubState* wifiConnect;
 static SubState* wifiEnterPass;
 
+static SubState* connections;
+
 static SubState* cellularLogin;
 
 WifiApInfo_t* selectedAp;
+
+static Menu* menu;
 
 static bool manualWifiWaiting = false;
 
@@ -538,110 +548,389 @@ static void WifiScan(State* parent) {
 
 /******************** Cellular connect sub state **********************/
 
-STATE_DEF_ENTER(CellularLogin) {
-    Result_t res = network()->init(NET_ROUTE_CELLULAR);
-    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTIING_2_NET),
-              phraseGetDef(PHRASE_PLEASE_WAIT));
-    OOP_CALL(cel, checkSimStatus);
-    if (OOP_CALL(cel, getSimStatus) != SIM_STATUS_OK) {
-        infoMgrsetCommon(state->parent, state->parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_ERR),
-                       phraseGetDef(PHRASE_CHECK_SIM_STAT));
+static void showCellularError(const char* detail) {
+    infoMgrsetCommon(connections, connections);
+
+    infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                   phraseGetDef(PHRASE_CONNECTION_ERR),
+                   detail != NULL ? detail : "");
+}
+
+static void onSelectingSim(uint16_t idx, void* userData) {
+    VAR_UNUSED(userData);
+
+    if (idx >= SIM_MENU_SLOT_COUNT || idx >= DEV_SIM_SLOT_NUM) {
+        LOG_ERROR("Cellular: invalid SIM menu index=%u", (unsigned)idx);
         return;
     }
-    cel->startPPPlogin(NULL, NULL, NULL, NULL);
-}
 
-STATE_DEF_EXIT(CellularLogin) {}
+    SimCardSlot slot = simSlots[idx];
 
-STATE_DEF_HANDLE(CellularLogin, CellEvent) {
-    if (ev->pppSt == CELL_PPP_SUCESS) {
+    LOG_TRACE("Cellular: SIM selection requested, slot=%d", (int)slot);
+
+    if (OOP_CALL(network(), getRoute) != NET_ROUTE_CELLULAR) {
+
         Result_t res = network()->setRoute(NET_ROUTE_CELLULAR);
+
         if (res.err != ERR_DSC_OK) {
-            LOG_TRACE("Unable to set device route.");
-            infoMgrsetCommon(state->parent, state->parent);
-            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                           phraseGetDef(PHRASE_CONNECTION_ERR), "");
+
+            LOG_ERROR("Cellular: setRoute failed, err=%d", (int)res.err);
+
+            showCellularError(NULL);
             return;
         }
-        settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
-        settings()->save();
+
+    } else {
+
+        LOG_CELL("Cellular: route already configured");
+    }
+
+    /*
+     * Configured route is independent of
+     * the actual cellular connection.
+     */
+    settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
+    settings()->save();
+
+    /* Select SIM slot. */
+    CellErr_t err = cel->selectSim(slot);
+
+    switch (err) {
+
+    case CELL_ERR_OK:
+    case CELL_ERR_PENDING:
+
+        SM_GOTO(cellularLogin);
+        break;
+
+    default:
+
+        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
+
+        break;
+    }
+
+    /* Verify that the requested slot is actually active. */
+    SimCardSlot activeSlot;
+
+    err = OOP_CALL(cel, getActiveSlot, &activeSlot);
+
+    if (err != CELL_ERR_OK || activeSlot != slot) {
+        LOG_ERROR("Cellular: unable to verify selected SIM");
+
+        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
+        return;
+    }
+
+    /* Query SIM status directly using the new HAL interface. */
+    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, slot);
+
+    if (simStatus != SIM_STATUS_OK) {
+        LOG_ERROR("Cellular: SIM validation failed, "
+                  "slot=%d, status=%d",
+                  (int)slot, (int)simStatus);
+
+        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
+        return;
+    }
+
+    LOG_TRACE("Cellular: SIM validated, starting PPP");
+
+    SM_GOTO(cellularLogin);
+}
+
+/******************** Cellular login substate ********************/
+
+STATE_DEF_ENTER(CellularLogin) {
+
+    LOG_TRACE("CellularLogin: entering");
+
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTIING_2_NET),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
+
+    CellErr_t err = cel->startPPPlogin(NULL, NULL, NULL, NULL);
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_ERROR("CellularLogin: PPP request failed, err=%d", (int)err);
+
+        showCellularError(NULL);
+        return;
+    }
+
+    LOG_TRACE("CellularLogin: PPP request accepted");
+}
+
+STATE_DEF_EXIT(CellularLogin) { LOG_TRACE("CellularLogin: exiting"); }
+
+STATE_DEF_HANDLE(CellularLogin, CellEvent) {
+
+    LOG_CELL("CellularLogin: PPP event, status=%d", (int)ev->pppSt);
+
+    switch (ev->pppSt) {
+
+    case CELL_PPP_SUCCESS:
+
+        LOG_CELL("CellularLogin: connected successfully");
+
         infoMgrsetCommon(state->parent, state->parent);
+
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
-    } else if (ev->pppSt == CELL_PPP_FAILURE) {
-        infoMgrsetCommon(state->parent, state->parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
-    } else if (ev->pppSt == CELL_PPP_INVALID) {
-        infoMgrsetCommon(state->parent, state->parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
+
+        break;
+
+    case CELL_PPP_TIMEOUT:
+
+        LOG_ERROR("CellularLogin: connection timed out");
+
+        showCellularError(NULL);
+
+        break;
+
+    case CELL_PPP_FAILURE:
+    case CELL_PPP_INVALID:
+
+        LOG_ERROR("CellularLogin: connection failed");
+
+        showCellularError(NULL);
+
+        break;
+
+    default:
+        break;
     }
 }
 
-STATE_DEF_HANDLE(CellularLogin, KeypadEvent) {}
+STATE_DEF_HANDLE(CellularLogin, KeypadEvent) {
+    /* Ignore keypad input during PPP login. */
+}
 
 static void CellularLogin(State* parent) {
-    cellularLogin = (SubState*)MEM_ALLOC(sizeof(SubState));
+
+    cellularLogin = MEM_ALLOC(sizeof(SubState));
+
     OOP_CALL_CTOR(State, cellularLogin, parent, "cellular login");
+
     cellularLogin->vtable.enter = STATE_ENTER(CellularLogin);
-    cellularLogin->vtable.exit  = STATE_EXIT(CellularLogin);
+
+    cellularLogin->vtable.exit = STATE_EXIT(CellularLogin);
+
     cellularLogin->vtable.handleKeypad =
         STATE_HANDLE(CellularLogin, KeypadEvent);
+
     cellularLogin->vtable.handleCell = STATE_HANDLE(CellularLogin, CellEvent);
+}
+
+static void showSimSlotMenu(uint16_t idx, void* userData) {
+    VAR_UNUSED(idx);
+    VAR_UNUSED(userData);
+
+    LOG_TRACE("Connections: opening SIM selection menu");
+
+    Result_t res = network()->init(NET_ROUTE_CELLULAR);
+
+    // if (res.err != ERR_DSC_OK) {
+
+    //     LOG_ERROR("Cellular: initialization failed, err=%d", (int)res.err);
+
+    //     showCellularError(NULL);
+    //     return;
+    // }
+
+    Menu* simMenu = MEM_ALLOC(sizeof(*simMenu));
+
+    if (simMenu == NULL) {
+        LOG_ERROR("Cellular: SIM menu allocation failed");
+        showCellularError(NULL);
+        return;
+    }
+
+    if (ui_menu_create(simMenu, disp()->screen,
+                       phraseGetDef(PHRASE_CONNECTION)) != ERR_OK) {
+
+        MEM_FREE(simMenu);
+        showCellularError(NULL);
+        return;
+    }
+
+    SimCardSlot activeSlot;
+
+    bool hasActiveSlot =
+        OOP_CALL(cel, getActiveSlot, &activeSlot) == CELL_ERR_OK;
+
+    int checkedIdx = -1;
+
+    for (size_t i = 0; i < DEV_SIM_SLOT_NUM && i < SIM_MENU_SLOT_COUNT; i++) {
+
+        int rowIdx = simMenu->cnt;
+
+        ui_menu_addItem(simMenu, phraseGetDef(simPhrase[i]),
+                        LV_TEXT_ALIGN_RIGHT, NULL, onSelectingSim, NULL);
+
+        if (simMenu->cnt == rowIdx) {
+            LOG_ERROR("Cellular: unable to add SIM menu item");
+
+            ui_menu_destroy(simMenu);
+            MEM_FREE(simMenu);
+            showCellularError(NULL);
+            return;
+        }
+
+        if (hasActiveSlot && activeSlot == simSlots[i]) {
+            checkedIdx = rowIdx;
+        }
+    }
+
+    if (simMenu->cnt == 0) {
+        ui_menu_destroy(simMenu);
+        MEM_FREE(simMenu);
+        showCellularError(NULL);
+        return;
+    }
+
+    if (checkedIdx >= 0) {
+        ui_menu_set_checked(simMenu, checkedIdx);
+    }
+
+    static MenuMgrCfg cfg = {.timeout   = BACK_IDLE_TMO,
+                             .onTimeOut = back2idle,
+                             .onExit    = NULL,
+                             .userData  = NULL,
+                             .ownsMenu  = true};
+
+    menuMgr()->run(simMenu, connections, &cfg);
 }
 
 /******************** Connection sub state **********************/
 
-typedef enum {
-    CONNECTION_WIFI = 0,
-    CONNECTION_GPRS,
-    CONNECTION_DIAL,
-    CONNECTION_ALL
-} ConnectionTypes_t;
+static bool isNetConnected(NetRoute_t route) {
 
-ConnectionTypes_t menuMap[3];
-int               menuCount = 0;
+    switch (route) {
 
-static Menu* menu;
+    case NET_ROUTE_CELLULAR:
 
-static void createUi() {
-    menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_CONNECTION));
-    menuCount        = 0;
-    NetRoute_t route = OOP_CALL(net, getRoute);
-    if (sys()->module.wifi) {
-        ui_menu_addItem(menu, phraseGetDef(PHRASE_WIFI), LV_TEXT_ALIGN_RIGHT,
-                        wifiScan, NULL, NULL);
-        menuMap[menuCount] = CONNECTION_WIFI;
-        if (route == NET_ROUTE_WIFI) {
-            ui_menu_set_checked(menu, menuCount);
-        }
-        menuCount++;
-    }
-    if (sys()->module.gprs) {
-        ui_menu_addItem(menu, phraseGetDef(PHRASE_GPRS), LV_TEXT_ALIGN_RIGHT,
-                        cellularLogin, NULL, NULL);
-        menuMap[menuCount] = CONNECTION_GPRS;
-        if (route == NET_ROUTE_CELLULAR) {
-            ui_menu_set_checked(menu, menuCount);
-        }
-        menuCount++;
+        return OOP_CALL(cel, getPPPstatus) == CELL_PPP_SUCCESS;
+
+    case NET_ROUTE_WIFI:
+
+        return OOP_CALL(wifi(), getConnectStatus) == WIFI_CONNECT_SUCCEED;
+
+    case NET_ROUTE_ETH:
+    default:
+
+        return false;
     }
 }
 
+static bool createUi(void) {
+
+    menu = MEM_ALLOC(sizeof(*menu));
+
+    if (menu == NULL) {
+        LOG_ERROR("Connections: menu allocation failed");
+        return false;
+    }
+
+    if (ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_CONNECTION)) !=
+        ERR_OK) {
+
+        MEM_FREE(menu);
+        menu = NULL;
+
+        return false;
+    }
+
+    int chosenIdx = -1;
+
+    NetRoute_t route = OOP_CALL(net, getRoute);
+
+    LOG_TRACE("Connections: configured route=%d", (int)route);
+
+    if (sys()->module.wifi) {
+
+        int idx = menu->cnt;
+
+        ui_menu_addItemWithDetail(menu, phraseGetDef(PHRASE_WIFI),
+                                  LV_TEXT_ALIGN_RIGHT, wifiScan, NULL, NULL);
+
+        if (route == NET_ROUTE_WIFI && menu->cnt > idx) {
+            chosenIdx = idx;
+        }
+    }
+
+    if (sys()->module.gprs) {
+
+        int idx = menu->cnt;
+
+        ui_menu_addItemWithDetail(menu, phraseGetDef(PHRASE_GPRS),
+                                  LV_TEXT_ALIGN_RIGHT, NULL, showSimSlotMenu,
+                                  NULL);
+
+        if (route == NET_ROUTE_CELLULAR && menu->cnt > idx) {
+            chosenIdx = idx;
+        }
+    }
+
+    if (menu->cnt == 0) {
+
+        LOG_ERROR("Connections: no available menu items");
+
+        ui_menu_destroy(menu);
+        MEM_FREE(menu);
+        menu = NULL;
+
+        return false;
+    }
+
+    if (chosenIdx >= 0) {
+
+        bool connected = isNetConnected(route);
+
+        Phrases_t phrase = connected ? PHRASE_CONNECTED : PHRASE_NOT_CONNECTED;
+
+        lv_color_t color =
+            lv_palette_main(connected ? LV_PALETTE_GREEN : LV_PALETTE_RED);
+
+        ui_menu_set_checked(menu, chosenIdx);
+
+        ui_menu_set_item_detail(menu, chosenIdx, phraseGetDef(phrase), color);
+
+        LOG_TRACE("Connections: selected index=%d, connected=%d", chosenIdx,
+                  (int)connected);
+    } else {
+
+        LOG_WARN("Connections: configured route is unavailable");
+    }
+
+    return true;
+}
+
 STATE_DEF_ENTER(Connectios) {
-    LOG_TRACE("Connections: entering, releasing manual WiFi ownership");
+
+    LOG_TRACE("Connections: entering");
+
     wifi()->onUserSelection = false;
-    createUi();
+
+    if (!createUi()) {
+
+        LOG_ERROR("Connections: unable to create menu");
+
+        SM_GOTO(state->parent);
+        return;
+    }
+
     menuMgr()->run(menu, state->parent, &menuCfgBack2idleOBM);
+
+    /* Menu ownership transferred to MenuMgr. */
+    menu = NULL;
 }
 
 OOP_CTOR(Connections, State* parent, const char* name) {
     OOP_CALL_CTOR(State, self, parent, "connections");
     self->base.vtable.enter = STATE_ENTER(Connectios);
+
+    connections = self;
 
     WifiScan(self);
     WifiConnect(self);

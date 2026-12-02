@@ -16,7 +16,8 @@
 typedef enum {
     NET_ROUTE_CELLULAR = 0,
     NET_ROUTE_WIFI,
-    NET_ROUTE_ETH
+    NET_ROUTE_ETH,
+    NET_ROUTE_INVALID
 } NetRoute_t;
 
 typedef enum {

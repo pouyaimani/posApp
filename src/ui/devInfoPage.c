@@ -93,11 +93,20 @@ void getSimOpNameImsi(int op, char* out, size_t size) {
 
 static void getOperatorDsc(char* op, size_t size) {
     static char* current = NULL;
-    if (OOP_CALL(cellular(), getSimStatus) != SIM_STATUS_OK) {
+    SimCardSlot  slot;
+
+    if (OOP_CALL(cellular(), getActiveSlot, &slot) != CELL_ERR_OK) {
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
         LOG_TRACE("Simcard status error.");
         return;
     }
+
+    if (OOP_CALL(cellular(), getSimStatus, slot) != SIM_STATUS_OK) {
+        snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
+        LOG_TRACE("Simcard status error.");
+        return;
+    }
+
     CellSimInfo simInfo;
     if (OOP_CALL(cellular(), getSimInfo, &simInfo) != CELL_ERR_OK) {
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
@@ -124,8 +133,8 @@ lv_obj_t* ui_dev_info_create() {
     OOP_CALL(sys(), getSN, sn, sizeof(sn));
     rowMenuAdd(menu, phraseGetDef(PHRASE_SERIAL), LV_BASE_DIR_AUTO, sn,
                LV_BASE_DIR_AUTO);
-    rowMenuAdd(menu, phraseGetDef(PHRASE_DEVICE_CODE), LV_BASE_DIR_AUTO,
-               settings()->terminal.merchantUniqueId, LV_BASE_DIR_AUTO);
+    rowMenuAdd(menu, phraseGetDef(PHRASE_MERCHANT_INFO), LV_BASE_DIR_AUTO,
+               settings()->terminal.merchantId, LV_BASE_DIR_AUTO);
     rowMenuAdd(menu, phraseGetDef(PHRASE_TERMINAL), LV_BASE_DIR_AUTO,
                settings()->terminal.terminalId, LV_BASE_DIR_AUTO);
     rowMenuAdd(menu, phraseGetDef(PHRASE_MERCHANT), LV_BASE_DIR_AUTO,

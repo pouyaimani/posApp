@@ -20,14 +20,16 @@
  * This avoids depending on spaces to align proportionally-spaced text.
  * Physical layout from left to right: [icon] [title] [number].
  */
-#define MENU_ROW_HEIGHT       32
-#define MENU_ROW_TEXT_PAD_TOP 0
-#define MENU_ROW_GAP          8
-#define MENU_NUMBER_GAP       " "
-#define MENU_SELECTOR_EXTRA   8
-#define MENU_ICON_COL_WIDTH   24
-#define MENU_NUM_COL_WIDTH    28
-#define MENU_COL_GAP          6
+#define MENU_ROW_HEIGHT        32
+#define MENU_ROW_TEXT_PAD_TOP  0
+#define MENU_ROW_GAP           8
+#define MENU_NUMBER_GAP        " "
+#define MENU_SELECTOR_EXTRA    8
+#define MENU_ICON_COL_WIDTH    24
+#define MENU_NUM_COL_WIDTH     28
+#define MENU_COL_GAP           6
+#define MENU_DETAIL_ROW_HEIGHT 58
+#define MENU_CHECK_COL_WIDTH   10
 
 /* The built-in Montserrat font contains LV_SYMBOL_OK / LV_SYMBOL_CLOSE.
  * Use a dedicated icon font; the Persian title continues to use FONT_20.
@@ -426,6 +428,7 @@ void ui_menu_destroy(Menu* menu) {
         menu->cb[i]         = NULL;
         menu->userData[i]   = NULL;
         menu->toggle[i]     = false;
+        menu->detail[i]     = NULL;
     }
     LOG_TRACE("menu.destroy: completed menu=%p", (void*)menu);
 }
@@ -451,4 +454,96 @@ void ui_menu_togglable(Menu* menu, lv_obj_t* parent, const char* title) {
 
 bool ui_menu_validate(const Menu* menu) {
     return menu != NULL && menu->main != NULL && lv_obj_is_valid(menu->main);
+}
+
+void ui_menu_set_item_detail(Menu* menu, int idx, const char* detail,
+                             lv_color_t color) {
+    if (!ui_menu_validate(menu) || idx < 0 || idx >= MENU_ITEM_MAX ||
+        idx >= menu->cnt || menu->detail[idx] == NULL) {
+        return;
+    }
+
+    lv_label_set_text(menu->detail[idx], detail != NULL ? detail : "");
+
+    lv_obj_set_style_text_color(menu->detail[idx], color, 0);
+}
+
+void ui_menu_addItemWithDetail(Menu* menu, const char* text, const char* detail,
+                               State* state, MenuItemCallback_t cb,
+                               void* user_data) {
+    if (!canAddItem(menu))
+        return;
+
+    ensureRowStyle();
+
+    const uint16_t idx = (uint16_t)menu->cnt;
+
+    lv_obj_t* row = lv_obj_create(menu->main);
+    if (row == NULL)
+        return;
+
+    lv_obj_remove_style_all(row);
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_size(row, lv_pct(100), MENU_DETAIL_ROW_HEIGHT);
+    lv_obj_set_style_base_dir(row, LV_BASE_DIR_LTR, 0);
+
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    /* Reserve space for the existing checker. */
+    lv_obj_set_style_pad_left(row, 0, 0);
+    lv_obj_set_style_pad_column(row, MENU_COL_GAP, 0);
+
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* body   = lv_obj_create(row);
+    lv_obj_t* number = lv_label_create(row);
+
+    if (body == NULL || number == NULL) {
+        lv_obj_delete(row);
+        return;
+    }
+
+    /* Title and detail container. */
+    lv_obj_remove_style_all(body);
+    lv_obj_set_size(body, 1, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(body, 0, 0);
+
+    lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* title  = lv_label_create(body);
+    lv_obj_t* status = lv_label_create(body);
+
+    if (title == NULL || status == NULL) {
+        lv_obj_delete(row);
+        return;
+    }
+
+    /* Title label. */
+    lv_obj_add_style(title, &menuRowStyle, 0);
+    lv_obj_set_width(title, lv_pct(100));
+    lv_obj_set_style_base_dir(title, LV_BASE_DIR_RTL, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(title, text != NULL ? text : "");
+
+    /* Detail label. */
+    lv_obj_add_style(status, &menuRowStyle, 0);
+    lv_obj_set_width(status, lv_pct(100));
+    lv_obj_set_style_base_dir(status, LV_BASE_DIR_RTL, 0);
+    lv_obj_set_style_text_color(status, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_label_set_long_mode(status, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(status, detail != NULL ? detail : "");
+
+    /* Number label. */
+    lv_obj_add_style(number, &menuRowStyle, 0);
+    lv_obj_set_width(number, MENU_NUM_COL_WIDTH);
+    lv_obj_set_style_base_dir(number, LV_BASE_DIR_LTR, 0);
+    lv_label_set_text_fmt(number, "%u", (unsigned)(idx + 1U));
+
+    saveRow(menu, idx, row, state, cb, user_data, false);
+
+    menu->detail[idx] = status;
 }

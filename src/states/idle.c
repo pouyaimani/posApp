@@ -1,4 +1,7 @@
 #include "states.h"
+
+#include <stdbool.h>
+#include <string.h>
 #include "eventloop.h"
 #include "magReader/magReader.h"
 #include "logger.h"
@@ -25,7 +28,6 @@
 #include "file/file.h"
 #include "ui/swipeHint.h"
 #include "ui/digitalReceipt.h"
-#include "assets.h"
 #include "txnMgr.h"
 #include "infoMgr/infoMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
@@ -33,21 +35,16 @@
 #include "pinMgr/pinMgr.h"
 #include "reportMgr/reportMgr.h"
 
-#define MENU_BAR_HEIGHT 46
-
-#define MENU_PULSE_ZOOM_MIN 256  /* 100% */
-#define MENU_PULSE_ZOOM_MAX 294  /* ~115% */
-#define MENU_PULSE_DURATION 1500 /* ms per direction */
-
-static lv_obj_t* swipCardText;
-static lv_obj_t* swipCardCont;
 static lv_obj_t* mainIcon;
 
 static MerchantFooter merchantFooter;
 static UiMenuReveal   menuIcon;
 
-static Timer*    timer;
+static Timer*    netConnectTimer;
 static SwipeHint swipe;
+
+/* Timer callbacks and state transitions must run in the event-loop context. */
+static bool idleActive = false;
 
 void showReportResultError(const ReportMgrResult* result, State* prev);
 
@@ -198,26 +195,85 @@ static const KeyHandler keyHandler[] = {
     {KEY_POWER_LONG, poweroff},
 };
 
-static void cellAutoConnect() {
-    if (OOP_CALL(cellular(), getSimStatus) != SIM_STATUS_OK) {
-        LOG_DEBUG("sim status error");
+/******************** Automatic network connection ********************/
+
+static void cellAutoConnect(void) {
+    Cellular* cel = cellular();
+
+    /* Requires the generic Cellular::isPPPLoginInProgress() method.
+     * Also covers INIT/READY while a previous login is outstanding. */
+    if (cel->isPPPLoginInProgress())
+        return;
+
+    CellPPPStatus_t status = OOP_CALL(cel, getPPPstatus);
+
+    switch (status) {
+    case CELL_PPP_SUCCESS:
+    case CELL_PPP_DIALING:
+        return;
+
+    case CELL_PPP_INIT:
+    case CELL_PPP_READY:
+    case CELL_PPP_FAILURE:
+        break;
+
+    case CELL_PPP_INVALID:
+    default:
+        LOG_TRACE("Idle: PPP status unavailable, status=%d", (int)status);
         return;
     }
-    CellPPPStatus_t st = OOP_CALL(cellular(), getPPPstatus);
-    // LOG_DEBUG("cellular status = %d", st);
-    if (st == CELL_PPP_SUCESS || st == CELL_PPP_DIALING) {
+
+    SimCardSlot slot;
+    CellErr_t   err = OOP_CALL(cel, getActiveSlot, &slot);
+
+    if (err != CELL_ERR_OK) {
+        LOG_ERROR("Idle: getActiveSlot failed, err=%d", (int)err);
         return;
     }
-    cellular()->startPPPlogin(NULL, NULL, NULL, NULL);
+
+    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, slot);
+
+    if (simStatus != SIM_STATUS_OK) {
+        LOG_TRACE("Idle: cellular auto-connect skipped, slot=%d, simStatus=%d",
+                  (int)slot, (int)simStatus);
+        return;
+    }
+
+    LOG_TRACE("Idle: requesting PPP login, slot=%d, status=%d", (int)slot,
+              (int)status);
+
+    err = cel->startPPPlogin(NULL, NULL, NULL, NULL);
+
+    if (err != CELL_ERR_OK) {
+        LOG_ERROR("Idle: PPP request rejected, err=%d", (int)err);
+        return;
+    }
+
+    LOG_TRACE("Idle: PPP request accepted");
 }
 
 static void netAutoConnect(void* arg) {
     VAR_UNUSED(arg);
+
+    /* Do not start a new operation after leaving Idle. */
+    if (!idleActive)
+        return;
+
     NetRoute_t route = OOP_CALL(network(), getRoute);
-    if (route == NET_ROUTE_WIFI) {
-        wifiAutoConnect();
-    } else if (route == NET_ROUTE_CELLULAR) {
-        cellAutoConnect();
+
+    switch (route) {
+    case NET_ROUTE_WIFI:
+        if (sys()->module.wifi && !wifi()->onUserSelection)
+            wifiAutoConnect();
+        break;
+
+    case NET_ROUTE_CELLULAR:
+        if (sys()->module.gprs)
+            cellAutoConnect();
+        break;
+
+    default:
+        break;
     }
 }
 
@@ -267,8 +323,6 @@ static void setTextIfChanged(lv_obj_t* label, const char* txt) {
 STATE_DEF_ENTER(Idle) {
     setSleepeTimeOutIfChanged(state);
     setPowerOffTimeOutIfChanged(state);
-    OOP_CALL(cellular(), checkSimStatus);
-    netAutoConnect(NULL);
     CardHolder* ch  = (CardHolder*)getState(STATE_ID_CARD_HOLDER);
     ch->isMagSwiped = false;
     getEventloop()->registerChecker(magreader()->ioRead);
@@ -281,18 +335,21 @@ STATE_DEF_ENTER(Idle) {
                          : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
     LV_SHOW(menuIcon.container);
     merchantFooterSetVisible(&merchantFooter, true);
-    // LV_SHOW(swipCardCont);
     LV_SHOW(mainIcon);
     statusBar()->enDateTimeMode();
     shifts();
     swipeHintShow(&swipe);
+
+    idleActive = true;
+    netAutoConnect(NULL);
 }
 
 STATE_DEF_EXIT(Idle) {
+    idleActive = false;
+
     getEventloop()->unregisterChecker(magreader()->ioRead);
     LV_HIDE(menuIcon.container);
     merchantFooterSetVisible(&merchantFooter, false);
-    // LV_HIDE(swipCardCont);
     LV_HIDE(mainIcon);
     swipeHintHide(&swipe);
 }
@@ -374,8 +431,11 @@ OOP_CTOR(Idle, State* parent, const char* name) {
     OOP_CALL(&self->base, addTimer, powerOff,
              MINUTES(settings()->terminal.powerOffTimeOut), self);
 
-    // OOP_CALL(&self->base, addTimer, netAutoConnect, SECS(10), self);
-
-    timer = TIMER_CREATE(netAutoConnect, SECS(10), false);
-    TIMER_START(timer);
+    /* The timer remains registered; its callback is gated by idleActive. */
+    netConnectTimer = TIMER_CREATE(netAutoConnect, SECS(10), false);
+    if (netConnectTimer != NULL) {
+        TIMER_START(netConnectTimer);
+    } else {
+        LOG_ERROR("Idle: unable to create network reconnect timer");
+    }
 }

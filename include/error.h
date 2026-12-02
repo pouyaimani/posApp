@@ -347,6 +347,7 @@ typedef enum CellErr_t {
     CELL_ERR_OK,
     CELL_ERR_INIT,
     CELL_ERR_SIM_ERROR,
+    CELL_ERR_PENDING,
     CELL_ERR_OTHER
 } CellErr_t;
 
