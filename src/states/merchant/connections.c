@@ -18,6 +18,7 @@
 #include "wifiMgr/wifiPwdMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
 #include "statusBar/statusBar.h"
+#include "networkMgr/networkMgr.h"
 
 static const SimCardSlot simSlots[] = {SIM_SLOT_1, SIM_SLOT_2};
 
@@ -41,136 +42,55 @@ static Menu* menu;
 
 static bool manualWifiWaiting = false;
 
-#define WIFI_DISCONNECT_STATE    0
-#define WIFI_CONNECT_STATE       1
-#define WIFI_AFTER_CONNECT_STATE 2
-
-int connectState = WIFI_DISCONNECT_STATE;
-
 /******************** Wifi connect sub state **********************/
 
 STATE_DEF_ENTER(WifiConnect) {
+
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTING_2_WIFI),
               phraseGetDef(PHRASE_PLEASE_WAIT));
-    connectState = WIFI_DISCONNECT_STATE;
-    wifi()->disconnect();
+
+    NetMgrConnResult_t result =
+        networkMgr()->connectWifi(selectedAp, inmgr()->input);
+
+    if (result != NET_MGR_CONN_PENDING) {
+
+        LOG_ERROR("WifiConnect: request rejected=%d", (int)result);
+
+        infoMgrsetCommon(state->parent, state->parent);
+
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
+    }
 }
 
 STATE_DEF_EXIT(WifiConnect) {}
 
-static void saveWifiInfo(State* parent, WifiApInfo_t* ap, const char* pwd) {
-    snprintf(settings()->terminal.wfiSSID, sizeof(settings()->terminal.wfiSSID),
-             "%s", ap->essid);
-    snprintf(settings()->terminal.wifiMac, sizeof(settings()->terminal.wifiMac),
-             "%s", ap->mac);
-    settings()->terminal.wifiEnc = ap->secMode;
-    snprintf(settings()->terminal.wifiPwd, sizeof(settings()->terminal.wifiPwd),
-             "%s", pwd);
-    LOG_TRACE("saveWifiInfo: setting route to %d", NET_ROUTE_WIFI);
-    Result_t res = network()->setRoute(NET_ROUTE_WIFI);
-    if (res.err != ERR_DSC_OK) {
-        LOG_TRACE("Unable to set device route.");
-        infoMgrsetCommon(parent, parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
-        return;
-    }
-    // settings()->terminal.netRoute = NET_ROUTE_WIFI;
-    settings()->save();
-}
-
-/**
- * @brief Remember a successfully connected Wi-Fi network.
- *
- * Must only be called after WIFI_CONNECT_SUCCEED.
- * Credentials are copied into WifiPwdMgr and persisted.
- */
-static void saveConnectedWifi(const WifiApInfo_t* ap, const char* pwd) {
-    WifiPmAccessPoint pmAp = {0};
-    WifiPmResult      result;
-
-    if (ap == NULL || pwd == NULL) {
-        LOG_ERROR("saveConnectedWifi: invalid arguments");
-        return;
-    }
-
-    if (!wifiPwdMgr()->isReady()) {
-        LOG_ERROR("saveConnectedWifi: WifiPwdMgr not ready");
-        return;
-    }
-
-    pmAp.ssid     = ap->essid;
-    pmAp.bssid    = ap->mac;
-    pmAp.security = ap->secMode;
-
-    result = wifiPwdMgr()->rememberSuccess(&pmAp, pwd);
-
-    if (result != WIFI_PM_OK) {
-        LOG_ERROR("saveConnectedWifi: save failed, err=%d", (int)result);
-        return;
-    }
-
-    LOG_TRACE("saveConnectedWifi: network saved successfully");
-    LOG_TRACE("saveConnectedWifi: stored networks=%u",
-              (unsigned)wifiPwdMgr()->count());
-}
-
 STATE_DEF_HANDLE(WifiConnect, WifiEvent) {
-    if (connectState == WIFI_DISCONNECT_STATE) {
 
-        /* Wait for confirmed disconnection. */
-        if (ev->type != WIFI_EV_DISCONNECT)
-            return;
+    NetMgrConnResult_t result = networkMgr()->handleWifiEvent(ev);
 
-        LOG_TRACE("WifiConnect: disconnected, starting connection");
+    switch (result) {
 
-        connectState = WIFI_CONNECT_STATE;
+    case NET_MGR_CONN_SUCCESS:
 
-        WifiErr_t err = wifi()->connect(selectedAp, inmgr()->input);
-
-        if (err != WIFI_ERR_OK) {
-            LOG_ERROR("WifiConnect: connect request failed=%d", (int)err);
-
-            infoMgrsetCommon(state->parent, state->parent);
-            infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                           phraseGetDef(PHRASE_CONNECTION_ERR), "");
-        }
-
-        return;
-    }
-
-    /* Only process connection-result events. */
-    if (ev->type != WIFI_EV_CONNECT || connectState != WIFI_CONNECT_STATE)
-        return;
-
-    LOG_TRACE("WifiConnect: connect status=%d", (int)ev->connectStatus);
-
-    if (ev->connectStatus == WIFI_CONNECT_SUCCEED) {
-
-        LOG_TRACE("WifiConnect: connected successfully");
-
-        /*
-         * NEW: Remember successful Wi-Fi credentials.
-         *
-         * Save before displaying the result because
-         * infoMgr may change states or input ownership.
-         */
-        saveConnectedWifi(selectedAp, inmgr()->input);
-
-        /* Existing application settings behavior. */
         infoMgrsetCommon(state->parent, state->parent);
+
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
 
-        saveWifiInfo(state->parent, selectedAp, inmgr()->input);
+        break;
 
-    } else if (ev->connectStatus == WIFI_CONNECT_FAILED) {
-
-        LOG_ERROR("WifiConnect: connection failed");
+    case NET_MGR_CONN_FAILED:
 
         infoMgrsetCommon(state->parent, state->parent);
+
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_ERR), "");
+
+        break;
+
+    default:
+        break;
     }
 }
 
@@ -296,14 +216,41 @@ static Menu* wifiMenu = NULL;
 
 static void startManualWifiScan(State* state) {
 
-    LOG_TRACE("Manual WiFi: startManualWifiScan entered");
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_SEARCHING_4_WIFI),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
 
-    Result_t res = network()->startInit(NET_ROUTE_WIFI);
+    NetMgrScanResult_t result = networkMgr()->startWifiScan();
 
-    if (res.err != ERR_DSC_OK ||
-        network()->getInitStatus() != NET_INIT_SUCCESS) {
+    switch (result) {
 
-        LOG_ERROR("Manual WiFi: network init failed, err=%d", (int)res.err);
+    case NET_MGR_SCAN_PENDING:
+
+        /* Wait for the existing WifiEvent. */
+        return;
+
+    case NET_MGR_SCAN_READY: {
+
+        /*
+         * Reuse the existing scan-result handler.
+         */
+        WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
+
+        if (ev == NULL) {
+
+            LOG_ERROR("WiFi: event allocation failed");
+
+            break;
+        }
+
+        ev->type       = WIFI_EV_SCAN;
+        ev->scanStatus = WIFI_SCAN_SUCCEED;
+
+        DISPATCH_EVENT(ev);
+
+        return;
+    }
+
+    case NET_MGR_SCAN_INIT_FAILED:
 
         infoMgrsetCommon(state->parent, state->parent);
 
@@ -311,54 +258,16 @@ static void startManualWifiScan(State* state) {
                        phraseGetDef(PHRASE_CONNECTION_ERR), "");
 
         return;
+
+    case NET_MGR_SCAN_FAILED:
+    default:
+        break;
     }
 
-    settings()->terminal.netRoute = NET_ROUTE_WIFI;
-    settings()->save();
+    infoMgrsetCommon(state->parent, state->parent);
 
-    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_SEARCHING_4_WIFI),
-              phraseGetDef(PHRASE_PLEASE_WAIT));
-
-    WifiScanSt_t scanSt = OOP_CALL(wifi(), hgetScanStatus);
-
-    LOG_TRACE("Manual WiFi: current scan status=%d, AP count=%u", (int)scanSt,
-              (unsigned)wifi()->apList.size);
-
-    if (scanSt == WIFI_SCAN_UNDER_PROCESS) {
-        LOG_WARN("Manual WiFi: scan already in progress; "
-                 "waiting for existing completion event");
-        return;
-    }
-
-    if (scanSt == WIFI_SCAN_SUCCEED) {
-        LOG_TRACE("Manual WiFi: reusing existing scan status");
-
-        WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
-
-        if (ev == NULL) {
-            LOG_ERROR("Manual WiFi: unable to create scan event");
-            return;
-        }
-
-        ev->type       = WIFI_EV_SCAN;
-        ev->scanStatus = WIFI_SCAN_SUCCEED;
-
-        DISPATCH_EVENT(ev);
-        return;
-    }
-
-    LOG_TRACE("Manual WiFi: requesting a new scan");
-
-    WifiErr_t err = wifi()->startScan();
-    if (err != WIFI_ERR_OK) {
-        LOG_ERROR("Manual WiFi: startScan failed, err=%d", (int)err);
-        infoMgrsetCommon(state->parent, state->parent);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
-        return;
-    }
-
-    LOG_TRACE("Manual WiFi: new scan request accepted");
+    infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                   phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
 }
 
 STATE_DEF_ENTER(WifiScan) {
