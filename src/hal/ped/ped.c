@@ -35,7 +35,7 @@ static PedErr_t injectMacKey(uint8_t* key, size_t len) {
     return OOP_CALL(__ped, injectKey, PED_KEY_MAC, key, len);
 }
 
-PedErr_t getMac(size_t keyLen, uint8_t* in, size_t inLen, void* out) {
+static PedErr_t getMac(size_t keyLen, uint8_t* in, size_t inLen, uint8_t* out) {
     return OOP_CALL(__ped, getMac, keyLen, in, inLen, out);
 }
 
@@ -61,17 +61,15 @@ static PedErr_t exitPinEntryMode() {
 
 OOP_CTOR(Ped) {
     LOG_PED("Constructing ped ...");
-    self->vtable.init              = NULL;
-    self->vtable.injectKey         = NULL;
-    self->vtable.enterPinEntryMode = NULL;
-    self->vtable.exitPinEntryMode  = NULL;
-    self->injectMasterKey          = injectMasterKey;
-    self->injectPinKey             = injectPinKey;
-    self->injectDataKey            = injectDataKey;
-    self->injectMacKey             = injectMacKey;
-    self->getMac                   = getMac;
-    self->enterPinEntryMode        = enterPinEntryMode;
-    self->exitPinEntryMode         = exitPinEntryMode;
+    self->vtable.init = NULL;
+    memset(&self->vtable, 0, sizeof(self->vtable));
+    self->injectMasterKey   = injectMasterKey;
+    self->injectPinKey      = injectPinKey;
+    self->injectDataKey     = injectDataKey;
+    self->injectMacKey      = injectMacKey;
+    self->getMac            = getMac;
+    self->enterPinEntryMode = enterPinEntryMode;
+    self->exitPinEntryMode  = exitPinEntryMode;
 
     pedEventRegister();
 }

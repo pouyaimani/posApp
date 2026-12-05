@@ -338,69 +338,6 @@ static CellErr_t startPPPlogin(Cellular* self, const char* apn,
     return traceSdkResult("sdkCellularStartPPPLogin", ret);
 }
 
-/******************** SIM switching ********************/
-
-static CellErr_t switchSimCardId(uint8_t srcId, uint8_t dstId) {
-
-    LOG_CELL("T3 Cellular: switching SIM, srcId=%u, dstId=%u", (unsigned)srcId,
-             (unsigned)dstId);
-
-    if (srcId == dstId) {
-
-        LOG_CELL("T3 Cellular: requested SIM already active");
-
-        return CELL_ERR_OK;
-    }
-
-    LOG_CELL("T3 Cellular: closing module before SIM switch");
-
-    int ret = sdkCellularClose();
-
-    if (ret != SDK_CELLULAR_OK) {
-
-        return traceSdkResult("SIM switch: sdkCellularClose", ret);
-    }
-
-    LOG_CELL("T3 Cellular: module closed successfully");
-
-    LOG_CELL("T3 Cellular: changing SIM id to %u", (unsigned)dstId);
-
-    ret = sdkCellularIoctl(SDK_CELLULAR_CHANGE_SIM_CARD_ID, dstId, 0);
-
-    if (ret != SDK_CELLULAR_OK) {
-
-        LOG_ERROR("T3 Cellular: switching SIM failed, "
-                  "srcId=%u, dstId=%u, ret=%d",
-                  (unsigned)srcId, (unsigned)dstId, ret);
-
-        /*
-         * Attempt to restore module availability.
-         */
-        LOG_CELL("T3 Cellular: attempting module recovery");
-
-        int openRet = sdkCellularOpen(NULL);
-
-        traceSdkResult("SIM switch: recovery open", openRet);
-
-        return translateSdkErr(ret);
-    }
-
-    LOG_CELL("T3 Cellular: SIM change command succeeded");
-
-    LOG_CELL("T3 Cellular: reopening module");
-
-    ret = sdkCellularOpen(NULL);
-
-    if (ret != SDK_CELLULAR_OK) {
-
-        return traceSdkResult("SIM switch: sdkCellularOpen", ret);
-    }
-
-    LOG_CELL("T3 Cellular: SIM switch completed, activeId=%u", (unsigned)dstId);
-
-    return CELL_ERR_OK;
-}
-
 /******************** USSD ********************/
 
 static CellErr_t ussdInit(Cellular* self) {
@@ -621,38 +558,22 @@ static CellErr_t getActiveSlot(Cellular* self, SimCardSlot* slot) {
 /******************** SIM selection ********************/
 
 static CellErr_t selectSim(Cellular* self, SimCardSlot slot) {
+    VAR_UNUSED(self);
 
     if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
         return CELL_ERR_SIM_ERROR;
 
-    SimCardSlot currentSlot;
-
-    CellErr_t err = getActiveSlot(self, &currentSlot);
-
-    if (err != CELL_ERR_OK)
-        return err;
-
-    if (currentSlot == slot) {
-        LOG_CELL("T3 Cellular: SIM already selected");
-        return CELL_ERR_OK;
-    }
-
     uint8_t sdkSlot = slot == SIM_SLOT_1 ? 1 : 2;
 
-    LOG_CELL("T3 Cellular: requesting SIM switch, "
-             "sdkSlot=%u",
+    LOG_CELL("T3 Cellular: requesting SIM selection, slot=%u",
              (unsigned)sdkSlot);
 
     int ret = sdkCellularSelectSim(sdkSlot);
 
     LOG_CELL("T3 Cellular: selectSim returned %d", ret);
 
-    if (ret == SDK_CELLULAR_OK || ret == SDK_CELLULAR_SEARCHING) {
-
-        LOG_CELL("T3 Cellular: waiting for SIM switch verification");
-
+    if (ret == SDK_CELLULAR_SEARCHING)
         return CELL_ERR_PENDING;
-    }
 
     return translateSdkErr(ret);
 }

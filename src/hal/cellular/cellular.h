@@ -48,6 +48,13 @@ typedef enum {
     CELL_SIM_SWITCH_TIMEOUT
 } CellSimSwitchStatus_t;
 
+typedef enum {
+    CELL_OPEN_IDLE = 0,
+    CELL_OPEN_PENDING,
+    CELL_OPEN_SUCCESS,
+    CELL_OPEN_TIMEOUT
+} CellOpenStatus_t;
+
 OOP_DECLARE_CLASS(Cellular)
 
 OOP_VTABLE(Cellular) {
@@ -83,6 +90,17 @@ OOP_CLASS(Cellular) {
     OOP_METHOD(CellSimSwitchStatus_t, getSimSwitchStatus);
 
     OOP_METHOD(bool, isSimSwitchInProgress);
+
+    OOP_METHOD(CellErr_t, getActiveSlot, SimCardSlot*);
+    OOP_METHOD(CellErr_t, refreshActiveSlot, SimCardSlot*);
+    OOP_METHOD(void, invalidateActiveSlot);
+
+    OOP_METHOD(CellErr_t, startOpen);
+    OOP_METHOD(CellOpenStatus_t, getOpenStatus);
+    OOP_METHOD(bool, isOpening);
+    OOP_METHOD(CellErr_t, recoverModule);
+
+    OOP_METHOD(CellErr_t, closeModule);
 
     OOP_METHOD(bool, isBusy);
     CellSimInfo simInfo;

@@ -27,6 +27,11 @@ typedef enum {
     TXN_STEP_SETTLEMENT,
     TXN_STEP_HOST_PIN,
     TXN_STEP_COMMUNICATION_PIN,
+    TXN_STEP_OTP,
+    TXN_STEP_RKI_PREPARE,
+    TXN_STEP_RKI_PROCESS,
+    TXN_STEP_CONFIRMATION,
+    TXN_STEP_RKI_COMMIT,
 } TxnMgrStep;
 
 typedef void (*TxnStepHandler)(void);

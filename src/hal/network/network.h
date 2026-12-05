@@ -21,6 +21,13 @@ typedef enum {
 } NetRoute_t;
 
 typedef enum {
+    NET_INIT_IDLE = 0,
+    NET_INIT_PENDING,
+    NET_INIT_SUCCESS,
+    NET_INIT_FAILURE
+} NetInitStatus_t;
+
+typedef enum {
     NET_STATUS_CONNECTING = 0,
     NET_STATUS_DISCONNECTED,
     NET_STATUS_CONNECTED,
@@ -71,9 +78,18 @@ OOP_VTABLE(Network) {
 
 OOP_CLASS(Network) {
     OOP_IMPLEMENTS(Network);
+
     SocketAddr_t address;
-    OOP_METHOD(Result_t, init, NetRoute_t route);
+
+    /* Network lifecycle */
+    OOP_METHOD(Result_t, startInit, NetRoute_t);
+    OOP_METHOD(NetInitStatus_t, getInitStatus);
+    OOP_METHOD(Result_t, getInitResult);
+    OOP_METHOD(bool, isInitializing);
+
+    /* Route management */
     OOP_METHOD(Result_t, setRoute, NetRoute_t);
+
     int id;
 };
 

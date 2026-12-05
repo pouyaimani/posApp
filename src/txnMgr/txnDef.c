@@ -48,6 +48,16 @@ const TxnMgrStep kahrobaPurchaseSteps[] = {
     TXN_STEP_AMOUNT,        TXN_STEP_NFC,      TXN_STEP_PENDING,
     TXN_STEP_COMMUNICATION, TXN_STEP_HOST_PIN, TXN_STEP_COMMUNICATION_PIN};
 
+static const TxnMgrStep masterKeyInjectionSteps[] = {
+    TXN_STEP_OTP,         TXN_STEP_RKI_PREPARE,  TXN_STEP_COMMUNICATION,
+    TXN_STEP_RKI_PROCESS, TXN_STEP_CONFIRMATION, TXN_STEP_RKI_COMMIT,
+};
+
+static const TxnMgrStep workingKeyExchangeSteps[] = {
+    TXN_STEP_COMMUNICATION,
+    TXN_STEP_RKI_COMMIT,
+};
+
 /**
  * @brief Kahroba balance inquiry transaction sequence.
  *

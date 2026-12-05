@@ -17,6 +17,7 @@
 #include "infoMgr/infoMgr.h"
 #include "wifiMgr/wifiPwdMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
+#include "statusBar/statusBar.h"
 
 static const SimCardSlot simSlots[] = {SIM_SLOT_1, SIM_SLOT_2};
 
@@ -294,16 +295,26 @@ static void WifiEnterPass(State* parent) {
 static Menu* wifiMenu = NULL;
 
 static void startManualWifiScan(State* state) {
+
     LOG_TRACE("Manual WiFi: startManualWifiScan entered");
 
-    Result_t res = network()->init(NET_ROUTE_WIFI);
+    Result_t res = network()->startInit(NET_ROUTE_WIFI);
+
+    if (res.err != ERR_DSC_OK ||
+        network()->getInitStatus() != NET_INIT_SUCCESS) {
+
+        LOG_ERROR("Manual WiFi: network init failed, err=%d", (int)res.err);
+
+        infoMgrsetCommon(state->parent, state->parent);
+
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
+
+        return;
+    }
 
     settings()->terminal.netRoute = NET_ROUTE_WIFI;
     settings()->save();
-
-    if (res.err != ERR_DSC_OK) {
-        LOG_ERROR("Network init error = %d", res.err);
-    }
 
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_SEARCHING_4_WIFI),
               phraseGetDef(PHRASE_PLEASE_WAIT));
@@ -613,7 +624,7 @@ static void onSelectingSim(uint16_t idx, void* userData) {
     /* Verify that the requested slot is actually active. */
     SimCardSlot activeSlot;
 
-    err = OOP_CALL(cel, getActiveSlot, &activeSlot);
+    err = cellular()->getActiveSlot(&activeSlot);
 
     if (err != CELL_ERR_OK || activeSlot != slot) {
         LOG_ERROR("Cellular: unable to verify selected SIM");
@@ -678,6 +689,16 @@ STATE_DEF_HANDLE(CellularLogin, CellEvent) {
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
 
+        CellSimInfo simInfo = {0};
+
+        if (OOP_CALL(cellular(), getSimInfo, &simInfo) == CELL_ERR_OK) {
+
+            statusBar()->setCellularOperator(simInfo.imsi);
+
+        } else {
+            statusBar()->setCellularOperator(NULL);
+        }
+
         break;
 
     case CELL_PPP_TIMEOUT:
@@ -728,7 +749,7 @@ static void showSimSlotMenu(uint16_t idx, void* userData) {
 
     LOG_TRACE("Connections: opening SIM selection menu");
 
-    Result_t res = network()->init(NET_ROUTE_CELLULAR);
+    // Result_t res = network()->init(NET_ROUTE_CELLULAR);
 
     // if (res.err != ERR_DSC_OK) {
 
@@ -756,8 +777,7 @@ static void showSimSlotMenu(uint16_t idx, void* userData) {
 
     SimCardSlot activeSlot;
 
-    bool hasActiveSlot =
-        OOP_CALL(cel, getActiveSlot, &activeSlot) == CELL_ERR_OK;
+    bool hasActiveSlot = cel->getActiveSlot(&activeSlot) == CELL_ERR_OK;
 
     int checkedIdx = -1;
 

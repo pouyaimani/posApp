@@ -8,28 +8,6 @@
 
 Cellular* __cellular;
 
-#define SIM_SWITCH_TIMEOUT       45000U
-#define SIM_SWITCH_POLL_INTERVAL 1000U
-
-static SimCardSlot requestedSlot;
-
-static uint32_t simSwitchTick;
-static uint32_t simPollTick;
-
-static CellSimSwitchStatus_t simSwitchStatus = CELL_SIM_SWITCH_IDLE;
-
-#define LOGIN_TIME_OUT      30000U
-#define LOGIN_POLL_INTERVAL 500U
-
-static bool loginInProgress    = false;
-static bool loginResultPending = false;
-static bool loginTimedOut      = false;
-
-static uint32_t loginTick;
-static uint32_t loginPollTick;
-
-static CellPPPStatus_t loginResult = CELL_PPP_INVALID;
-
 #ifdef DEVICE_TRENDITT3RTOS
 #include "t3Rtos/cell_t3Rtos.h"
 
@@ -42,6 +20,194 @@ static void constructT3Rtos() {
 
 #endif
 
+#define SIM_SWITCH_TIMEOUT 45000U
+
+static SimCardSlot requestedSlot;
+
+static uint32_t simSwitchTick;
+
+static CellSimSwitchStatus_t simSwitchStatus = CELL_SIM_SWITCH_IDLE;
+
+#define LOGIN_TIME_OUT      30000U
+#define LOGIN_POLL_INTERVAL 500U
+
+static bool loginInProgress    = false;
+static bool loginResultPending = false;
+static bool loginRequested     = false;
+static bool loginDraining      = false;
+
+static uint32_t loginTick;
+static uint32_t loginPollTick;
+
+static CellPPPStatus_t loginResult = CELL_PPP_INVALID;
+
+typedef struct {
+    bool        valid;
+    SimCardSlot slot;
+    CellErr_t   result;
+} ActiveSimCache_t;
+
+static ActiveSimCache_t activeSimCache = {.valid  = false,
+                                          .result = CELL_ERR_OTHER};
+
+#define OPEN_TIMEOUT        30000U
+#define OPEN_RETRY_INTERVAL 100U
+
+static CellOpenStatus_t openStatus = CELL_OPEN_IDLE;
+
+static uint32_t openTick;
+static uint32_t openRetryTick;
+static uint32_t openAttempts;
+
+static bool recoveryRequired = false;
+
+static void checkCellLoginResult(void);
+
+static void finishPPPMonitor(void) {
+
+    getEventloop()->unregisterChecker(checkCellLoginResult);
+
+    loginInProgress    = false;
+    loginResultPending = false;
+    loginRequested     = false;
+    loginDraining      = false;
+
+    LOG_CELL("Cellular: PPP monitor released");
+}
+
+static void setPPPLoginResult(CellPPPStatus_t result, bool drain) {
+
+    loginResult        = result;
+    loginResultPending = true;
+    loginDraining      = drain;
+}
+
+static bool isOpening(void) { return openStatus == CELL_OPEN_PENDING; }
+
+static CellOpenStatus_t getOpenStatus(void) { return openStatus; }
+
+static bool isSimSwitchInProgress(void) {
+    return simSwitchStatus == CELL_SIM_SWITCH_PENDING;
+}
+
+static bool isBusy(void) {
+
+    return isOpening() || loginInProgress || isSimSwitchInProgress() ||
+           simSwitchStatus == CELL_SIM_SWITCH_TIMEOUT || recoveryRequired;
+}
+
+static void setActiveSlotCache(SimCardSlot slot) {
+
+    activeSimCache.slot   = slot;
+    activeSimCache.result = CELL_ERR_OK;
+    activeSimCache.valid  = true;
+
+    LOG_CELL("Cellular: active SIM cache updated, slot=%d", (int)slot);
+}
+
+static CellErr_t refreshActiveSlot(SimCardSlot* slot) {
+
+    if (slot == NULL)
+        return CELL_ERR_OTHER;
+
+    SimCardSlot activeSlot;
+
+    CellErr_t err = OOP_CALL(__cellular, getActiveSlot, &activeSlot);
+
+    if (err != CELL_ERR_OK) {
+
+        activeSimCache.valid  = false;
+        activeSimCache.result = err;
+
+        LOG_ERROR("Cellular: active SIM refresh failed, err=%d", (int)err);
+
+        return err;
+    }
+
+    setActiveSlotCache(activeSlot);
+
+    *slot = activeSlot;
+
+    return CELL_ERR_OK;
+}
+
+static CellErr_t getActiveSlot(SimCardSlot* slot) {
+
+    if (slot == NULL)
+        return CELL_ERR_OTHER;
+
+    if (!activeSimCache.valid)
+        return activeSimCache.result;
+
+    *slot = activeSimCache.slot;
+
+    return CELL_ERR_OK;
+}
+
+static void invalidateActiveSlot(void) {
+
+    activeSimCache.valid  = false;
+    activeSimCache.result = CELL_ERR_OTHER;
+
+    LOG_CELL("Cellular: active SIM cache invalidated");
+}
+
+static void checkOpenResult(void) {
+
+    if (!isOpening())
+        return;
+
+    uint32_t now = GET_TICK();
+
+    /*
+     * Check the operation deadline before making
+     * another opening attempt.
+     */
+    if ((uint32_t)(now - openTick) >= OPEN_TIMEOUT) {
+
+        getEventloop()->unregisterChecker(checkOpenResult);
+
+        openStatus       = CELL_OPEN_TIMEOUT;
+        recoveryRequired = true;
+
+        LOG_ERROR("Cellular: module open timeout, attempts=%u",
+                  (unsigned)openAttempts);
+
+        return;
+    }
+
+    if ((uint32_t)(now - openRetryTick) < OPEN_RETRY_INTERVAL)
+        return;
+
+    openAttempts++;
+
+    CellErr_t err = OOP_CALL(__cellular, open);
+
+    /*
+     * Measure the retry interval from the completion
+     * of the previous SDK call.
+     */
+    openRetryTick = GET_TICK();
+
+    if (err != CELL_ERR_OK) {
+
+        if (openAttempts == 1 || openAttempts % 10 == 0) {
+
+            LOG_WARN("Cellular: open attempt=%u, err=%d",
+                     (unsigned)openAttempts, (int)err);
+        }
+
+        return;
+    }
+
+    getEventloop()->unregisterChecker(checkOpenResult);
+
+    openStatus = CELL_OPEN_SUCCESS;
+
+    LOG_CELL("Cellular: module opened, attempts=%u, elapsed=%u",
+             (unsigned)openAttempts, (unsigned)(GET_TICK() - openTick));
+}
+
 static bool isPPPLoginInProgress(void) { return loginInProgress; }
 
 static void checkCellLoginResult(void) {
@@ -53,7 +219,7 @@ static void checkCellLoginResult(void) {
 
     if (!loginResultPending) {
 
-        if (now - loginPollTick < LOGIN_POLL_INTERVAL)
+        if ((uint32_t)(now - loginPollTick) < LOGIN_POLL_INTERVAL)
             return;
 
         loginPollTick = now;
@@ -61,45 +227,100 @@ static void checkCellLoginResult(void) {
         CellPPPStatus_t st = OOP_CALL(__cellular, getPPPstatus);
 
         /*
-         * After timeout, continue monitoring the modem
-         * without dispatching another completion event.
+         * Monitor an unresolved operation after the
+         * application has already received its result.
          */
-        if (loginTimedOut) {
+        if (loginDraining) {
 
             if (st == CELL_PPP_SUCCESS || st == CELL_PPP_FAILURE) {
 
-                LOG_CELL("Cellular: PPP completed after "
-                         "timeout, status=%d",
-                         (int)st);
+                LOG_CELL("Cellular: late PPP result, status=%d", (int)st);
 
-                getEventloop()->unregisterChecker(checkCellLoginResult);
-
-                loginInProgress = false;
-                loginTimedOut   = false;
+                finishPPPMonitor();
             }
 
             return;
         }
 
-        if (st == CELL_PPP_SUCCESS || st == CELL_PPP_FAILURE) {
+        /*
+         * Handle terminal hardware states.
+         */
+        if (st == CELL_PPP_SUCCESS) {
 
-            loginResult        = st;
-            loginResultPending = true;
+            LOG_CELL("Cellular: PPP connected");
 
-        } else if (now - loginTick >= LOGIN_TIME_OUT) {
+            setPPPLoginResult(CELL_PPP_SUCCESS, false);
 
-            LOG_ERROR("Cellular: PPP login timeout, "
-                      "status=%d, elapsed=%u",
-                      (int)st, (unsigned)(now - loginTick));
+        } else if (st == CELL_PPP_FAILURE) {
 
-            loginResult        = CELL_PPP_TIMEOUT;
-            loginResultPending = true;
+            LOG_ERROR("Cellular: PPP connection failed");
+
+            setPPPLoginResult(CELL_PPP_FAILURE, false);
+
+            /*
+             * Check timeout before submitting a dialing request.
+             */
+        } else if ((uint32_t)(GET_TICK() - loginTick) >= LOGIN_TIME_OUT) {
+
+            LOG_ERROR("Cellular: PPP timeout, status=%d", (int)st);
+
+            setPPPLoginResult(CELL_PPP_TIMEOUT, true);
 
         } else {
-            return;
+
+            switch (st) {
+
+            case CELL_PPP_READY:
+
+                if (loginRequested)
+                    return;
+
+                /*
+                 * Submit the dialing request only once
+                 * per connection operation.
+                 */
+                loginRequested = true;
+
+                LOG_CELL("Cellular: modem ready, starting PPP");
+
+                CellErr_t err =
+                    OOP_CALL(__cellular, startPPPlogin, NULL, NULL, NULL, NULL);
+
+                if (err != CELL_ERR_OK) {
+
+                    LOG_ERROR("Cellular: PPP request rejected, err=%d",
+                              (int)err);
+
+                    /*
+                     * The SDK may have partially initiated
+                     * the operation despite its error.
+                     */
+                    setPPPLoginResult(CELL_PPP_FAILURE, true);
+
+                } else {
+
+                    LOG_CELL("Cellular: PPP request accepted");
+
+                    return;
+                }
+
+                break;
+
+            case CELL_PPP_INIT:
+            case CELL_PPP_DIALING:
+            case CELL_PPP_INVALID:
+            default:
+
+                /* Wait for readiness or completion. */
+                return;
+            }
         }
     }
 
+    /*
+     * Dispatch the operation result.
+     * Retry allocation if memory is temporarily unavailable.
+     */
     CellEvent* ev = (CellEvent*)createEvent(SM_EVENT_CELLULAR);
 
     if (ev == NULL)
@@ -109,34 +330,16 @@ static void checkCellLoginResult(void) {
 
     loginResultPending = false;
 
-    if (loginResult == CELL_PPP_TIMEOUT) {
+    if (!loginDraining) {
 
-        /*
-         * Notify the application but keep HAL ownership
-         * until dialing actually terminates.
-         */
-        loginTimedOut = true;
-
-        LOG_CELL("Cellular: waiting for late PPP result");
+        finishPPPMonitor();
 
     } else {
 
-        getEventloop()->unregisterChecker(checkCellLoginResult);
-
-        loginInProgress = false;
-        loginTimedOut   = false;
+        LOG_CELL("Cellular: PPP operation draining");
     }
 
     DISPATCH_EVENT(ev);
-}
-
-static bool isSimSwitchInProgress(void) {
-    return simSwitchStatus == CELL_SIM_SWITCH_PENDING;
-}
-
-static bool isBusy(void) {
-    return loginInProgress || isSimSwitchInProgress() ||
-           simSwitchStatus == CELL_SIM_SWITCH_TIMEOUT;
 }
 
 static CellErr_t startPPPlogin(const char* apn, const char* user,
@@ -149,65 +352,32 @@ static CellErr_t startPPPlogin(const char* apn, const char* user,
         return CELL_ERR_OTHER;
     }
 
-    CellPPPStatus_t st = OOP_CALL(__cellular, getPPPstatus);
+    /*
+     * Currently support default PPP configuration only.
+     * Parameters would otherwise need to be retained
+     * until the modem becomes ready.
+     */
+    if (apn != NULL || user != NULL || pass != NULL || dialnum != NULL) {
 
-    LOG_CELL("Cellular: PPP status before login=%d", (int)st);
+        LOG_WARN("Cellular: custom PPP configuration "
+                 "is not supported asynchronously");
 
+        return CELL_ERR_OTHER;
+    }
+
+    loginRequested     = false;
     loginResultPending = false;
-    loginTimedOut      = false;
+    loginDraining      = false;
     loginResult        = CELL_PPP_INVALID;
 
-    switch (st) {
+    loginTick     = GET_TICK();
+    loginPollTick = loginTick - LOGIN_POLL_INTERVAL;
 
-    case CELL_PPP_SUCCESS:
-
-        /*
-         * Already connected. Dispatch success through
-         * the checker without restarting PPP.
-         */
-        LOG_CELL("Cellular: PPP already connected");
-
-        loginResult        = CELL_PPP_SUCCESS;
-        loginResultPending = true;
-
-        break;
-
-    case CELL_PPP_DIALING:
-
-        /*
-         * Adopt the existing dialing operation.
-         * Do not submit a duplicate SDK request.
-         */
-        LOG_CELL("Cellular: PPP already dialing, "
-                 "monitoring existing operation");
-
-        break;
-
-    default: {
-
-        LOG_CELL("Cellular: requesting new PPP login");
-
-        CellErr_t err =
-            OOP_CALL(__cellular, startPPPlogin, apn, user, pass, dialnum);
-
-        if (err != CELL_ERR_OK) {
-
-            LOG_ERROR("Cellular: PPP start failed, err=%d", (int)err);
-
-            return err;
-        }
-
-        break;
-    }
-    }
-
-    loginTick       = GET_TICK();
-    loginPollTick   = loginTick;
     loginInProgress = true;
 
     getEventloop()->registerChecker(checkCellLoginResult);
 
-    LOG_CELL("Cellular: PPP checker registered");
+    LOG_CELL("Cellular: PPP connection monitor started");
 
     return CELL_ERR_OK;
 }
@@ -215,7 +385,10 @@ static CellErr_t startPPPlogin(const char* apn, const char* user,
 static SimStatus_t getActiveSimStatus(void) {
     SimCardSlot slot;
 
-    if (OOP_CALL(__cellular, getActiveSlot, &slot) != CELL_ERR_OK)
+    if (isBusy())
+        return SIM_STATUS_UNKNOWN;
+
+    if (getActiveSlot(&slot) != CELL_ERR_OK)
         return SIM_STATUS_UNKNOWN;
 
     return OOP_CALL(__cellular, getSimStatus, slot);
@@ -230,49 +403,24 @@ static void checkSimSwitchResult(void) {
     if (!isSimSwitchInProgress())
         return;
 
-    uint32_t now = GET_TICK();
-
-    if (now - simSwitchTick >= SIM_SWITCH_TIMEOUT) {
-
-        LOG_ERROR("Cellular: SIM switch timeout, slot=%d", (int)requestedSlot);
-
-        getEventloop()->unregisterChecker(checkSimSwitchResult);
-
-        simSwitchStatus = CELL_SIM_SWITCH_TIMEOUT;
-
-        return;
-    }
-
-    if (now - simPollTick < SIM_SWITCH_POLL_INTERVAL)
-        return;
-
-    simPollTick = now;
-
-    SimCardSlot activeSlot;
-
-    CellErr_t err = OOP_CALL(__cellular, getActiveSlot, &activeSlot);
-
-    if (err != CELL_ERR_OK) {
-
-        LOG_CELL("Cellular: active SIM unavailable, err=%d", (int)err);
-
-        return;
-    }
-
-    LOG_CELL("Cellular: requested slot=%d, active slot=%d", (int)requestedSlot,
-             (int)activeSlot);
-
-    if (activeSlot != requestedSlot)
+    if ((uint32_t)(GET_TICK() - simSwitchTick) < SIM_SWITCH_TIMEOUT)
         return;
 
     getEventloop()->unregisterChecker(checkSimSwitchResult);
 
-    simSwitchStatus = CELL_SIM_SWITCH_SUCCESS;
+    invalidateActiveSlot();
 
-    LOG_CELL("Cellular: active SIM verified, slot=%d", (int)activeSlot);
+    simSwitchStatus = CELL_SIM_SWITCH_TIMEOUT;
+
+    LOG_ERROR("Cellular: SIM switch timeout, slot=%d", (int)requestedSlot);
 }
 
 static CellErr_t selectSim(SimCardSlot slot) {
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2) {
+
+        return CELL_ERR_SIM_ERROR;
+    }
 
     if (isBusy()) {
 
@@ -281,11 +429,20 @@ static CellErr_t selectSim(SimCardSlot slot) {
         return CELL_ERR_OTHER;
     }
 
+    if (activeSimCache.valid && activeSimCache.slot == slot) {
+
+        simSwitchStatus = CELL_SIM_SWITCH_SUCCESS;
+
+        LOG_CELL("Cellular: requested SIM already active");
+
+        return CELL_ERR_OK;
+    }
+
+    invalidateActiveSlot();
+
     requestedSlot = slot;
 
     simSwitchStatus = CELL_SIM_SWITCH_PENDING;
-
-    LOG_CELL("Cellular: requesting SIM selection, slot=%d", (int)slot);
 
     CellErr_t err = OOP_CALL(__cellular, selectSim, slot);
 
@@ -293,26 +450,23 @@ static CellErr_t selectSim(SimCardSlot slot) {
 
     case CELL_ERR_OK:
 
-        /*
-         * The driver reports that the requested slot
-         * is already selected.
-         */
+        setActiveSlotCache(slot);
+
         simSwitchStatus = CELL_SIM_SWITCH_SUCCESS;
 
-        LOG_CELL("Cellular: SIM already selected");
+        LOG_CELL("Cellular: SIM selection succeeded");
 
-        return CELL_ERR_OK;
+        break;
 
     case CELL_ERR_PENDING:
 
         simSwitchTick = GET_TICK();
-        simPollTick   = simSwitchTick;
 
         getEventloop()->registerChecker(checkSimSwitchResult);
 
-        LOG_CELL("Cellular: SIM switch checker registered");
+        LOG_CELL("Cellular: SIM switch pending");
 
-        return CELL_ERR_PENDING;
+        break;
 
     default:
 
@@ -320,21 +474,114 @@ static CellErr_t selectSim(SimCardSlot slot) {
 
         LOG_ERROR("Cellular: SIM selection failed, err=%d", (int)err);
 
+        break;
+    }
+
+    return err;
+}
+
+static CellErr_t startOpen(void) {
+
+    if (isBusy()) {
+
+        LOG_WARN("Cellular: module open rejected, HAL busy");
+
+        return CELL_ERR_OTHER;
+    }
+
+    /*
+     * Opening the module may change its hardware state.
+     */
+    invalidateActiveSlot();
+
+    openAttempts = 0;
+
+    openTick      = GET_TICK();
+    openRetryTick = openTick - OPEN_RETRY_INTERVAL;
+
+    openStatus = CELL_OPEN_PENDING;
+
+    getEventloop()->registerChecker(checkOpenResult);
+
+    LOG_CELL("Cellular: module opening started");
+
+    return CELL_ERR_PENDING;
+}
+
+static CellErr_t closeModule(void) {
+
+    if (isOpening() || isSimSwitchInProgress())
+        return CELL_ERR_OTHER;
+
+    if (loginInProgress && (!loginDraining || loginResultPending)) {
+
+        return CELL_ERR_OTHER;
+    }
+
+    recoveryRequired = true;
+
+    invalidateActiveSlot();
+
+    CellErr_t err = OOP_CALL(__cellular, close);
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_ERROR("Cellular: module close failed, err=%d", (int)err);
+
         return err;
     }
+
+    if (loginInProgress)
+        finishPPPMonitor();
+
+    simSwitchStatus = CELL_SIM_SWITCH_IDLE;
+    openStatus      = CELL_OPEN_IDLE;
+
+    recoveryRequired = false;
+
+    LOG_CELL("Cellular: module closed");
+
+    return CELL_ERR_OK;
+}
+
+static CellErr_t recoverModule(void) {
+
+    CellErr_t err = closeModule();
+
+    if (err != CELL_ERR_OK)
+        return err;
+
+    return startOpen();
 }
 
 OOP_CTOR(Cellular) {
     memset(&self->vtable, 0, sizeof(self->vtable));
 
+    /* Module lifecycle */
+    self->startOpen     = startOpen;
+    self->getOpenStatus = getOpenStatus;
+    self->isOpening     = isOpening;
+    self->recoverModule = recoverModule;
+
+    /* PPP management */
     self->startPPPlogin        = startPPPlogin;
     self->getActiveSimStatus   = getActiveSimStatus;
     self->isPPPLoginInProgress = isPPPLoginInProgress;
 
+    /* SIM switching */
     self->selectSim             = selectSim;
     self->getSimSwitchStatus    = getSimSwitchStatus;
     self->isSimSwitchInProgress = isSimSwitchInProgress;
-    self->isBusy                = isBusy;
+
+    /* Operation management */
+    self->isBusy = isBusy;
+
+    /* Active SIM cache */
+    self->getActiveSlot        = getActiveSlot;
+    self->refreshActiveSlot    = refreshActiveSlot;
+    self->invalidateActiveSlot = invalidateActiveSlot;
+
+    self->closeModule = closeModule;
 
     celEventRegister();
 }

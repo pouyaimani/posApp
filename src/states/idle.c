@@ -224,7 +224,7 @@ static void cellAutoConnect(void) {
     }
 
     SimCardSlot slot;
-    CellErr_t   err = OOP_CALL(cel, getActiveSlot, &slot);
+    CellErr_t   err = cellular()->getActiveSlot(&slot);
 
     if (err != CELL_ERR_OK) {
         LOG_ERROR("Idle: getActiveSlot failed, err=%d", (int)err);
@@ -268,8 +268,8 @@ static void netAutoConnect(void* arg) {
         break;
 
     case NET_ROUTE_CELLULAR:
-        if (sys()->module.gprs)
-            cellAutoConnect();
+        // if (sys()->module.gprs)
+        //     cellAutoConnect();
         break;
 
     default:

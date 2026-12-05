@@ -30,6 +30,20 @@ lv_obj_t*                  soundIcon;
 lv_obj_t*                  batteryIcon;
 lv_obj_t*                  operator;
 
+#define CELL_REFRESH_INTERVAL 5000U
+
+static bool cellularRefreshEnabled = false;
+
+static const char* cellularOperator = "NKN";
+
+static void enCellularRefresh(bool enable) {
+
+    cellularRefreshEnabled = enable;
+
+    LOG_TRACE("StatusBar: cellular refresh %s",
+              enable ? "enabled" : "disabled");
+}
+
 static void setIconIfChanged(lv_obj_t* img, const void* src,
                              const void** cache) {
     if (img == NULL || cache == NULL || src == NULL || *cache == src)
@@ -116,6 +130,17 @@ static void updateBatteryIcon() {
 }
 
 static void updateWifiIcon(void) {
+    if (network()->isInitializing())
+        return;
+    if (!sys()->module.wifi ||
+        settings()->terminal.netRoute != NET_ROUTE_WIFI) {
+
+        LV_HIDE(wifiIcon);
+        return;
+    }
+
+    LV_SHOW(wifiIcon);
+
     static const void* current = NULL;
 
     if (!sys()->module.wifi) {
@@ -152,117 +177,112 @@ static void updateWifiIcon(void) {
     setIconIfChanged(wifiIcon, icon, &current);
 }
 
-/* Retain the application's existing operator-code mapping. */
-static const char* getOperatorName(Cellular* cel) {
-    CellSimInfo simInfo = {0};
+static void setCellularOperator(const char* imsi) {
+    if (network()->isInitializing())
+        return;
+    cellularOperator = "NKN";
 
-    if (OOP_CALL(cel, getSimInfo, &simInfo) != CELL_ERR_OK)
-        return "NKN";
+    if (imsi == NULL || strlen(imsi) < 5)
+        return;
 
-    /* IMSI: three-digit MCC followed by the operator's MNC.
-     * This application uses the existing two-digit MNC mapping.
-     * Validate the prefix and avoid writing a U16 into a U8 buffer.
-     */
-    for (size_t i = 0; i < 5; ++i) {
-        if (simInfo.imsi[i] < '0' || simInfo.imsi[i] > '9')
-            return "NKN";
-    }
+    if (imsi[3] < '0' || imsi[3] > '9' || imsi[4] < '0' || imsi[4] > '9')
+        return;
 
-    unsigned opType = (unsigned)(simInfo.imsi[3] - '0') * 10U +
-                      (unsigned)(simInfo.imsi[4] - '0');
+    uint8_t opType = (imsi[3] - '0') * 10 + (imsi[4] - '0');
 
     switch (opType) {
+
     case 11:
-        return "MCI";
+        cellularOperator = "MCI";
+        break;
+
     case 35:
-        return "MTN";
+        cellularOperator = "MTN";
+        break;
+
     case 20:
-        return "RTL";
+        cellularOperator = "RTL";
+        break;
+
     case 8:
-        return "STL";
+        cellularOperator = "STL";
+        break;
+
     default:
-        return "NKN";
+        break;
     }
 }
 
-/* One cellular refresh, one icon cache, one active-slot SIM query.
- * This function is read-only with respect to the modem. It never opens,
- * closes, selects a SIM or initiates PPP.
- */
 static void updateCellularStatus(void) {
-    static const void* current = NULL;
+    if (!cellularRefreshEnabled)
+        return;
 
-    if (!sys()->module.gprs) {
+    if (network()->isInitializing())
+        return;
+
+    if (cellular()->isBusy())
+        return;
+
+    static const void* current      = NULL;
+    static uint32_t    lastTick     = 0;
+    static bool        firstRefresh = true;
+
+    if (!sys()->module.gprs ||
+        settings()->terminal.netRoute != NET_ROUTE_CELLULAR) {
+
         LV_HIDE(cellularIcon);
         LV_HIDE(operator);
+
+        firstRefresh = true;
+
         return;
     }
 
     LV_SHOW(cellularIcon);
     LV_SHOW(operator);
 
-    Cellular*   cel  = cellular();
+    setTextIfChanged(operator, cellularOperator);
+
+    if (!cellularRefreshEnabled)
+        return;
+
+    Cellular* cel = cellular();
+
+    if (cel->isBusy())
+        return;
+
+    uint32_t now = GET_TICK();
+
+    if (!firstRefresh && (uint32_t)(now - lastTick) < CELL_REFRESH_INTERVAL)
+        return;
+
+    firstRefresh = false;
+    lastTick     = now;
+
     const void* icon = ICON_CELL_DISCONNECT;
-    const char* name = "NKN";
-
-    if (cel == NULL)
-        goto render;
-
-    /* Requires the generic Cellular method also used by Idle.
-     * Do not issue SIM/operator queries while a PPP request is pending.
-     */
-    if (cel->isPPPLoginInProgress()) {
-        name = "Dial";
-        goto render;
-    }
-
-    CellPPPStatus_t ppp = OOP_CALL(cel, getPPPstatus);
-
-    if (ppp == CELL_PPP_DIALING) {
-        name = "Dial";
-        goto render;
-    }
-
-    SimCardSlot slot;
-
-    if (OOP_CALL(cel, getActiveSlot, &slot) != CELL_ERR_OK)
-        goto render;
-
-    if (OOP_CALL(cel, getSimStatus, slot) != SIM_STATUS_OK) {
-        /* SDK detection failure does not prove physical SIM absence. */
-        name = "SIM?";
-        goto render;
-    }
-
-    name = getOperatorName(cel);
-
-    if (ppp != CELL_PPP_SUCCESS)
-        goto render;
-
-    /* Use the lowest-bars asset if RSSI is unavailable but PPP is up.
-     * There is no separate unknown-signal asset in the supplied code.
-     */
-    icon = ICON_CELL_STRENGTH_0;
 
     switch (OOP_CALL(cel, getSignalStrength)) {
+
     case CELL_SIGNAL_STRENGTH_0:
         icon = ICON_CELL_STRENGTH_0;
         break;
+
     case CELL_SIGNAL_STRENGTH_1:
         icon = ICON_CELL_STRENGTH_1;
         break;
+
     case CELL_SIGNAL_STRENGTH_2:
         icon = ICON_CELL_STRENGTH_2;
         break;
+
     case CELL_SIGNAL_STRENGTH_3:
         icon = ICON_CELL_STRENGTH_3;
         break;
+
     default:
         break;
     }
 
-render:
-    setTextIfChanged(operator, name);
     setIconIfChanged(cellularIcon, icon, &current);
 }
 
@@ -475,10 +495,12 @@ static void uiCreate(void) {
 OOP_CTOR(StatusBar) {
     uiCreate();
 
-    __statusBar->setInfo        = setInfo;
-    __statusBar->enDateTimeMode = enDateTimeMode;
-    __statusBar->setSoundVolume = setSoundVolume;
-    __statusBar->updateVolume   = updateVolume;
+    __statusBar->setInfo             = setInfo;
+    __statusBar->enDateTimeMode      = enDateTimeMode;
+    __statusBar->setSoundVolume      = setSoundVolume;
+    __statusBar->updateVolume        = updateVolume;
+    __statusBar->setCellularOperator = setCellularOperator;
+    __statusBar->enCellularRefresh   = enCellularRefresh;
     enDateTimeMode();
 
     timer = TIMER_CREATE(update, SECS(2), false);

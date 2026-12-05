@@ -50,6 +50,26 @@ static int convertKeyIndex(PedKeyType_t key) {
     return keyIndex;
 }
 
+static bool resolveMacKeyIndex(PedKeyRole_t role, uint8_t* index) {
+    if (!index)
+        return false;
+
+    switch (role) {
+
+    case PED_KEY_ROLE_MAC:
+        *index = TAK_INDEX;
+        return true;
+
+        /*
+         * RKI roles will be enabled after the secure
+         * key-slot allocation has been finalized.
+         */
+
+    default:
+        return false;
+    }
+}
+
 /**
  * Translate SDK PED error to application PED error.
  */
@@ -395,57 +415,6 @@ static PedErr_t getPinBlock(Ped* self, char* pan, char* out, size_t len) {
 
     return PED_ERR_OK;
 }
-
-/**
- * Generate MAC using TAK.
- *
- * Security:
- *   Never log raw MAC or input data.
- *
- * Note: caller must provide sufficient output capacity.
- */
-static PedErr_t getMac(Ped* self, size_t keyLen, uint8_t* in, size_t inLen,
-                       uint8_t* out) {
-    LOG_PED("PED: getMac: start keyLen=%u inputLen=%u", (unsigned int)keyLen,
-            (unsigned int)inLen);
-
-    if (!self || !in || !out) {
-        LOG_PED("PED: getMac: invalid arguments");
-        return PED_ERR_INPUT;
-    }
-
-    u32        keyGroup = 0;
-    PedMacData macData  = {0};
-
-    SDK_PED_MAC_MODE mode = (keyLen == 8u) ? PED_MAC_X99 : PED_MAC_X919;
-
-    LOG_PED("PED: getMac: mode=%s keyIndex=%d",
-            (keyLen == 8u) ? "X9.9" : "X9.19", TAK_INDEX);
-
-    int result = sdkPedGetMac(keyGroup, PED_KEY_TAK, TAK_INDEX, mode, 0, 0, in,
-                              inLen, &macData);
-
-    LOG_PED("PED: getMac: SDK result=%d", result);
-
-    if (result != SDK_PED_OK) {
-        LOG_PED("PED: getMac: MAC generation failed");
-        return translateSdkErr(result);
-    }
-
-    if (macData.mMacDataLen > sizeof(macData.mMacBlockData)) {
-        LOG_PED("PED: getMac: invalid SDK MAC length=%u",
-                (unsigned int)macData.mMacDataLen);
-        return PED_ERR_INPUT;
-    }
-
-    memcpy(out, macData.mMacBlockData, macData.mMacDataLen);
-
-    LOG_PED("PED: getMac: success macLen=%u",
-            (unsigned int)macData.mMacDataLen);
-
-    return PED_ERR_OK;
-}
-
 /**
  * Poll PED keypad.
  *
@@ -487,20 +456,98 @@ static PedKeyEv_t poll(Ped* self) {
     return pkey;
 }
 
+static PedErr_t getMacForKey(Ped* self, PedKeyRole_t role,
+                             PedMacAlg_t algorithm, const uint8_t* in,
+                             size_t inLen, uint8_t* out, size_t outSize) {
+    if (!self || !in || !out || inLen == 0u || inLen > UINT32_MAX ||
+        outSize < PED_MAC_LEN) {
+
+        return PED_ERR_INPUT;
+    }
+
+    uint8_t keyIndex;
+
+    if (!resolveMacKeyIndex(role, &keyIndex))
+        return PED_ERR_INPUT;
+
+    SDK_PED_MAC_MODE mode;
+
+    switch (algorithm) {
+
+    case PED_MAC_ALG_X99:
+        mode = PED_MAC_X99;
+        break;
+
+    case PED_MAC_ALG_X919:
+        mode = PED_MAC_X919;
+        break;
+
+    default:
+        return PED_ERR_INPUT;
+    }
+
+    PedMacData macData = {0};
+
+    int32_t result = sdkPedGetMac(0, PED_KEY_TAK, keyIndex, mode, 0, 0, in,
+                                  (uint32_t)inLen, &macData);
+
+    if (result != SDK_PED_OK)
+        return translateSdkErr(result);
+
+    if (macData.mMacDataLen != PED_MAC_LEN)
+        return PED_ERR_INPUT;
+
+    memcpy(out, macData.mMacBlockData, PED_MAC_LEN);
+
+    return PED_ERR_OK;
+}
+
+/**
+ * Generate MAC using TAK.
+ *
+ * Security:
+ *   Never log raw MAC or input data.
+ *
+ * Note: caller must provide sufficient output capacity.
+ */
+static PedErr_t getMac(Ped* self, size_t keyLen, uint8_t* in, size_t inLen,
+                       uint8_t* out) {
+    PedMacAlg_t algorithm;
+
+    switch (keyLen) {
+
+    case 8u:
+        algorithm = PED_MAC_ALG_X99;
+        break;
+
+    case 16u:
+        algorithm = PED_MAC_ALG_X919;
+        break;
+
+    default:
+        return PED_ERR_INPUT;
+    }
+
+    return getMacForKey(self, PED_KEY_ROLE_MAC, algorithm, in, inLen, out,
+                        PED_MAC_LEN);
+}
+
 /**
  * Initialize Trendit T3 RTOS PED implementation.
  */
 OOP_CTOR(PedT3Rtos) {
     LOG_PED("PED: PedT3Rtos constructor: start");
 
-    self->base.vtable.init              = init;
-    self->base.vtable.injectKey         = injectKey;
-    self->base.vtable.enterPinEntryMode = enterPinEntryMode;
-    self->base.vtable.exitPinEntryMode  = exitPinEntryMode;
-    self->base.vtable.getPinBlock       = getPinBlock;
-    self->base.vtable.getMac            = getMac;
-    self->base.vtable.poll              = poll;
-    self->base.vtable.getKcv            = getKcv;
+    self->base.vtable.init               = init;
+    self->base.vtable.injectKey          = injectKey;
+    self->base.vtable.enterPinEntryMode  = enterPinEntryMode;
+    self->base.vtable.exitPinEntryMode   = exitPinEntryMode;
+    self->base.vtable.getPinBlock        = getPinBlock;
+    self->base.vtable.getMac             = getMac;
+    self->base.vtable.poll               = poll;
+    self->base.vtable.getKcv             = getKcv;
+    self->base.vtable.encryptAccountData = encryptAccountData;
+    self->base.vtable.getMacForKey       = getMacForKey;
 
     LOG_PED("PED: PedT3Rtos constructor: completed");
 }

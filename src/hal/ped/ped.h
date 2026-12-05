@@ -25,6 +25,27 @@ typedef enum PedKeyEv_t {
     PED_KEY_EV_NONE
 } PedKeyEv_t;
 
+typedef enum {
+    PED_KEY_ROLE_MASTER = 0,
+    PED_KEY_ROLE_PIN,
+    PED_KEY_ROLE_DATA,
+    PED_KEY_ROLE_MAC,
+
+    /* RKI authentication keys */
+    PED_KEY_ROLE_RKI_SHARED_MAC,
+    PED_KEY_ROLE_RKI_NMPK,
+    PED_KEY_ROLE_RKI_STAGED_NMPK,
+
+    /* RKI master keys */
+    PED_KEY_ROLE_RKI_MASTER,
+    PED_KEY_ROLE_RKI_STAGED_MASTER,
+
+} PedKeyRole_t;
+
+typedef enum { PED_MAC_ALG_X99 = 0, PED_MAC_ALG_X919 } PedMacAlg_t;
+
+#define PED_MAC_LEN 8U
+
 OOP_DECLARE_CLASS(Ped)
 
 OOP_VTABLE(Ped) {
@@ -39,6 +60,9 @@ OOP_VTABLE(Ped) {
                 void* decryptedData);
     OOP_IMETHOD(PedErr_t, Ped, getKcv, PedKeyType_t, char*, size_t);
     OOP_IMETHOD(PedKeyEv_t, Ped, poll);
+    OOP_IMETHOD(PedErr_t, Ped, getMacForKey, PedKeyRole_t role,
+                PedMacAlg_t algorithm, const uint8_t* in, size_t inLen,
+                uint8_t* out, size_t outSize);
 };
 
 OOP_CLASS(Ped) {

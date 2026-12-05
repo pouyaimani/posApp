@@ -19,6 +19,8 @@
 #include "file/file.h"
 #include "wifiMgr/wifiPwdMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
+#include "cellular/cellular.h"
+#include "statusBar/statusBar.h"
 
 static lv_obj_t* startUpPage;
 static lv_obj_t* label;
@@ -78,51 +80,102 @@ static void beepOnceIfNotMuted() {
     }
 }
 
+static void checkNetworkInit(void) {
+
+    if (network()->isInitializing())
+        return;
+
+    NetInitStatus_t status = network()->getInitStatus();
+
+    if (status == NET_INIT_SUCCESS) {
+
+        LOG_TRACE("Startup: network initialized");
+
+        if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR) {
+
+            statusBar()->enCellularRefresh(true);
+        }
+
+    } else {
+
+        Result_t res = network()->getInitResult();
+
+        LOG_ERROR("Startup: network initialization failed, err=%d",
+                  (int)res.err);
+    }
+
+    getEventloop()->unregisterChecker(checkNetworkInit);
+
+    GOTO_IDLE();
+}
+
 STATE_DEF_ENTER(Startup) {
+
     KEYPAD_INIT();
     MAG_INIT();
     WIFI_INIT();
     TOUCH_INIT();
-    // settings()->reset();
+
     settings()->load();
+
     disp()->init();
     nth()->init();
+
     Core* core = smCore();
+
     core->registerCallback(disp()->update);
     core->registerCallback(getEventloop()->runCycle);
     core->registerCallback(getTimerHanlder()->runCycle);
     core->registerCallback(nth()->tick);
 
-    // Network setitings
-    Result_t res = network()->init(settings()->terminal.netRoute);
+    Result_t res = network()->startInit(settings()->terminal.netRoute);
+
     if (res.err != ERR_DSC_OK) {
-        LOG_DEBUG("Network init error = %d", res.err);
+
+        LOG_ERROR("Startup: network initialization rejected, err=%d",
+                  (int)res.err);
     }
 
     initWifiPwdMgr();
 
-    /* Initialize Wi-Fi automatic connection controller. */
     if (!initWifiAutoConnector()) {
+
         LOG_ERROR("WiFi auto connector is unavailable");
     }
 
     LOG_TRACE("Free space in flash = %lu", OOP_CALL(file(), getFlashFreeSpace));
 
     shifts()->init();
-
     txnrecord()->init();
 
-    LOG_DEBUG("device voulme = %d", settings()->terminal.devVolume);
+    LOG_DEBUG("device volume = %d", settings()->terminal.devVolume);
+
     OOP_CALL(sys(), setVolume, settings()->terminal.devVolume);
+
     OOP_CALL(sys(), setBrightness, settings()->terminal.brightness);
+
     statusBar();
 
+    if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR) {
+
+        statusBar()->enCellularRefresh(false);
+    }
+
     keypad()->setBeepCb(beepOnceIfNotMuted);
+
+    if (res.err == ERR_DSC_OK && network()->isInitializing()) {
+
+        getEventloop()->registerChecker(checkNetworkInit);
+
+        return;
+    }
+
+    GOTO_IDLE();
 
     GOTO_IDLE();
 }
 
-STATE_DEF_EXIT(Startup) {}
+STATE_DEF_EXIT(Startup) { getEventloop()->unregisterChecker(checkNetworkInit); }
 
 STATE_DEF_HANDLE(Startup, TimeOutEvent) {}
 

@@ -95,7 +95,7 @@ static void getOperatorDsc(char* op, size_t size) {
     static char* current = NULL;
     SimCardSlot  slot;
 
-    if (OOP_CALL(cellular(), getActiveSlot, &slot) != CELL_ERR_OK) {
+    if (cellular()->getActiveSlot(&slot) != CELL_ERR_OK) {
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
         LOG_TRACE("Simcard status error.");
         return;

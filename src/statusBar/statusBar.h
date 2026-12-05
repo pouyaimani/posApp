@@ -3,6 +3,7 @@
 
 #include "oop.h"
 #include "myColor.h"
+#include <stdbool.h>
 
 // #define STBAR_ROOT_BG          0xF8F5FA        /* #F8F5FA */
 // #define STBAR_CAPSULE_BG       UI_COLOR_ACCENT /* #EEE4F5 */
@@ -50,6 +51,8 @@ OOP_CLASS(StatusBar) {
     OOP_METHOD(void, setInfo, const char*);
     OOP_METHOD(void, setSoundVolume, int);
     OOP_METHOD(void, updateVolume);
+    OOP_METHOD(void, setCellularOperator, const char*);
+    OOP_METHOD(void, enCellularRefresh, bool);
 };
 
 OOP_CTOR(StatusBar);

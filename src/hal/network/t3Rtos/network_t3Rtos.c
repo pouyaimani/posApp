@@ -6,9 +6,14 @@
 #include "sys/sys.h"
 #include "logger.h"
 
-static NetError_t init(Network* self) {
+static Result_t init(Network* self, NetRoute_t route) {
+
     VAR_UNUSED(self);
-    return NET_ERR_OK;
+    VAR_UNUSED(route);
+
+    Result_t res = {.err = ERR_DSC_OK};
+
+    return res;
 }
 
 static NetRoute_t getRoute(Network* self) {
@@ -113,17 +118,24 @@ static int32_t create(Network* self, SocketAddr_t* addr, SocketType_t type) {
 }
 
 static SocketStatus_t getStatus(Network* self, int32_t id) {
+
     VAR_UNUSED(self);
+
     SOCKET_STATUS st = sdkNetGetSocketStatus(id);
+
     switch (st) {
+
     case SOCKET_STATUS_CONNECTING:
         return NET_STATUS_CONNECTING;
+
     case SOCKET_STATUS_CONNECTED:
         return NET_STATUS_CONNECTED;
+
     case SOCKET_STATUS_DISCONNECT:
         return NET_STATUS_DISCONNECTED;
+
     default:
-        return SOCKET_STATUS_ERR;
+        return NET_STATUS_ERROR;
     }
 }
 
