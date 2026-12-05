@@ -9,13 +9,26 @@
 #include "wifiMgr/wifiPwdMgr.h"
 #include "wifiMgr/wifiAutoConnector.h"
 
+#include "cellular/cellular.h"
+#include "eventloop.h"
+#include "sys/sys.h"
+#include "timer.h"
+
 static NetworkMgr* __networkMgr;
 
 typedef enum {
     NET_MGR_IDLE = 0,
+
     NET_MGR_WAIT_WIFI_DISCONNECT,
-    NET_MGR_WAIT_WIFI_CONNECT
+    NET_MGR_WAIT_WIFI_CONNECT,
+
+    NET_MGR_WAIT_WIFI_HANDOFF,
+    NET_MGR_WAIT_CELL_INIT,
+    NET_MGR_WAIT_CELL_PPP
+
 } NetMgrStage_t;
+
+/*********************************************************/
 
 static NetMgrStage_t stage = NET_MGR_IDLE;
 
@@ -23,7 +36,35 @@ static WifiApInfo_t requestedAp;
 
 static char requestedPwd[WIFI_PM_PASSWORD_CAPACITY];
 
+#define WIFI_HANDOFF_TIMEOUT 30000U
+
+static SimCardSlot      requestedSlot;
+static NetMgrCellDoneCb cellDoneCb;
+
+static bool cellCheckerRegistered = false;
+static bool previousWifiSelection = false;
+
+static uint32_t wifiHandoffTick;
+
 /*********************************************************/
+
+static void saveCellularSettings(void) {
+
+    if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR &&
+        settings()->terminal.preferredSimSlot == (uint8_t)requestedSlot) {
+
+        return;
+    }
+
+    settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
+
+    settings()->terminal.preferredSimSlot = (uint8_t)requestedSlot;
+
+    settings()->save();
+
+    LOG_CELL("NetworkMgr: cellular settings saved, slot=%d",
+             (int)requestedSlot);
+}
 
 static bool isBusy(void) { return stage != NET_MGR_IDLE; }
 
@@ -268,14 +309,338 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
     }
 }
 
+static void checkCellularConnection(void);
+
+static void stopCellularChecker(void) {
+
+    if (!cellCheckerRegistered)
+        return;
+
+    cellCheckerRegistered = false;
+
+    getEventloop()->unregisterChecker(checkCellularConnection);
+}
+
+static void finishCellularConnection(NetMgrConnResult_t result,
+                                     const CellSimInfo* simInfo) {
+
+    stopCellularChecker();
+
+    NetMgrCellDoneCb cb = cellDoneCb;
+
+    cellDoneCb = NULL;
+
+    if (sys()->module.wifi) {
+        wifi()->onUserSelection = previousWifiSelection;
+    }
+
+    stage = NET_MGR_IDLE;
+
+    LOG_TRACE("NetworkMgr: cellular finished, result=%d", (int)result);
+
+    if (cb != NULL)
+        cb(result, simInfo);
+}
+
+static void checkCellularConnection(void);
+
+static void startCellularPPP(void) {
+
+    stopCellularChecker();
+
+    stage = NET_MGR_WAIT_CELL_PPP;
+
+    CellErr_t err = cellular()->startPPPlogin(NULL, NULL, NULL, NULL);
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_ERROR("NetworkMgr: PPP request rejected=%d", (int)err);
+
+        finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+        return;
+    }
+
+    LOG_CELL("NetworkMgr: PPP monitor requested");
+}
+
+static void startCellularInit(void) {
+
+    Network*  net = network();
+    Cellular* cel = cellular();
+
+    SimCardSlot activeSlot;
+
+    /* Reuse the initialized cellular module if possible. */
+
+    if (!net->isInitializing() && !cel->isBusy() &&
+        net->getInitStatus() == NET_INIT_SUCCESS &&
+        cel->getOpenStatus() == CELL_OPEN_SUCCESS &&
+        OOP_CALL(net, getRoute) == NET_ROUTE_CELLULAR &&
+        cel->getActiveSlot(&activeSlot) == CELL_ERR_OK &&
+        activeSlot == requestedSlot) {
+
+        LOG_CELL("NetworkMgr: reusing cellular module, slot=%d",
+                 (int)activeSlot);
+
+        stage = NET_MGR_WAIT_CELL_INIT;
+
+        return;
+    }
+
+    /* Prepare the requested SIM. */
+
+    CellErr_t err = cel->prepareSim(requestedSlot);
+
+    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+
+        LOG_ERROR("NetworkMgr: SIM preparation failed=%d", (int)err);
+
+        finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+        return;
+    }
+
+    /* Initialize the network. */
+
+    Result_t res = net->startInit(NET_ROUTE_CELLULAR);
+
+    if (res.err != ERR_DSC_OK) {
+
+        LOG_ERROR("NetworkMgr: cellular init rejected=%d", (int)res.err);
+
+        finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+        return;
+    }
+
+    stage = NET_MGR_WAIT_CELL_INIT;
+
+    LOG_TRACE("NetworkMgr: waiting for cellular init");
+}
+
+static void checkCellularConnection(void) {
+
+    switch (stage) {
+
+    case NET_MGR_WAIT_WIFI_HANDOFF: {
+
+        WifiAutoConnector* ac = wifiAutoConnector();
+
+        if (sys()->module.wifi && ac->isReady() && !ac->canHandoff()) {
+
+            if ((uint32_t)(GET_TICK() - wifiHandoffTick) >=
+                WIFI_HANDOFF_TIMEOUT) {
+
+                LOG_ERROR("NetworkMgr: WiFi handoff timeout");
+
+                finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+            }
+
+            return;
+        }
+
+        startCellularInit();
+
+        break;
+    }
+
+    case NET_MGR_WAIT_CELL_INIT: {
+
+        NetInitStatus_t status = network()->getInitStatus();
+
+        if (status == NET_INIT_PENDING)
+            return;
+
+        if (status != NET_INIT_SUCCESS) {
+
+            Result_t res = network()->getInitResult();
+
+            LOG_ERROR("NetworkMgr: cellular init failed=%d", (int)res.err);
+
+            finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+            return;
+        }
+
+        LOG_CELL("NetworkMgr: cellular initialized");
+
+        startCellularPPP();
+
+        break;
+    }
+
+    default:
+
+        stopCellularChecker();
+
+        break;
+    }
+}
+
+static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
+                                          NetMgrCellDoneCb cb) {
+
+    if (!sys()->module.gprs)
+        return NET_MGR_CONN_FAILED;
+
+    Cellular* cel = cellular();
+
+    if (isBusy() || network()->isInitializing()) {
+
+        LOG_WARN("NetworkMgr: cellular request rejected, busy");
+
+        return NET_MGR_CONN_BUSY;
+    }
+
+    if (cel->isBusy()) {
+
+        if (cel->getOpenStatus() != CELL_OPEN_TIMEOUT) {
+
+            LOG_WARN("NetworkMgr: cellular module busy");
+
+            return NET_MGR_CONN_BUSY;
+        }
+
+        LOG_WARN("NetworkMgr: recovering from previous open timeout");
+    }
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        return NET_MGR_CONN_FAILED;
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        return NET_MGR_CONN_FAILED;
+
+    requestedSlot = slot;
+    cellDoneCb    = cb;
+
+    stage = NET_MGR_WAIT_WIFI_HANDOFF;
+
+    /*
+     * Prevent automatic WiFi operations from interfering.
+     */
+    if (sys()->module.wifi) {
+
+        previousWifiSelection = wifi()->onUserSelection;
+
+        wifi()->onUserSelection = true;
+
+        WifiAutoConnector* ac = wifiAutoConnector();
+
+        if (ac->isReady() && !ac->canHandoff()) {
+
+            LOG_TRACE("NetworkMgr: waiting for WiFi handoff");
+
+            ac->requestStop();
+        }
+    }
+
+    wifiHandoffTick = GET_TICK();
+
+    cellCheckerRegistered = true;
+
+    getEventloop()->registerChecker(checkCellularConnection);
+
+    LOG_CELL("NetworkMgr: cellular connection requested");
+
+    return NET_MGR_CONN_PENDING;
+}
+
+static bool handleCellEvent(const CellEvent* ev) {
+
+    if (ev == NULL || stage != NET_MGR_WAIT_CELL_PPP)
+        return false;
+
+    LOG_CELL("NetworkMgr: PPP result=%d", (int)ev->pppSt);
+
+    switch (ev->pppSt) {
+
+    case CELL_PPP_SUCCESS: {
+
+        Cellular* cel = cellular();
+
+        if (cel->isBusy()) {
+
+            LOG_ERROR("NetworkMgr: SIM verification blocked, HAL busy");
+
+            cel->invalidateActiveSlot();
+
+            finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+            break;
+        }
+
+        /* Verify active SIM. */
+
+        SimCardSlot activeSlot;
+
+        CellErr_t err = cel->refreshActiveSlot(&activeSlot);
+
+        if (err != CELL_ERR_OK || activeSlot != requestedSlot) {
+
+            LOG_ERROR("NetworkMgr: SIM verification failed");
+
+            cel->invalidateActiveSlot();
+
+            finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+            break;
+        }
+
+        LOG_CELL("NetworkMgr: active SIM verified, slot=%d", (int)activeSlot);
+
+        /* Populate cellular caches. */
+
+        CellSimInfo        simInfo = {0};
+        const CellSimInfo* info    = NULL;
+
+        if (cel->refreshSimInfo() == CELL_ERR_OK &&
+            cel->getCachedSimInfo(&simInfo) == CELL_ERR_OK) {
+
+            info = &simInfo;
+        }
+
+        /*
+         * Enable this after testing SIM info caching.
+         */
+        cel->refreshImei();
+
+        saveCellularSettings();
+
+        finishCellularConnection(NET_MGR_CONN_SUCCESS, info);
+
+        break;
+    }
+    case CELL_PPP_TIMEOUT:
+    case CELL_PPP_FAILURE:
+    case CELL_PPP_INVALID:
+
+        finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+        break;
+
+    default:
+        return false;
+    }
+
+    return true;
+}
+
 /*********************************************************/
 
 OOP_CTOR(NetworkMgr) {
 
+    /* WiFi */
     self->startWifiScan   = startWifiScan;
     self->connectWifi     = connectWifi;
     self->handleWifiEvent = handleWifiEvent;
-    self->isBusy          = isBusy;
+
+    /* Cellular */
+    self->connectCellular = connectCellular;
+    self->handleCellEvent = handleCellEvent;
+
+    /* Common */
+    self->isBusy = isBusy;
 }
 
 static void construct(void) {

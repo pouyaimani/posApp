@@ -61,6 +61,22 @@ static uint32_t openAttempts;
 
 static bool recoveryRequired = false;
 
+#define CELL_IMEI_CAPACITY 32U
+
+typedef struct {
+    bool        valid;
+    SimCardSlot slot;
+    CellSimInfo info;
+} SimInfoCache_t;
+
+typedef struct {
+    bool valid;
+    char imei[CELL_IMEI_CAPACITY];
+} ImeiCache_t;
+
+static SimInfoCache_t simInfoCache = {0};
+static ImeiCache_t    imeiCache    = {0};
+
 static void checkCellLoginResult(void);
 
 static void finishPPPMonitor(void) {
@@ -144,10 +160,17 @@ static CellErr_t getActiveSlot(SimCardSlot* slot) {
     return CELL_ERR_OK;
 }
 
+static void invalidateSimInfo(void) {
+
+    memset(&simInfoCache, 0, sizeof(simInfoCache));
+}
+
 static void invalidateActiveSlot(void) {
 
     activeSimCache.valid  = false;
     activeSimCache.result = CELL_ERR_OTHER;
+
+    invalidateSimInfo();
 
     LOG_CELL("Cellular: active SIM cache invalidated");
 }
@@ -544,6 +567,48 @@ static CellErr_t closeModule(void) {
     return CELL_ERR_OK;
 }
 
+static CellErr_t prepareSim(SimCardSlot slot) {
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        return CELL_ERR_OTHER;
+
+    LOG_CELL("Cellular: preparing SIM, slot=%d", (int)slot);
+
+    CellErr_t err = closeModule();
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_ERROR("Cellular: module close failed, err=%d", (int)err);
+
+        return err;
+    }
+
+    err = OOP_CALL(__cellular, selectSim, slot);
+
+    switch (err) {
+
+    case CELL_ERR_OK:
+
+        LOG_CELL("Cellular: SIM selection accepted");
+
+        break;
+
+    case CELL_ERR_PENDING:
+
+        LOG_CELL("Cellular: SIM selection pending");
+
+        break;
+
+    default:
+
+        LOG_ERROR("Cellular: SIM selection failed, err=%d", (int)err);
+
+        break;
+    }
+
+    return err;
+}
+
 static CellErr_t recoverModule(void) {
 
     CellErr_t err = closeModule();
@@ -552,6 +617,117 @@ static CellErr_t recoverModule(void) {
         return err;
 
     return startOpen();
+}
+
+static CellErr_t refreshSimInfo(void) {
+
+    SimCardSlot slot;
+
+    if (__cellular->isBusy() ||
+        __cellular->getOpenStatus() != CELL_OPEN_SUCCESS ||
+        __cellular->getActiveSlot(&slot) != CELL_ERR_OK) {
+
+        return CELL_ERR_OTHER;
+    }
+
+    /* Already cached for the verified active SIM. */
+
+    if (simInfoCache.valid && simInfoCache.slot == slot) {
+
+        return CELL_ERR_OK;
+    }
+
+    invalidateSimInfo();
+
+    CellSimInfo info = {0};
+
+    CellErr_t err = OOP_CALL(__cellular, getSimInfo, &info);
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_WARN("Cellular: SIM info refresh failed=%d", (int)err);
+
+        return err;
+    }
+
+    simInfoCache.info  = info;
+    simInfoCache.slot  = slot;
+    simInfoCache.valid = true;
+
+    LOG_CELL("Cellular: SIM info cached, slot=%d", (int)slot);
+
+    return CELL_ERR_OK;
+}
+
+static CellErr_t getCachedSimInfo(CellSimInfo* info) {
+
+    if (info == NULL)
+        return CELL_ERR_OTHER;
+
+    memset(info, 0, sizeof(*info));
+
+    SimCardSlot slot;
+
+    if (!simInfoCache.valid ||
+        __cellular->getActiveSlot(&slot) != CELL_ERR_OK ||
+        simInfoCache.slot != slot) {
+
+        return CELL_ERR_OTHER;
+    }
+
+    *info = simInfoCache.info;
+
+    return CELL_ERR_OK;
+}
+
+static int8_t refreshImei(void) {
+
+    if (imeiCache.valid)
+        return ERR_OK;
+
+    if (__cellular->isBusy() ||
+        __cellular->getOpenStatus() != CELL_OPEN_SUCCESS) {
+
+        return ERR_NOK;
+    }
+
+    memset(imeiCache.imei, 0, sizeof(imeiCache.imei));
+
+    int8_t ret =
+        OOP_CALL(__cellular, getImei, imeiCache.imei, sizeof(imeiCache.imei));
+
+    if (ret != ERR_OK || imeiCache.imei[0] == '\0') {
+
+        memset(imeiCache.imei, 0, sizeof(imeiCache.imei));
+
+        return ERR_NOK;
+    }
+
+    imeiCache.valid = true;
+
+    LOG_CELL("Cellular: IMEI cached");
+
+    return ERR_OK;
+}
+
+static int8_t getCachedImei(char* imei, size_t size) {
+
+    if (imei == NULL || size == 0)
+        return ERR_NOK;
+
+    imei[0] = '\0';
+
+    if (!imeiCache.valid)
+        return ERR_NOK;
+
+    size_t len = strlen(imeiCache.imei);
+
+    if (len >= size)
+        return ERR_NOK;
+
+    memcpy(imei, imeiCache.imei, len + 1U);
+
+    return ERR_OK;
 }
 
 OOP_CTOR(Cellular) {
@@ -582,6 +758,14 @@ OOP_CTOR(Cellular) {
     self->invalidateActiveSlot = invalidateActiveSlot;
 
     self->closeModule = closeModule;
+
+    self->prepareSim = prepareSim;
+
+    self->refreshSimInfo   = refreshSimInfo;
+    self->getCachedSimInfo = getCachedSimInfo;
+
+    self->refreshImei   = refreshImei;
+    self->getCachedImei = getCachedImei;
 
     celEventRegister();
 }

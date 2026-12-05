@@ -13,7 +13,11 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "common.h"
+#include "networkMgr/networkMgr.h"
+
 #include <string.h>
+
+#define CELL_REFRESH_INTERVAL_MS 5000U
 
 static StatusBar*          __statusBar;
 static Timer*              timer;
@@ -214,52 +218,56 @@ static void setCellularOperator(const char* imsi) {
 }
 
 static void updateCellularStatus(void) {
-    if (!cellularRefreshEnabled)
-        return;
-
-    if (network()->isInitializing())
-        return;
-
-    if (cellular()->isBusy())
-        return;
 
     static const void* current      = NULL;
-    static uint32_t    lastTick     = 0;
+    static uint32_t    lastRefresh  = 0;
     static bool        firstRefresh = true;
 
-    if (!sys()->module.gprs ||
-        settings()->terminal.netRoute != NET_ROUTE_CELLULAR) {
+    const void* icon = ICON_CELL_DISCONNECT;
 
-        LV_HIDE(cellularIcon);
-        LV_HIDE(operator);
+    if (!sys()->module.gprs)
+        return;
+
+    Cellular* cel = cellular();
+    Network*  net = network();
+
+    SimCardSlot activeSlot;
+
+    if (!cellularRefreshEnabled || networkMgr()->isBusy() ||
+        net->isInitializing() || cel->isBusy() ||
+        net->getInitStatus() != NET_INIT_SUCCESS ||
+        cel->getOpenStatus() != CELL_OPEN_SUCCESS ||
+        settings()->terminal.netRoute != NET_ROUTE_CELLULAR ||
+        cel->getActiveSlot(&activeSlot) != CELL_ERR_OK) {
 
         firstRefresh = true;
+
+        if (current != icon) {
+            lv_image_set_src(cellularIcon, icon);
+            current = icon;
+        }
+
+        setTextIfChanged(operator, "");
 
         return;
     }
 
-    LV_SHOW(cellularIcon);
-    LV_SHOW(operator);
+    /* Display cached operator information. */
 
     setTextIfChanged(operator, cellularOperator);
 
-    if (!cellularRefreshEnabled)
-        return;
-
-    Cellular* cel = cellular();
-
-    if (cel->isBusy())
-        return;
+    /* Limit hardware polling. */
 
     uint32_t now = GET_TICK();
 
-    if (!firstRefresh && (uint32_t)(now - lastTick) < CELL_REFRESH_INTERVAL)
+    if (!firstRefresh &&
+        (uint32_t)(now - lastRefresh) < CELL_REFRESH_INTERVAL_MS) {
+
         return;
+    }
 
+    lastRefresh  = now;
     firstRefresh = false;
-    lastTick     = now;
-
-    const void* icon = ICON_CELL_DISCONNECT;
 
     switch (OOP_CALL(cel, getSignalStrength)) {
 
@@ -280,10 +288,15 @@ static void updateCellularStatus(void) {
         break;
 
     default:
+        icon = ICON_CELL_DISCONNECT;
         break;
     }
 
-    setIconIfChanged(cellularIcon, icon, &current);
+    if (current != icon) {
+
+        lv_image_set_src(cellularIcon, icon);
+        current = icon;
+    }
 }
 
 static void showDateTime() {

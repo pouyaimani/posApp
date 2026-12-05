@@ -6,6 +6,7 @@
 #include "oop.h"
 #include "wifi/wifi.h"
 #include "eventAll.h"
+#include "cellular/cellular.h"
 
 typedef enum {
     NET_MGR_SCAN_PENDING = 0,
@@ -22,19 +23,31 @@ typedef enum {
     NET_MGR_CONN_IGNORED
 } NetMgrConnResult_t;
 
+typedef void (*NetMgrCellDoneCb)(NetMgrConnResult_t result,
+                                 const CellSimInfo* simInfo);
+
 OOP_DECLARE_CLASS(NetworkMgr)
 
 OOP_CLASS(NetworkMgr) {
 
     OOP_METHOD(NetMgrScanResult_t, startWifiScan);
 
+    /* WiFi operations */
     OOP_METHOD(NetMgrConnResult_t, connectWifi, const WifiApInfo_t*,
                const char*);
 
     OOP_METHOD(NetMgrConnResult_t, handleWifiEvent, const WifiEvent*);
 
+    /* Cellular operations */
+    OOP_METHOD(NetMgrConnResult_t, connectCellular, SimCardSlot,
+               NetMgrCellDoneCb);
+
+    OOP_METHOD(bool, handleCellEvent, const CellEvent*);
+
+    /* Common operation management */
     OOP_METHOD(bool, isBusy);
 };
+
 OOP_CTOR(NetworkMgr);
 
 NetworkMgr* networkMgr(void);

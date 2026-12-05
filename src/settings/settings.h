@@ -25,6 +25,7 @@ typedef enum {
     SETTING_TAG_PRINT_MODEL         = 0x0109,
     SETTING_TAG_AUTO_PRINT          = 0x010A,
     SETTING_TAG_SECOND_RECEIPT_TIME = 0x010B,
+    SETTING_TAG_PREFERRED_SIM_SLOT  = 0x010C,
 
     /* Login and merchant: 0x0120-0x013F */
     SETTING_TAG_LOGIN_OPERATOR       = 0x0120,
@@ -103,6 +104,7 @@ typedef struct {
     uint8_t language;
     uint8_t updateFlag;
     uint8_t connectMode;
+    uint8_t preferredSimSlot;
 
     uint8_t merchantRecPrint;
     uint8_t printModel;

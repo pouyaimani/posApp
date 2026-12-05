@@ -93,25 +93,15 @@ void getSimOpNameImsi(int op, char* out, size_t size) {
 
 static void getOperatorDsc(char* op, size_t size) {
     static char* current = NULL;
-    SimCardSlot  slot;
 
-    if (cellular()->getActiveSlot(&slot) != CELL_ERR_OK) {
-        snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
-        LOG_TRACE("Simcard status error.");
-        return;
-    }
+    CellSimInfo simInfo = {0};
 
-    if (OOP_CALL(cellular(), getSimStatus, slot) != SIM_STATUS_OK) {
-        snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
-        LOG_TRACE("Simcard status error.");
-        return;
-    }
+    bool hasSimInfo = cellular()->getCachedSimInfo(&simInfo) == CELL_ERR_OK;
 
-    CellSimInfo simInfo;
-    if (OOP_CALL(cellular(), getSimInfo, &simInfo) != CELL_ERR_OK) {
+    if (!hasSimInfo) {
+
         snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
         LOG_TRACE("get Simcard info error.");
-        return;
     }
     Phrases_t      phrase;
     static uint8_t prevOpt    = 0;
@@ -140,7 +130,7 @@ lv_obj_t* ui_dev_info_create() {
     rowMenuAdd(menu, phraseGetDef(PHRASE_MERCHANT), LV_BASE_DIR_AUTO,
                settings()->terminal.merchantName, LV_BASE_DIR_AUTO);
     DEFINE_STRING(imei, 48);
-    OOP_CALL(cellular(), getImei, imei, sizeof(imei));
+    cellular()->getCachedImei(imei, sizeof(imei));
     rowMenuAdd(menu, phraseGetDef(PHRASE_IMEI), LV_BASE_DIR_AUTO, imei,
                LV_BASE_DIR_AUTO);
     DEFINE_STRING(op, 48);

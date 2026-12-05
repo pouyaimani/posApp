@@ -558,21 +558,39 @@ static CellErr_t getActiveSlot(Cellular* self, SimCardSlot* slot) {
 /******************** SIM selection ********************/
 
 static CellErr_t selectSim(Cellular* self, SimCardSlot slot) {
+
     VAR_UNUSED(self);
 
-    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
-        return CELL_ERR_SIM_ERROR;
+    uint8_t simId;
 
-    uint8_t sdkSlot = slot == SIM_SLOT_1 ? 1 : 2;
+    switch (slot) {
 
-    LOG_CELL("T3 Cellular: requesting SIM selection, slot=%u",
-             (unsigned)sdkSlot);
+    case SIM_SLOT_1:
+        simId = 0;
+        break;
 
-    int ret = sdkCellularSelectSim(sdkSlot);
+    case SIM_SLOT_2:
+        simId = 1;
+        break;
 
-    LOG_CELL("T3 Cellular: selectSim returned %d", ret);
+    default:
+        return CELL_ERR_OTHER;
+    }
 
-    if (ret == SDK_CELLULAR_SEARCHING)
+    LOG_TRACE("T3 Cellular: selecting SIM, ioctlArg=%d", (int)simId);
+
+    int ret = sdkCellularIoctl(SDK_CELLULAR_CHANGE_SIM_CARD_ID, simId, 0);
+
+    LOG_TRACE("T3 Cellular: SIM selection returned %d", ret);
+
+    if (ret == SDK_CELLULAR_OK)
+        return CELL_ERR_OK;
+
+    /*
+     * Experimental handling based on hardware tests.
+     * Selection completion is not yet confirmed.
+     */
+    if (ret == 1)
         return CELL_ERR_PENDING;
 
     return translateSdkErr(ret);

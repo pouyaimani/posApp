@@ -21,9 +21,68 @@
 #include "wifiMgr/wifiAutoConnector.h"
 #include "cellular/cellular.h"
 #include "statusBar/statusBar.h"
+#include "networkMgr/networkMgr.h"
+#include "ui/infoPage.h"
+#include "phrases/phrases.h"
 
 static lv_obj_t* startUpPage;
 static lv_obj_t* label;
+
+static void onStartupCellularDone(NetMgrConnResult_t result,
+                                  const CellSimInfo* simInfo) {
+    HIDE_INFO();
+    GOTO_IDLE();
+
+    if (result != NET_MGR_CONN_SUCCESS) {
+
+        LOG_ERROR("Startup: cellular connection failed");
+
+        statusBar()->setCellularOperator(NULL);
+        statusBar()->enCellularRefresh(false);
+
+        return;
+    }
+
+    statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
+
+    statusBar()->enCellularRefresh(true);
+
+    LOG_CELL("Startup: cellular connected");
+}
+
+static void startStartupCellular(void) {
+
+    if (!sys()->module.gprs)
+        return;
+
+    if (settings()->terminal.netRoute != NET_ROUTE_CELLULAR)
+        return;
+
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2) {
+
+        LOG_WARN("Startup: invalid preferred SIM");
+
+        return;
+    }
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        return;
+
+    statusBar()->enCellularRefresh(false);
+    statusBar()->setCellularOperator(NULL);
+
+    LOG_CELL("Startup: connecting cellular, slot=%d", (int)slot);
+
+    NetMgrConnResult_t result =
+        networkMgr()->connectCellular(slot, onStartupCellularDone);
+
+    if (result != NET_MGR_CONN_PENDING) {
+
+        LOG_ERROR("Startup: cellular request rejected=%d", (int)result);
+    }
+}
 
 static void initWifiPwdMgr(void) {
     WifiPwdMgr* mgr = wifiPwdMgr();
@@ -80,35 +139,6 @@ static void beepOnceIfNotMuted() {
     }
 }
 
-static void checkNetworkInit(void) {
-
-    if (network()->isInitializing())
-        return;
-
-    NetInitStatus_t status = network()->getInitStatus();
-
-    if (status == NET_INIT_SUCCESS) {
-
-        LOG_TRACE("Startup: network initialized");
-
-        if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR) {
-
-            statusBar()->enCellularRefresh(true);
-        }
-
-    } else {
-
-        Result_t res = network()->getInitResult();
-
-        LOG_ERROR("Startup: network initialization failed, err=%d",
-                  (int)res.err);
-    }
-
-    getEventloop()->unregisterChecker(checkNetworkInit);
-
-    GOTO_IDLE();
-}
-
 STATE_DEF_ENTER(Startup) {
 
     KEYPAD_INIT();
@@ -128,20 +158,15 @@ STATE_DEF_ENTER(Startup) {
     core->registerCallback(getTimerHanlder()->runCycle);
     core->registerCallback(nth()->tick);
 
-    Result_t res = network()->startInit(settings()->terminal.netRoute);
-
-    if (res.err != ERR_DSC_OK) {
-
-        LOG_ERROR("Startup: network initialization rejected, err=%d",
-                  (int)res.err);
-    }
-
     initWifiPwdMgr();
 
     if (!initWifiAutoConnector()) {
 
         LOG_ERROR("WiFi auto connector is unavailable");
     }
+
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_DEV_INIT),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
 
     LOG_TRACE("Free space in flash = %lu", OOP_CALL(file(), getFlashFreeSpace));
 
@@ -163,19 +188,10 @@ STATE_DEF_ENTER(Startup) {
 
     keypad()->setBeepCb(beepOnceIfNotMuted);
 
-    if (res.err == ERR_DSC_OK && network()->isInitializing()) {
-
-        getEventloop()->registerChecker(checkNetworkInit);
-
-        return;
-    }
-
-    GOTO_IDLE();
-
-    GOTO_IDLE();
+    startStartupCellular();
 }
 
-STATE_DEF_EXIT(Startup) { getEventloop()->unregisterChecker(checkNetworkInit); }
+STATE_DEF_EXIT(Startup) {}
 
 STATE_DEF_HANDLE(Startup, TimeOutEvent) {}
 

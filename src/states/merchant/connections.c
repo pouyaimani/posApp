@@ -42,6 +42,10 @@ static Menu* menu;
 
 static bool manualWifiWaiting = false;
 
+static SimCardSlot requestedSimSlot;
+
+static bool cellularUiActive = false;
+
 /******************** Wifi connect sub state **********************/
 
 STATE_DEF_ENTER(WifiConnect) {
@@ -477,159 +481,68 @@ static void showCellularError(const char* detail) {
 }
 
 static void onSelectingSim(uint16_t idx, void* userData) {
+
     VAR_UNUSED(userData);
 
-    if (idx >= SIM_MENU_SLOT_COUNT || idx >= DEV_SIM_SLOT_NUM) {
-        LOG_ERROR("Cellular: invalid SIM menu index=%u", (unsigned)idx);
+    if (idx >= SIM_MENU_SLOT_COUNT || idx >= DEV_SIM_SLOT_NUM)
         return;
-    }
 
-    SimCardSlot slot = simSlots[idx];
-
-    LOG_TRACE("Cellular: SIM selection requested, slot=%d", (int)slot);
-
-    if (OOP_CALL(network(), getRoute) != NET_ROUTE_CELLULAR) {
-
-        Result_t res = network()->setRoute(NET_ROUTE_CELLULAR);
-
-        if (res.err != ERR_DSC_OK) {
-
-            LOG_ERROR("Cellular: setRoute failed, err=%d", (int)res.err);
-
-            showCellularError(NULL);
-            return;
-        }
-
-    } else {
-
-        LOG_CELL("Cellular: route already configured");
-    }
-
-    /*
-     * Configured route is independent of
-     * the actual cellular connection.
-     */
-    settings()->terminal.netRoute = NET_ROUTE_CELLULAR;
-    settings()->save();
-
-    /* Select SIM slot. */
-    CellErr_t err = cel->selectSim(slot);
-
-    switch (err) {
-
-    case CELL_ERR_OK:
-    case CELL_ERR_PENDING:
-
-        SM_GOTO(cellularLogin);
-        break;
-
-    default:
-
-        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
-
-        break;
-    }
-
-    /* Verify that the requested slot is actually active. */
-    SimCardSlot activeSlot;
-
-    err = cellular()->getActiveSlot(&activeSlot);
-
-    if (err != CELL_ERR_OK || activeSlot != slot) {
-        LOG_ERROR("Cellular: unable to verify selected SIM");
-
-        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
-        return;
-    }
-
-    /* Query SIM status directly using the new HAL interface. */
-    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, slot);
-
-    if (simStatus != SIM_STATUS_OK) {
-        LOG_ERROR("Cellular: SIM validation failed, "
-                  "slot=%d, status=%d",
-                  (int)slot, (int)simStatus);
-
-        showCellularError(phraseGetDef(PHRASE_CHECK_SIM_STAT));
-        return;
-    }
-
-    LOG_TRACE("Cellular: SIM validated, starting PPP");
+    requestedSimSlot = simSlots[idx];
 
     SM_GOTO(cellularLogin);
+}
+
+static void onCellularConnectionDone(NetMgrConnResult_t result,
+                                     const CellSimInfo* simInfo) {
+
+    if (!cellularUiActive)
+        return;
+
+    if (result != NET_MGR_CONN_SUCCESS) {
+
+        showCellularError(NULL);
+
+        return;
+    }
+
+    statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
+
+    statusBar()->enCellularRefresh(true);
+
+    infoMgrsetCommon(connections, connections);
+
+    infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+                   phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
 }
 
 /******************** Cellular login substate ********************/
 
 STATE_DEF_ENTER(CellularLogin) {
 
-    LOG_TRACE("CellularLogin: entering");
+    cellularUiActive = true;
 
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTIING_2_NET),
               phraseGetDef(PHRASE_PLEASE_WAIT));
 
-    CellErr_t err = cel->startPPPlogin(NULL, NULL, NULL, NULL);
+    NetMgrConnResult_t result = networkMgr()->connectCellular(
+        requestedSimSlot, onCellularConnectionDone);
 
-    if (err != CELL_ERR_OK) {
-
-        LOG_ERROR("CellularLogin: PPP request failed, err=%d", (int)err);
+    if (result != NET_MGR_CONN_PENDING) {
 
         showCellularError(NULL);
+
         return;
     }
 
-    LOG_TRACE("CellularLogin: PPP request accepted");
+    statusBar()->enCellularRefresh(false);
+    statusBar()->setCellularOperator(NULL);
 }
 
-STATE_DEF_EXIT(CellularLogin) { LOG_TRACE("CellularLogin: exiting"); }
+STATE_DEF_EXIT(CellularLogin) {
 
-STATE_DEF_HANDLE(CellularLogin, CellEvent) {
+    cellularUiActive = false;
 
-    LOG_CELL("CellularLogin: PPP event, status=%d", (int)ev->pppSt);
-
-    switch (ev->pppSt) {
-
-    case CELL_PPP_SUCCESS:
-
-        LOG_CELL("CellularLogin: connected successfully");
-
-        infoMgrsetCommon(state->parent, state->parent);
-
-        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
-
-        CellSimInfo simInfo = {0};
-
-        if (OOP_CALL(cellular(), getSimInfo, &simInfo) == CELL_ERR_OK) {
-
-            statusBar()->setCellularOperator(simInfo.imsi);
-
-        } else {
-            statusBar()->setCellularOperator(NULL);
-        }
-
-        break;
-
-    case CELL_PPP_TIMEOUT:
-
-        LOG_ERROR("CellularLogin: connection timed out");
-
-        showCellularError(NULL);
-
-        break;
-
-    case CELL_PPP_FAILURE:
-    case CELL_PPP_INVALID:
-
-        LOG_ERROR("CellularLogin: connection failed");
-
-        showCellularError(NULL);
-
-        break;
-
-    default:
-        break;
-    }
+    LOG_TRACE("CellularLogin: exiting");
 }
 
 STATE_DEF_HANDLE(CellularLogin, KeypadEvent) {
@@ -648,8 +561,6 @@ static void CellularLogin(State* parent) {
 
     cellularLogin->vtable.handleKeypad =
         STATE_HANDLE(CellularLogin, KeypadEvent);
-
-    cellularLogin->vtable.handleCell = STATE_HANDLE(CellularLogin, CellEvent);
 }
 
 static void showSimSlotMenu(uint16_t idx, void* userData) {
@@ -738,6 +649,12 @@ static bool isNetConnected(NetRoute_t route) {
     switch (route) {
 
     case NET_ROUTE_CELLULAR:
+
+        if (network()->isInitializing() || cel->isBusy() ||
+            cel->getOpenStatus() != CELL_OPEN_SUCCESS) {
+
+            return false;
+        }
 
         return OOP_CALL(cel, getPPPstatus) == CELL_PPP_SUCCESS;
 

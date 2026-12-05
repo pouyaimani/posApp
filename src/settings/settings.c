@@ -44,6 +44,7 @@ static TxnTraceInfo __txnTraceInfo;
 #define DEFAULT_TMS_ID               "0"
 #define DEFAULT_MERCHANT_PIN         MERCHANT_DEFAULT_PIN
 #define DEFAULT_BALANCE_INQUIRY_WAGE "1800"
+#define DEFAULT_PREFERRED_SIM_SLOT   "0"
 
 static const DataDescriptor txnTraceInfoDsc[] = {
     DSC_U32_ID(SETTING_TAG_TRACE_STAN, __txnTraceInfo.stan, "1"),
@@ -65,6 +66,8 @@ static const DataDescriptor settingsDsc[] = {
               __settings.terminal.powerOffTimeOut, DEFAULT_TIMEOUT_POWER_OFF),
     DSC_U8_ID(SETTING_TAG_BRIGHTNESS, __settings.terminal.brightness,
               DEFAULT_BRIGHTNESS),
+    DSC_U8_ID(SETTING_TAG_PREFERRED_SIM_SLOT,
+              __settings.terminal.preferredSimSlot, DEFAULT_PREFERRED_SIM_SLOT),
 
     DSC_U8_ID(SETTING_TAG_MERCHANT_REC_PRINT,
               __settings.terminal.merchantRecPrint, DEFAULT_MERCHANT_REC_PRINT),

@@ -198,6 +198,7 @@ static const KeyHandler keyHandler[] = {
 /******************** Automatic network connection ********************/
 
 static void cellAutoConnect(void) {
+    return;
     Cellular* cel = cellular();
 
     /* Requires the generic Cellular::isPPPLoginInProgress() method.

@@ -102,7 +102,16 @@ OOP_CLASS(Cellular) {
 
     OOP_METHOD(CellErr_t, closeModule);
 
+    OOP_METHOD(CellErr_t, prepareSim, SimCardSlot);
+
     OOP_METHOD(bool, isBusy);
+
+    OOP_METHOD(CellErr_t, refreshSimInfo);
+    OOP_METHOD(CellErr_t, getCachedSimInfo, CellSimInfo*);
+
+    OOP_METHOD(int8_t, refreshImei);
+    OOP_METHOD(int8_t, getCachedImei, char*, size_t);
+
     CellSimInfo simInfo;
 };
 
