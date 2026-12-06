@@ -24,9 +24,14 @@ typedef enum {
 
     NET_MGR_WAIT_WIFI_HANDOFF,
     NET_MGR_WAIT_CELL_INIT,
-    NET_MGR_WAIT_CELL_PPP
+    NET_MGR_WAIT_CELL_PPP,
+    NET_MGR_WAIT_SIM_INSPECTION,
 
 } NetMgrStage_t;
+
+static NetMgrSimDoneCb simDoneCb = NULL;
+
+static void checkSimInspection(void);
 
 /*********************************************************/
 
@@ -47,6 +52,132 @@ static bool previousWifiSelection = false;
 static uint32_t wifiHandoffTick;
 
 /*********************************************************/
+
+static bool isBusy(void);
+
+static CellErr_t identifyActiveSim(void) {
+
+    Cellular* cel = cellular();
+
+    SimCardSlot activeSlot;
+
+    /* Use the existing verified slot if available. */
+
+    CellErr_t err = cel->getActiveSlot(&activeSlot);
+
+    if (err != CELL_ERR_OK) {
+
+        err = cel->refreshActiveSlot(&activeSlot);
+
+        if (err != CELL_ERR_OK)
+            return err;
+    }
+
+    if (activeSlot != requestedSlot) {
+
+        LOG_ERROR("NetworkMgr: SIM mismatch, "
+                  "active=%d, requested=%d",
+                  (int)activeSlot, (int)requestedSlot);
+
+        cel->invalidateActiveSlot();
+
+        return CELL_ERR_SIM_ERROR;
+    }
+
+    LOG_CELL("NetworkMgr: active SIM verified, slot=%d", (int)activeSlot);
+
+    if (cel->refreshSimInfo() == CELL_ERR_OK) {
+
+        cel->cacheSimInspection(activeSlot, true);
+
+    } else {
+
+        LOG_WARN("NetworkMgr: SIM information unavailable");
+    }
+
+    cel->refreshImei();
+
+    return CELL_ERR_OK;
+}
+
+static bool isCellularConnected(SimCardSlot slot) {
+
+    Network*  net = network();
+    Cellular* cel = cellular();
+
+    SimCardSlot activeSlot;
+
+    if (net->isInitializing() || cel->isBusy() ||
+        net->getInitStatus() != NET_INIT_SUCCESS ||
+        cel->getOpenStatus() != CELL_OPEN_SUCCESS ||
+        OOP_CALL(net, getRoute) != NET_ROUTE_CELLULAR ||
+        cel->getActiveSlot(&activeSlot) != CELL_ERR_OK || activeSlot != slot) {
+
+        return false;
+    }
+
+    return OOP_CALL(cel, getPPPstatus) == CELL_PPP_SUCCESS;
+}
+
+static NetMgrReadiness_t checkReadiness(void) {
+
+    Network* net = network();
+
+    if (isBusy() || net->isInitializing())
+        return NET_MGR_BUSY;
+
+    NetRoute_t route = settings()->terminal.netRoute;
+
+    switch (route) {
+
+    case NET_ROUTE_CELLULAR: {
+
+        if (!sys()->module.gprs)
+            return NET_MGR_UNSUPPORTED;
+
+        Cellular* cel = cellular();
+
+        if (cel->isBusy()) {
+
+            if (cel->getOpenStatus() == CELL_OPEN_TIMEOUT)
+                return NET_MGR_NOT_READY;
+
+            return NET_MGR_BUSY;
+        }
+
+        SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+        if (isCellularConnected(slot))
+            return NET_MGR_READY;
+
+        return NET_MGR_NOT_READY;
+    }
+
+    case NET_ROUTE_WIFI: {
+
+        if (!sys()->module.wifi)
+            return NET_MGR_UNSUPPORTED;
+
+        WifiAutoConnector* ac = wifiAutoConnector();
+
+        if (ac->isReady() && !ac->canHandoff())
+            return NET_MGR_BUSY;
+
+        if (OOP_CALL(net, getRoute) != NET_ROUTE_WIFI)
+            return NET_MGR_NOT_READY;
+
+        if (OOP_CALL(wifi(), getConnectStatus) == WIFI_CONNECT_SUCCEED) {
+
+            return NET_MGR_READY;
+        }
+
+        return NET_MGR_NOT_READY;
+    }
+
+    default:
+        return NET_MGR_UNSUPPORTED;
+    }
+}
 
 static void saveCellularSettings(void) {
 
@@ -390,6 +521,8 @@ static void startCellularInit(void) {
 
     /* Prepare the requested SIM. */
 
+    cel->cacheSimInspection(requestedSlot, false);
+
     CellErr_t err = cel->prepareSim(requestedSlot);
 
     if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
@@ -464,6 +597,14 @@ static void checkCellularConnection(void) {
         }
 
         LOG_CELL("NetworkMgr: cellular initialized");
+
+        CellErr_t err = identifyActiveSim();
+
+        if (err != CELL_ERR_OK) {
+
+            LOG_WARN("NetworkMgr: early SIM identification failed=%d",
+                     (int)err);
+        }
 
         startCellularPPP();
 
@@ -561,8 +702,6 @@ static bool handleCellEvent(const CellEvent* ev) {
 
         if (cel->isBusy()) {
 
-            LOG_ERROR("NetworkMgr: SIM verification blocked, HAL busy");
-
             cel->invalidateActiveSlot();
 
             finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
@@ -570,40 +709,27 @@ static bool handleCellEvent(const CellEvent* ev) {
             break;
         }
 
-        /* Verify active SIM. */
-
-        SimCardSlot activeSlot;
-
-        CellErr_t err = cel->refreshActiveSlot(&activeSlot);
-
-        if (err != CELL_ERR_OK || activeSlot != requestedSlot) {
-
-            LOG_ERROR("NetworkMgr: SIM verification failed");
-
-            cel->invalidateActiveSlot();
-
-            finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
-
-            break;
-        }
-
-        LOG_CELL("NetworkMgr: active SIM verified, slot=%d", (int)activeSlot);
-
-        /* Populate cellular caches. */
-
-        CellSimInfo        simInfo = {0};
-        const CellSimInfo* info    = NULL;
-
-        if (cel->refreshSimInfo() == CELL_ERR_OK &&
-            cel->getCachedSimInfo(&simInfo) == CELL_ERR_OK) {
-
-            info = &simInfo;
-        }
-
-        /*
-         * Enable this after testing SIM info caching.
+        /* Verify the SIM again if early identification failed.
+         * Populate any information missing from the cache.
          */
-        cel->refreshImei();
+
+        CellErr_t err = identifyActiveSim();
+
+        if (err != CELL_ERR_OK) {
+
+            finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
+
+            break;
+        }
+
+        CellSimInfo simInfo = {0};
+
+        const CellSimInfo* info = NULL;
+
+        if (cel->getCachedSimInfo(&simInfo) == CELL_ERR_OK)
+            info = &simInfo;
+
+        cel->cacheSimInspection(requestedSlot, true);
 
         saveCellularSettings();
 
@@ -626,6 +752,205 @@ static bool handleCellEvent(const CellEvent* ev) {
     return true;
 }
 
+#define CELL_MAINTAIN_INTERVAL_MS 30000U
+
+static NetMgrConnResult_t maintainCellular(NetMgrCellDoneCb cb) {
+
+    static uint32_t lastCheck = 0;
+    static bool     checked   = false;
+
+    if (!sys()->module.gprs ||
+        settings()->terminal.netRoute != NET_ROUTE_CELLULAR) {
+
+        return NET_MGR_CONN_IGNORED;
+    }
+
+    Network*  net = network();
+    Cellular* cel = cellular();
+
+    uint32_t now = GET_TICK();
+
+    if (isBusy() || net->isInitializing()) {
+
+        lastCheck = now;
+        checked   = true;
+
+        return NET_MGR_CONN_BUSY;
+    }
+
+    /* Avoid frequent modem queries and connection retries. */
+
+    if (checked && (uint32_t)(now - lastCheck) < CELL_MAINTAIN_INTERVAL_MS) {
+
+        return NET_MGR_CONN_IGNORED;
+    }
+
+    lastCheck = now;
+    checked   = true;
+
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        return NET_MGR_CONN_FAILED;
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        return NET_MGR_CONN_FAILED;
+
+    /* Allow recovery after module opening timeout. */
+
+    if (cel->isBusy() && cel->getOpenStatus() != CELL_OPEN_TIMEOUT) {
+
+        return NET_MGR_CONN_BUSY;
+    }
+
+    if (isCellularConnected(slot))
+        return NET_MGR_CONN_IGNORED;
+
+    LOG_CELL("NetworkMgr: cellular reconnect required, slot=%d", (int)slot);
+
+    return connectCellular(slot, cb);
+}
+
+static void finishSimInspection(NetMgrSimResult_t result) {
+
+    getEventloop()->unregisterChecker(checkSimInspection);
+
+    CellErr_t err = cellular()->closeModule();
+
+    if (err != CELL_ERR_OK) {
+
+        LOG_ERROR("NetworkMgr: cellular close failed=%d", (int)err);
+
+        result = NET_MGR_SIM_FAILED;
+    }
+
+    NetMgrSimDoneCb cb = simDoneCb;
+
+    simDoneCb = NULL;
+    stage     = NET_MGR_IDLE;
+
+    LOG_CELL("NetworkMgr: SIM inspection finished, result=%d", (int)result);
+
+    if (cb != NULL)
+        cb(result);
+}
+
+static void checkSimInspection(void) {
+
+    Cellular* cel = cellular();
+
+    CellOpenStatus_t status = cel->getOpenStatus();
+
+    if (status == CELL_OPEN_PENDING)
+        return;
+
+    if (status != CELL_OPEN_SUCCESS) {
+
+        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+
+        return;
+    }
+
+    SimCardSlot activeSlot;
+
+    if (cel->refreshActiveSlot(&activeSlot) != CELL_ERR_OK ||
+        activeSlot != requestedSlot) {
+
+        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+
+        return;
+    }
+
+    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, activeSlot);
+
+    cel->refreshImei();
+
+    if (simStatus != SIM_STATUS_OK) {
+
+        cel->cacheSimInspection(requestedSlot, false);
+
+        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+
+        return;
+    }
+
+    cel->refreshSimInfo();
+
+    cel->cacheSimInspection(activeSlot, true);
+
+    finishSimInspection(NET_MGR_SIM_DETECTED);
+}
+
+static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
+
+    if (!sys()->module.gprs)
+        return NET_MGR_SIM_FAILED;
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        return NET_MGR_SIM_FAILED;
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        return NET_MGR_SIM_FAILED;
+
+    Cellular* cel = cellular();
+
+    if (isBusy() || network()->isInitializing() || cel->isBusy()) {
+
+        return NET_MGR_SIM_BUSY;
+    }
+
+    /*
+     * Standalone inspection is currently intended
+     * only for Startup, before network usage.
+     */
+
+    if (cel->getOpenStatus() == CELL_OPEN_SUCCESS)
+        return NET_MGR_SIM_BUSY;
+
+    if (sys()->module.wifi) {
+
+        WifiAutoConnector* ac = wifiAutoConnector();
+
+        if (ac->isReady() && !ac->canHandoff())
+            return NET_MGR_SIM_BUSY;
+    }
+
+    requestedSlot = slot;
+
+    stage = NET_MGR_WAIT_SIM_INSPECTION;
+
+    cel->cacheSimInspection(slot, false);
+
+    CellErr_t err = cel->prepareSim(slot);
+
+    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+
+        stage = NET_MGR_IDLE;
+
+        return NET_MGR_SIM_FAILED;
+    }
+
+    err = cel->startOpen();
+
+    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+
+        if (cel->closeModule() != CELL_ERR_OK)
+            LOG_ERROR("NetworkMgr: inspection cleanup failed");
+
+        stage = NET_MGR_IDLE;
+
+        return NET_MGR_SIM_FAILED;
+    }
+
+    simDoneCb = cb;
+
+    getEventloop()->registerChecker(checkSimInspection);
+
+    LOG_CELL("NetworkMgr: SIM inspection started, slot=%d", (int)slot);
+
+    return NET_MGR_SIM_PENDING;
+}
+
 /*********************************************************/
 
 OOP_CTOR(NetworkMgr) {
@@ -639,8 +964,14 @@ OOP_CTOR(NetworkMgr) {
     self->connectCellular = connectCellular;
     self->handleCellEvent = handleCellEvent;
 
+    self->maintainCellular = maintainCellular;
+
     /* Common */
     self->isBusy = isBusy;
+
+    self->checkReadiness = checkReadiness;
+
+    self->inspectSim = inspectSim;
 }
 
 static void construct(void) {

@@ -55,6 +55,13 @@ typedef enum {
     CELL_OPEN_TIMEOUT
 } CellOpenStatus_t;
 
+typedef struct {
+    SimCardSlot slot;
+    bool        detected;
+    bool        infoValid;
+    CellSimInfo info;
+} CellSimInspection_t;
+
 OOP_DECLARE_CLASS(Cellular)
 
 OOP_VTABLE(Cellular) {
@@ -111,6 +118,10 @@ OOP_CLASS(Cellular) {
 
     OOP_METHOD(int8_t, refreshImei);
     OOP_METHOD(int8_t, getCachedImei, char*, size_t);
+
+    OOP_METHOD(void, cacheSimInspection, SimCardSlot, bool);
+
+    OOP_METHOD(bool, getSimInspection, SimCardSlot, CellSimInspection_t*);
 
     CellSimInfo simInfo;
 };

@@ -92,25 +92,38 @@ void getSimOpNameImsi(int op, char* out, size_t size) {
 }
 
 static void getOperatorDsc(char* op, size_t size) {
-    static char* current = NULL;
 
-    CellSimInfo simInfo = {0};
+    if (op == NULL || size == 0)
+        return;
 
-    bool hasSimInfo = cellular()->getCachedSimInfo(&simInfo) == CELL_ERR_OK;
+    op[0] = '\0';
 
-    if (!hasSimInfo) {
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
 
-        snprintf(op, size, "%s", phraseGetDef(PHRASE_NO_SIM));
-        LOG_TRACE("get Simcard info error.");
+    CellSimInspection_t inspection = {0};
+
+    if (!cellular()->getSimInspection(slot, &inspection) ||
+        !inspection.detected || !inspection.infoValid) {
+
+        snprintf(op, size, "%s", "N/A");
+
+        return;
     }
-    Phrases_t      phrase;
-    static uint8_t prevOpt    = 0;
-    char           opt[2 + 1] = {0};
-    memcpy(opt, &simInfo.imsi[3], 2);
-    LOG_TRACE("simInfo.imsi = %s", simInfo.imsi);
-    uint8_t opType;
-    STRING_TO_U16(opt, &opType);
-    LOG_TRACE("opt = %s, opType = %d", opt, opType);
+
+    const char* imsi = inspection.info.imsi;
+
+    if (strlen(imsi) < 5 || imsi[3] < '0' || imsi[3] > '9' || imsi[4] < '0' ||
+        imsi[4] > '9') {
+
+        snprintf(op, size, "%s", "N/A");
+
+        LOG_WARN("Invalid IMSI format");
+
+        return;
+    }
+
+    uint16_t opType = (imsi[3] - '0') * 10 + (imsi[4] - '0');
+
     getSimOpNameImsi(opType, op, size);
 }
 

@@ -23,6 +23,23 @@ typedef enum {
     NET_MGR_CONN_IGNORED
 } NetMgrConnResult_t;
 
+typedef enum {
+    NET_MGR_NOT_READY = 0,
+    NET_MGR_READY,
+    NET_MGR_BUSY,
+    NET_MGR_UNSUPPORTED
+} NetMgrReadiness_t;
+
+typedef enum {
+    NET_MGR_SIM_PENDING = 0,
+    NET_MGR_SIM_DETECTED,
+    NET_MGR_SIM_UNKNOWN,
+    NET_MGR_SIM_FAILED,
+    NET_MGR_SIM_BUSY
+} NetMgrSimResult_t;
+
+typedef void (*NetMgrSimDoneCb)(NetMgrSimResult_t result);
+
 typedef void (*NetMgrCellDoneCb)(NetMgrConnResult_t result,
                                  const CellSimInfo* simInfo);
 
@@ -46,6 +63,12 @@ OOP_CLASS(NetworkMgr) {
 
     /* Common operation management */
     OOP_METHOD(bool, isBusy);
+
+    OOP_METHOD(NetMgrConnResult_t, maintainCellular, NetMgrCellDoneCb);
+
+    OOP_METHOD(NetMgrReadiness_t, checkReadiness);
+
+    OOP_METHOD(NetMgrSimResult_t, inspectSim, SimCardSlot, NetMgrSimDoneCb);
 };
 
 OOP_CTOR(NetworkMgr);

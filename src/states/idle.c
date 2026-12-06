@@ -34,6 +34,7 @@
 #include "ui/splash.h"
 #include "pinMgr/pinMgr.h"
 #include "reportMgr/reportMgr.h"
+#include "networkMgr/networkMgr.h"
 
 static lv_obj_t* mainIcon;
 
@@ -197,84 +198,61 @@ static const KeyHandler keyHandler[] = {
 
 /******************** Automatic network connection ********************/
 
+static void onAutoCellularDone(NetMgrConnResult_t result,
+                               const CellSimInfo* simInfo) {
+
+    if (result != NET_MGR_CONN_SUCCESS) {
+
+        statusBar()->enCellularRefresh(false);
+        statusBar()->setCellularOperator(NULL);
+
+        LOG_WARN("Idle: cellular reconnect failed");
+
+        return;
+    }
+
+    statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
+
+    statusBar()->enCellularRefresh(true);
+
+    LOG_CELL("Idle: cellular reconnect succeeded");
+}
+
 static void cellAutoConnect(void) {
-    return;
-    Cellular* cel = cellular();
 
-    /* Requires the generic Cellular::isPPPLoginInProgress() method.
-     * Also covers INIT/READY while a previous login is outstanding. */
-    if (cel->isPPPLoginInProgress())
-        return;
+    NetMgrConnResult_t result =
+        networkMgr()->maintainCellular(onAutoCellularDone);
 
-    CellPPPStatus_t status = OOP_CALL(cel, getPPPstatus);
+    if (result == NET_MGR_CONN_PENDING) {
 
-    switch (status) {
-    case CELL_PPP_SUCCESS:
-    case CELL_PPP_DIALING:
-        return;
+        statusBar()->enCellularRefresh(false);
+        statusBar()->setCellularOperator(NULL);
 
-    case CELL_PPP_INIT:
-    case CELL_PPP_READY:
-    case CELL_PPP_FAILURE:
-        break;
-
-    case CELL_PPP_INVALID:
-    default:
-        LOG_TRACE("Idle: PPP status unavailable, status=%d", (int)status);
-        return;
+        LOG_CELL("Idle: cellular reconnect started");
     }
-
-    SimCardSlot slot;
-    CellErr_t   err = cellular()->getActiveSlot(&slot);
-
-    if (err != CELL_ERR_OK) {
-        LOG_ERROR("Idle: getActiveSlot failed, err=%d", (int)err);
-        return;
-    }
-
-    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, slot);
-
-    if (simStatus != SIM_STATUS_OK) {
-        LOG_TRACE("Idle: cellular auto-connect skipped, slot=%d, simStatus=%d",
-                  (int)slot, (int)simStatus);
-        return;
-    }
-
-    LOG_TRACE("Idle: requesting PPP login, slot=%d, status=%d", (int)slot,
-              (int)status);
-
-    err = cel->startPPPlogin(NULL, NULL, NULL, NULL);
-
-    if (err != CELL_ERR_OK) {
-        LOG_ERROR("Idle: PPP request rejected, err=%d", (int)err);
-        return;
-    }
-
-    LOG_TRACE("Idle: PPP request accepted");
 }
 
 static void netAutoConnect(void* arg) {
+
     VAR_UNUSED(arg);
 
-    /* Do not start a new operation after leaving Idle. */
     if (!idleActive)
         return;
 
-    NetRoute_t route = OOP_CALL(network(), getRoute);
+    if (networkMgr()->isBusy() || network()->isInitializing()) {
 
-    switch (route) {
-    case NET_ROUTE_WIFI:
-        if (sys()->module.wifi && !wifi()->onUserSelection)
-            wifiAutoConnect();
-        break;
+        return;
+    }
 
-    case NET_ROUTE_CELLULAR:
-        // if (sys()->module.gprs)
-        //     cellAutoConnect();
-        break;
+    NetRoute_t route = settings()->terminal.netRoute;
 
-    default:
-        break;
+    if (route == NET_ROUTE_CELLULAR) {
+
+        cellAutoConnect();
+
+    } else if (route == NET_ROUTE_WIFI) {
+
+        wifiAutoConnect();
     }
 }
 

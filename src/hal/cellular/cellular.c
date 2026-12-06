@@ -77,6 +77,27 @@ typedef struct {
 static SimInfoCache_t simInfoCache = {0};
 static ImeiCache_t    imeiCache    = {0};
 
+#define SIM_INSPECTION_SLOT_COUNT 2U
+
+static CellSimInspection_t simInspectionCache[SIM_INSPECTION_SLOT_COUNT];
+
+static bool simInspectionValid[SIM_INSPECTION_SLOT_COUNT];
+
+static int getSimInspectionIndex(SimCardSlot slot) {
+
+    switch (slot) {
+
+    case SIM_SLOT_1:
+        return 0;
+
+    case SIM_SLOT_2:
+        return 1;
+
+    default:
+        return -1;
+    }
+}
+
 static void checkCellLoginResult(void);
 
 static void finishPPPMonitor(void) {
@@ -730,6 +751,59 @@ static int8_t getCachedImei(char* imei, size_t size) {
     return ERR_OK;
 }
 
+static void cacheSimInspection(SimCardSlot slot, bool detected) {
+
+    int idx = getSimInspectionIndex(slot);
+
+    if (idx < 0)
+        return;
+
+    CellSimInspection_t inspection = {0};
+
+    inspection.slot = slot;
+
+    if (detected) {
+
+        SimCardSlot activeSlot;
+
+        if (__cellular->getActiveSlot(&activeSlot) == CELL_ERR_OK &&
+            activeSlot == slot) {
+
+            inspection.detected = true;
+
+            inspection.infoValid =
+                __cellular->getCachedSimInfo(&inspection.info) == CELL_ERR_OK;
+        }
+    }
+
+    simInspectionCache[idx] = inspection;
+    simInspectionValid[idx] = true;
+
+    LOG_CELL("Cellular: SIM inspection cached, "
+             "slot=%d, detected=%d, infoValid=%d",
+             (int)slot, (int)inspection.detected, (int)inspection.infoValid);
+}
+
+static bool getSimInspection(SimCardSlot          slot,
+                             CellSimInspection_t* inspection) {
+
+    if (inspection == NULL)
+        return false;
+
+    memset(inspection, 0, sizeof(*inspection));
+
+    inspection->slot = slot;
+
+    int idx = getSimInspectionIndex(slot);
+
+    if (idx < 0 || !simInspectionValid[idx])
+        return false;
+
+    *inspection = simInspectionCache[idx];
+
+    return true;
+}
+
 OOP_CTOR(Cellular) {
     memset(&self->vtable, 0, sizeof(self->vtable));
 
@@ -766,6 +840,9 @@ OOP_CTOR(Cellular) {
 
     self->refreshImei   = refreshImei;
     self->getCachedImei = getCachedImei;
+
+    self->cacheSimInspection = cacheSimInspection;
+    self->getSimInspection   = getSimInspection;
 
     celEventRegister();
 }

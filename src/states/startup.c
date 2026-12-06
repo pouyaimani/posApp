@@ -28,35 +28,39 @@
 static lv_obj_t* startUpPage;
 static lv_obj_t* label;
 
+static void finishStartup(void);
+
 static void onStartupCellularDone(NetMgrConnResult_t result,
                                   const CellSimInfo* simInfo) {
-    HIDE_INFO();
-    GOTO_IDLE();
 
-    if (result != NET_MGR_CONN_SUCCESS) {
+    if (result == NET_MGR_CONN_SUCCESS) {
 
-        LOG_ERROR("Startup: cellular connection failed");
+        statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi
+                                                         : NULL);
+
+        statusBar()->enCellularRefresh(true);
+
+        LOG_CELL("Startup: cellular connected");
+
+    } else {
 
         statusBar()->setCellularOperator(NULL);
+
         statusBar()->enCellularRefresh(false);
 
-        return;
+        LOG_ERROR("Startup: cellular connection failed");
     }
 
-    statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
-
-    statusBar()->enCellularRefresh(true);
-
-    LOG_CELL("Startup: cellular connected");
+    finishStartup();
 }
 
-static void startStartupCellular(void) {
+static bool startStartupCellular(void) {
 
     if (!sys()->module.gprs)
-        return;
+        return false;
 
     if (settings()->terminal.netRoute != NET_ROUTE_CELLULAR)
-        return;
+        return false;
 
     SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
 
@@ -64,11 +68,11 @@ static void startStartupCellular(void) {
 
         LOG_WARN("Startup: invalid preferred SIM");
 
-        return;
+        return false;
     }
 
     if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
-        return;
+        return false;
 
     statusBar()->enCellularRefresh(false);
     statusBar()->setCellularOperator(NULL);
@@ -81,7 +85,9 @@ static void startStartupCellular(void) {
     if (result != NET_MGR_CONN_PENDING) {
 
         LOG_ERROR("Startup: cellular request rejected=%d", (int)result);
+        return false;
     }
+    return true;
 }
 
 static void initWifiPwdMgr(void) {
@@ -139,6 +145,56 @@ static void beepOnceIfNotMuted() {
     }
 }
 
+static void finishStartup(void) {
+
+    NetRoute_t route = settings()->terminal.netRoute;
+
+    if (route == NET_ROUTE_WIFI && sys()->module.wifi) {
+
+        LOG_TRACE("Startup: initializing WiFi route");
+
+        Result_t res = network()->startInit(route);
+
+        if (res.err != ERR_DSC_OK ||
+            network()->getInitStatus() != NET_INIT_SUCCESS) {
+
+            LOG_ERROR("Startup: WiFi initialization failed, err=%d",
+                      (int)res.err);
+
+        } else {
+
+            LOG_TRACE("Startup: WiFi initialized");
+        }
+    }
+
+    LOG_TRACE("Startup: preferred route=%d, actual route=%d",
+              (int)settings()->terminal.netRoute,
+              (int)OOP_CALL(network(), getRoute));
+
+    HIDE_INFO();
+
+    GOTO_IDLE();
+}
+
+static void onStartupSimDone(NetMgrSimResult_t result) {
+
+    LOG_CELL("Startup: SIM inspection result=%d", (int)result);
+
+    finishStartup();
+}
+
+static bool startStartupSim(void) {
+
+    if (!sys()->module.gprs)
+        return false;
+
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    NetMgrSimResult_t result = networkMgr()->inspectSim(slot, onStartupSimDone);
+
+    return result == NET_MGR_SIM_PENDING;
+}
+
 STATE_DEF_ENTER(Startup) {
 
     KEYPAD_INIT();
@@ -167,6 +223,7 @@ STATE_DEF_ENTER(Startup) {
 
     SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_DEV_INIT),
               phraseGetDef(PHRASE_PLEASE_WAIT));
+    infoPage()->forceUpdate();
 
     LOG_TRACE("Free space in flash = %lu", OOP_CALL(file(), getFlashFreeSpace));
 
@@ -181,14 +238,23 @@ STATE_DEF_ENTER(Startup) {
 
     statusBar();
 
-    if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR) {
-
-        statusBar()->enCellularRefresh(false);
-    }
+    statusBar()->enCellularRefresh(false);
 
     keypad()->setBeepCb(beepOnceIfNotMuted);
 
-    startStartupCellular();
+    bool pending = false;
+
+    if (settings()->terminal.netRoute == NET_ROUTE_CELLULAR) {
+
+        pending = startStartupCellular();
+
+    } else {
+
+        pending = startStartupSim();
+    }
+
+    if (!pending)
+        finishStartup();
 }
 
 STATE_DEF_EXIT(Startup) {}
