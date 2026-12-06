@@ -20,7 +20,8 @@ typedef enum {
     NET_MGR_CONN_SUCCESS,
     NET_MGR_CONN_FAILED,
     NET_MGR_CONN_BUSY,
-    NET_MGR_CONN_IGNORED
+    NET_MGR_CONN_IGNORED,
+    NET_MGR_CONN_TIMEOUT,
 } NetMgrConnResult_t;
 
 typedef enum {
@@ -43,6 +44,8 @@ typedef void (*NetMgrSimDoneCb)(NetMgrSimResult_t result);
 typedef void (*NetMgrCellDoneCb)(NetMgrConnResult_t result,
                                  const CellSimInfo* simInfo);
 
+typedef void (*NetMgrWifiDoneCb)(NetMgrConnResult_t result);
+
 OOP_DECLARE_CLASS(NetworkMgr)
 
 OOP_CLASS(NetworkMgr) {
@@ -51,7 +54,7 @@ OOP_CLASS(NetworkMgr) {
 
     /* WiFi operations */
     OOP_METHOD(NetMgrConnResult_t, connectWifi, const WifiApInfo_t*,
-               const char*);
+               const char*, NetMgrWifiDoneCb);
 
     OOP_METHOD(NetMgrConnResult_t, handleWifiEvent, const WifiEvent*);
 

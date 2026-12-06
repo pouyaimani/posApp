@@ -45,65 +45,52 @@ static bool manualWifiWaiting = false;
 static SimCardSlot requestedSimSlot;
 
 static bool cellularUiActive = false;
+static bool wifiUiActive     = false;
 
 /******************** Wifi connect sub state **********************/
 
-STATE_DEF_ENTER(WifiConnect) {
+static void onWifiConnectionDone(NetMgrConnResult_t result) {
 
-    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTING_2_WIFI),
-              phraseGetDef(PHRASE_PLEASE_WAIT));
+    if (!wifiUiActive)
+        return;
 
-    NetMgrConnResult_t result =
-        networkMgr()->connectWifi(selectedAp, inmgr()->input);
+    infoMgrsetCommon(connections, connections);
 
-    if (result != NET_MGR_CONN_PENDING) {
-
-        LOG_ERROR("WifiConnect: request rejected=%d", (int)result);
-
-        infoMgrsetCommon(state->parent, state->parent);
-
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_CONNECTION_ERR), "");
-    }
-}
-
-STATE_DEF_EXIT(WifiConnect) {}
-
-STATE_DEF_HANDLE(WifiConnect, WifiEvent) {
-
-    NetMgrConnResult_t result = networkMgr()->handleWifiEvent(ev);
-
-    switch (result) {
-
-    case NET_MGR_CONN_SUCCESS:
-
-        infoMgrsetCommon(state->parent, state->parent);
+    if (result == NET_MGR_CONN_SUCCESS) {
 
         infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_SUCCEED), "");
 
-        break;
-
-    case NET_MGR_CONN_FAILED:
-
-        infoMgrsetCommon(state->parent, state->parent);
+    } else {
 
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_CONNECTION_ERR), "");
-
-        break;
-
-    default:
-        break;
     }
 }
+
+STATE_DEF_ENTER(WifiConnect) {
+
+    wifiUiActive = true;
+
+    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTING_2_WIFI),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
+
+    NetMgrConnResult_t result = networkMgr()->connectWifi(
+        selectedAp, inmgr()->input, onWifiConnectionDone);
+
+    if (result != NET_MGR_CONN_PENDING) {
+
+        onWifiConnectionDone(result);
+    }
+}
+
+STATE_DEF_EXIT(WifiConnect) { wifiUiActive = false; }
 
 static void WifiConnect(State* parent) {
     wifiConnect = (SubState*)MEM_ALLOC(sizeof(SubState));
     OOP_CALL_CTOR(State, wifiConnect, parent, "wifi connect");
-    wifiConnect->vtable.enter      = STATE_ENTER(WifiConnect);
-    wifiConnect->vtable.exit       = STATE_EXIT(WifiConnect);
-    wifiConnect->vtable.handleWifi = STATE_HANDLE(WifiConnect, WifiEvent);
+    wifiConnect->vtable.enter = STATE_ENTER(WifiConnect);
+    wifiConnect->vtable.exit  = STATE_EXIT(WifiConnect);
 }
 
 /******************** Wifi Enter pass sub state **********************/

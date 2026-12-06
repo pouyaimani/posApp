@@ -26,10 +26,14 @@ typedef enum {
     NET_MGR_WAIT_CELL_INIT,
     NET_MGR_WAIT_CELL_PPP,
     NET_MGR_WAIT_SIM_INSPECTION,
+    NET_MGR_DRAIN_WIFI_DISCONNECT,
+    NET_MGR_DRAIN_WIFI_CONNECT,
 
 } NetMgrStage_t;
 
 static NetMgrSimDoneCb simDoneCb = NULL;
+
+static NetMgrWifiDoneCb wifiDoneCb = NULL;
 
 static void checkSimInspection(void);
 
@@ -50,6 +54,17 @@ static bool cellCheckerRegistered = false;
 static bool previousWifiSelection = false;
 
 static uint32_t wifiHandoffTick;
+
+#define WIFI_DISCONNECT_TIMEOUT_MS 10000U
+#define WIFI_CONNECT_TIMEOUT_MS    30000U
+
+static uint32_t wifiOperationTick;
+
+static bool wifiCheckerRegistered = false;
+
+static void checkWifiTimeout(void);
+static void stopWifiChecker(void);
+static void startWifiChecker(void);
 
 /*********************************************************/
 
@@ -201,13 +216,22 @@ static bool isBusy(void) { return stage != NET_MGR_IDLE; }
 
 static NetMgrConnResult_t finishConnection(NetMgrConnResult_t result) {
 
+    stopWifiChecker();
+
+    NetMgrWifiDoneCb cb = wifiDoneCb;
+
+    wifiDoneCb = NULL;
+
     wifiPmSecureZero(requestedPwd, sizeof(requestedPwd));
 
     memset(&requestedAp, 0, sizeof(requestedAp));
 
     stage = NET_MGR_IDLE;
 
-    LOG_TRACE("NetworkMgr: connection finished, result=%d", (int)result);
+    LOG_TRACE("NetworkMgr: WiFi connection finished, result=%d", (int)result);
+
+    if (cb != NULL)
+        cb(result);
 
     return result;
 }
@@ -329,8 +353,8 @@ static bool saveWifiConnection(void) {
     return true;
 }
 
-static NetMgrConnResult_t connectWifi(const WifiApInfo_t* ap,
-                                      const char*         password) {
+static NetMgrConnResult_t
+connectWifi(const WifiApInfo_t* ap, const char* password, NetMgrWifiDoneCb cb) {
 
     if (isBusy() || network()->isInitializing()) {
 
@@ -370,7 +394,11 @@ static NetMgrConnResult_t connectWifi(const WifiApInfo_t* ap,
 
     LOG_TRACE("NetworkMgr: WiFi connection requested");
 
+    wifiDoneCb = cb;
+
     stage = NET_MGR_WAIT_WIFI_DISCONNECT;
+
+    startWifiChecker();
 
     wifi()->disconnect();
 
@@ -379,7 +407,7 @@ static NetMgrConnResult_t connectWifi(const WifiApInfo_t* ap,
 
 static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
 
-    if (ev == NULL || !isBusy())
+    if (ev == NULL)
         return NET_MGR_CONN_IGNORED;
 
     switch (stage) {
@@ -389,20 +417,14 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
         if (ev->type != WIFI_EV_DISCONNECT)
             return NET_MGR_CONN_IGNORED;
 
-        LOG_TRACE("NetworkMgr: WiFi disconnected");
-
         stage = NET_MGR_WAIT_WIFI_CONNECT;
+
+        wifiOperationTick = GET_TICK();
 
         WifiErr_t err = wifi()->connect(&requestedAp, requestedPwd);
 
-        if (err != WIFI_ERR_OK) {
-
-            LOG_ERROR("NetworkMgr: connect request failed=%d", (int)err);
-
+        if (err != WIFI_ERR_OK)
             return finishConnection(NET_MGR_CONN_FAILED);
-        }
-
-        LOG_TRACE("NetworkMgr: WiFi connect request accepted");
 
         return NET_MGR_CONN_PENDING;
     }
@@ -416,8 +438,6 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
 
         case WIFI_CONNECT_SUCCEED:
 
-            LOG_TRACE("NetworkMgr: WiFi connected");
-
             if (!saveWifiConnection())
                 return finishConnection(NET_MGR_CONN_FAILED);
 
@@ -425,9 +445,44 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
 
         case WIFI_CONNECT_FAILED:
 
-            LOG_ERROR("NetworkMgr: WiFi connection failed");
-
             return finishConnection(NET_MGR_CONN_FAILED);
+
+        default:
+
+            return NET_MGR_CONN_PENDING;
+        }
+
+    case NET_MGR_DRAIN_WIFI_DISCONNECT:
+
+        if (ev->type != WIFI_EV_DISCONNECT)
+            return NET_MGR_CONN_IGNORED;
+
+        LOG_TRACE("NetworkMgr: delayed WiFi disconnect received");
+
+        return finishConnection(NET_MGR_CONN_TIMEOUT);
+
+    case NET_MGR_DRAIN_WIFI_CONNECT:
+
+        if (ev->type != WIFI_EV_CONNECT)
+            return NET_MGR_CONN_IGNORED;
+
+        switch (ev->connectStatus) {
+
+        case WIFI_CONNECT_SUCCEED:
+        case WIFI_CONNECT_FAILED:
+
+            LOG_TRACE("NetworkMgr: delayed WiFi connection result");
+
+            /*
+             * Restore a disconnected state.
+             * Do not accept or save the timed-out connection.
+             */
+
+            stage = NET_MGR_DRAIN_WIFI_DISCONNECT;
+
+            wifi()->disconnect();
+
+            return NET_MGR_CONN_PENDING;
 
         default:
 
@@ -949,6 +1004,71 @@ static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
     LOG_CELL("NetworkMgr: SIM inspection started, slot=%d", (int)slot);
 
     return NET_MGR_SIM_PENDING;
+}
+
+static void startWifiChecker(void) {
+
+    wifiOperationTick = GET_TICK();
+
+    if (wifiCheckerRegistered)
+        return;
+
+    wifiCheckerRegistered = true;
+
+    getEventloop()->registerChecker(checkWifiTimeout);
+}
+
+static void stopWifiChecker(void) {
+
+    if (!wifiCheckerRegistered)
+        return;
+
+    wifiCheckerRegistered = false;
+
+    getEventloop()->unregisterChecker(checkWifiTimeout);
+}
+
+static void checkWifiTimeout(void) {
+
+    uint32_t timeout;
+
+    switch (stage) {
+
+    case NET_MGR_WAIT_WIFI_DISCONNECT:
+        timeout = WIFI_DISCONNECT_TIMEOUT_MS;
+        break;
+
+    case NET_MGR_WAIT_WIFI_CONNECT:
+        timeout = WIFI_CONNECT_TIMEOUT_MS;
+        break;
+
+    default:
+        stopWifiChecker();
+        return;
+    }
+
+    if ((uint32_t)(GET_TICK() - wifiOperationTick) < timeout)
+        return;
+
+    LOG_ERROR("NetworkMgr: WiFi timeout, stage=%d", (int)stage);
+
+    if (stage == NET_MGR_WAIT_WIFI_DISCONNECT) {
+
+        stage = NET_MGR_DRAIN_WIFI_DISCONNECT;
+
+    } else {
+
+        stage = NET_MGR_DRAIN_WIFI_CONNECT;
+    }
+
+    stopWifiChecker();
+
+    NetMgrWifiDoneCb cb = wifiDoneCb;
+
+    wifiDoneCb = NULL;
+
+    if (cb != NULL)
+        cb(NET_MGR_CONN_TIMEOUT);
 }
 
 /*********************************************************/
