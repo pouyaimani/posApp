@@ -77,8 +77,7 @@ static bool isBusy(void);
 
 static bool canModifyNetwork(void) {
 
-    return !isBusy() &&
-           !nth()->isNetworkInUse();
+    return !isBusy() && !nth()->isNetworkInUse();
 }
 
 static CellErr_t identifyActiveSim(void) {
@@ -239,7 +238,7 @@ static NetMgrConnResult_t finishConnection(NetMgrConnResult_t result) {
 
     stage = NET_MGR_IDLE;
 
-    LOG_TRACE("NetworkMgr: WiFi connection finished, result=%d", (int)result);
+    LOG_NETMGR("NetworkMgr: WiFi connection finished, result=%d", (int)result);
 
     if (cb != NULL)
         cb(result);
@@ -266,7 +265,7 @@ static NetMgrScanResult_t startWifiScan(void) {
         return NET_MGR_SCAN_FAILED;
     }
 
-    LOG_TRACE("NetworkMgr: preparing WiFi scan");
+    LOG_NETMGR("NetworkMgr: preparing WiFi scan");
 
     /* Initialize only when necessary. */
 
@@ -303,7 +302,7 @@ static NetMgrScanResult_t startWifiScan(void) {
         return NET_MGR_SCAN_FAILED;
     }
 
-    LOG_TRACE("NetworkMgr: fresh WiFi scan requested");
+    LOG_NETMGR("NetworkMgr: fresh WiFi scan requested");
 
     return NET_MGR_SCAN_PENDING;
 }
@@ -399,7 +398,7 @@ connectWifi(const WifiApInfo_t* ap, const char* password, NetMgrWifiDoneCb cb) {
 
     memcpy(requestedPwd, password, pwdLen + 1U);
 
-    LOG_TRACE("NetworkMgr: WiFi connection requested");
+    LOG_NETMGR("NetworkMgr: WiFi connection requested");
 
     wifiDoneCb = cb;
 
@@ -478,7 +477,7 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
         if (ev->type != WIFI_EV_DISCONNECT)
             return NET_MGR_CONN_IGNORED;
 
-        LOG_TRACE("NetworkMgr: delayed WiFi disconnect received");
+        LOG_NETMGR("NetworkMgr: delayed WiFi disconnect received");
 
         return finishConnection(NET_MGR_CONN_TIMEOUT);
 
@@ -492,7 +491,7 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
         case WIFI_CONNECT_SUCCEED:
         case WIFI_CONNECT_FAILED: {
 
-            LOG_TRACE("NetworkMgr: delayed WiFi connection result");
+            LOG_NETMGR("NetworkMgr: delayed WiFi connection result");
 
             stage = NET_MGR_DRAIN_WIFI_DISCONNECT;
 
@@ -518,7 +517,7 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
 
         if (ev->type == WIFI_EV_CONNECT || ev->type == WIFI_EV_DISCONNECT) {
 
-            LOG_TRACE("NetworkMgr: ignoring WiFi event during recovery");
+            LOG_NETMGR("NetworkMgr: ignoring WiFi event during recovery");
 
             return NET_MGR_CONN_PENDING;
         }
@@ -558,7 +557,7 @@ static void finishCellularConnection(NetMgrConnResult_t result,
 
     stage = NET_MGR_IDLE;
 
-    LOG_TRACE("NetworkMgr: cellular finished, result=%d", (int)result);
+    LOG_NETMGR("NetworkMgr: cellular finished, result=%d", (int)result);
 
     if (cb != NULL)
         cb(result, simInfo);
@@ -640,7 +639,7 @@ static void startCellularInit(void) {
 
     stage = NET_MGR_WAIT_CELL_INIT;
 
-    LOG_TRACE("NetworkMgr: waiting for cellular init");
+    LOG_NETMGR("NetworkMgr: waiting for cellular init");
 }
 
 static void checkCellularConnection(void) {
@@ -761,7 +760,7 @@ static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
 
         if (ac->isReady() && !ac->canHandoff()) {
 
-            LOG_TRACE("NetworkMgr: waiting for WiFi handoff");
+            LOG_NETMGR("NetworkMgr: waiting for WiFi handoff");
 
             ac->requestStop();
         }
@@ -1144,7 +1143,7 @@ static void checkWifiTimeout(void) {
             return;
         }
 
-        LOG_TRACE("NetworkMgr: WiFi recovery successful");
+        LOG_NETMGR("NetworkMgr: WiFi recovery successful");
 
         finishConnection(NET_MGR_CONN_TIMEOUT);
 

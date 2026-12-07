@@ -13,7 +13,7 @@ static const char* finput = pedCtrl.finput;
 static uint8_t len;
 
 static bool start() {
-    LOG_TRACE("input provider started");
+    LOG_INPMGR("input provider started");
     keypad()->unregisterIo();
     RETURN_VALUE_IF_NOT(ped()->enterPinEntryMode(), PED_ERR_OK, ;, false);
     return true;
@@ -22,7 +22,7 @@ static bool start() {
 static bool poll(InputProvider* self, InputEvent* ev) {}
 
 static void stop() {
-    LOG_TRACE("input provider stoped");
+    LOG_INPMGR("input provider stoped");
     keypad()->registerIo();
     RETURN_IF_NOT(ped()->exitPinEntryMode(), PED_ERR_OK, ;);
 }

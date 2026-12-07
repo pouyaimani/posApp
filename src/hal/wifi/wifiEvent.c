@@ -16,7 +16,7 @@ static void wifi_dispatchTo(Event* self, State* state) {
 
     if (ev->generation != wifi()->getEventGeneration()) {
 
-        LOG_TRACE("Wifi: stale event discarded");
+        LOG_WIFI("Wifi: stale event discarded");
 
         return;
     }

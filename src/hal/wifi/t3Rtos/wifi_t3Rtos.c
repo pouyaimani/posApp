@@ -53,9 +53,9 @@ static void filterEmptySSID(WifiAPInfo* wifiApInfo, u32* num) {
     memcpy(tempInfo, wifiApInfo, sizeof(WifiAPInfo) * tempNum);
 
     for (i = 0; i < tempNum; i++) {
-        LOG_TRACE("before encoding = %s", tempInfo[i].mSsid);
+        LOG_WIFI("before encoding = %s", tempInfo[i].mSsid);
         libEncodeSsid(tempInfo[i].mSsid, sizeof(tempInfo[i].mSsid));
-        LOG_TRACE("after encoding = %s", tempInfo[i].mSsid);
+        LOG_WIFI("after encoding = %s", tempInfo[i].mSsid);
         if (strlen(tempInfo[i].mSsid) > 0 && tempInfo[i].mSecMode != 0) {
             memcpy(&wifiApInfo[j], &tempInfo[i], sizeof(WifiAPInfo));
             j++;
@@ -122,7 +122,7 @@ static WifiErr_t translateSdkErr(int err) {
 static void copyWifiAp(Wifi* wifi, WifiAPInfo* apInfo, uint32_t num) {
     wifi->apList.size = num;
     for (uint32_t i = 0; i < num; i++) {
-        LOG_TRACE("wifi ap (%d): %s", i, apInfo[i].mSsid);
+        LOG_WIFI("wifi ap (%d): %s", i, apInfo[i].mSsid);
         snprintf(wifi->apList.list[i].essid, sizeof(wifi->apList.list[i].essid),
                  "%s", apinfo[i].mSsid);
         snprintf(wifi->apList.list[i].mac, sizeof(wifi->apList.list[i].mac),
@@ -152,7 +152,7 @@ static void releaseScanBuffer(void) {
 }
 
 static WifiErr_t startScan(Wifi* wifi) {
-    LOG_TRACE("WiFi HAL: starting scan");
+    LOG_WIFI("WiFi HAL: starting scan");
 
     if (apinfo != NULL) {
         LOG_ERROR("WiFi HAL: previous scan still owns buffer");
@@ -180,7 +180,7 @@ static WifiErr_t startScan(Wifi* wifi) {
 
     wifi->scanSt = WIFI_SCAN_UNDER_PROCESS;
 
-    LOG_TRACE("WiFi HAL: scan started");
+    LOG_WIFI("WiFi HAL: scan started");
 
     return WIFI_ERR_OK;
 }
@@ -244,8 +244,8 @@ static WifiScanSt_t getScanStatus(Wifi* wifi) {
 
             wifi->scanSt = (apNum > 0u) ? WIFI_SCAN_SUCCEED : WIFI_SCAN_FAILED;
 
-            LOG_TRACE("WiFi HAL: scan result=%d, AP count=%lu",
-                      (int)wifi->scanSt, (unsigned long)apNum);
+            LOG_WIFI("WiFi HAL: scan result=%d, AP count=%lu",
+                     (int)wifi->scanSt, (unsigned long)apNum);
 
         } else {
             LOG_ERROR("WiFi HAL: cannot read scan results, ret=%d", ret);
@@ -253,8 +253,8 @@ static WifiScanSt_t getScanStatus(Wifi* wifi) {
         }
 
     } else {
-        LOG_TRACE("WiFi HAL: scan unsuccessful, SDK status=%d, AP count=%lu",
-                  (int)st, (unsigned long)apNum);
+        LOG_WIFI("WiFi HAL: scan unsuccessful, SDK status=%d, AP count=%lu",
+                 (int)st, (unsigned long)apNum);
         wifi->apList.size = 0u;
     }
 
@@ -273,8 +273,8 @@ static WifiConnectSt_t getConnectStatus(Wifi* wifi) {
     static int lastStatus = -1;
 
     if (lastStatus != (int)st) {
-        LOG_TRACE("WiFi SDK: connection status changed %d -> %d", lastStatus,
-                  (int)st);
+        LOG_WIFI("WiFi SDK: connection status changed %d -> %d", lastStatus,
+                 (int)st);
 
         lastStatus = (int)st;
     }
@@ -300,7 +300,7 @@ static bool isDisconnected(Wifi* wifi) {
 
     if (lastStatus != (int)st) {
 
-        LOG_TRACE("WiFi HAL: disconnect check, SDK status=%d", (int)st);
+        LOG_WIFI("WiFi HAL: disconnect check, SDK status=%d", (int)st);
 
         lastStatus = (int)st;
     }

@@ -88,8 +88,8 @@ static void checkWifiScanResult(void) {
     ev->type       = WIFI_EV_SCAN;
     ev->scanStatus = st;
 
-    LOG_TRACE("Wifi: scan completed, status=%d, AP count=%u", (int)st,
-              (unsigned)__wifi->apList.size);
+    LOG_WIFI("Wifi: scan completed, status=%d, AP count=%u", (int)st,
+             (unsigned)__wifi->apList.size);
 
     /* Critical: unregister BEFORE dispatch. */
 
@@ -116,7 +116,7 @@ static void checkWifiConnectResult(void) {
     ev->type          = WIFI_EV_CONNECT;
     ev->connectStatus = st;
 
-    LOG_TRACE("Wifi: connection completed, status=%d", (int)st);
+    LOG_WIFI("Wifi: connection completed, status=%d", (int)st);
 
     /* Critical: unregister BEFORE dispatch. */
     stopConnectChecker();
@@ -133,8 +133,8 @@ static void checkWifiDisconnectResult(void) {
 
     if (disconnectPollCount == 1u || disconnectPollCount % 100u == 0u) {
 
-        LOG_TRACE("Wifi: disconnect checker running, polls=%lu",
-                  (unsigned long)disconnectPollCount);
+        LOG_WIFI("Wifi: disconnect checker running, polls=%lu",
+                 (unsigned long)disconnectPollCount);
     }
 
     bool disconnected = OOP_CALL(__wifi, isDisconnected);
@@ -142,7 +142,7 @@ static void checkWifiDisconnectResult(void) {
     if (!disconnected)
         return;
 
-    LOG_TRACE("Wifi: disconnection confirmed");
+    LOG_WIFI("Wifi: disconnection confirmed");
 
     WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
 
@@ -165,7 +165,7 @@ static WifiErr_t startScan(void) {
     if (isBusy())
         return WIFI_ERR_NOK;
 
-    LOG_TRACE("Wifi: start scanning ...");
+    LOG_WIFI("Wifi: start scanning ...");
 
     WifiErr_t err = OOP_CALL(__wifi, hstartScan);
 
@@ -220,7 +220,7 @@ static WifiErr_t disconnect(void) {
         return WIFI_ERR_NOK;
     }
 
-    LOG_TRACE("Wifi: requesting disconnect");
+    LOG_WIFI("Wifi: requesting disconnect");
 
     WifiErr_t err = OOP_CALL(__wifi, hdisconnect);
 
@@ -266,7 +266,7 @@ static WifiErr_t closeWifi(bool force) {
     stopConnectChecker();
     stopDisconnectChecker();
 
-    LOG_TRACE("Wifi: closing module, force=%d", (int)force);
+    LOG_WIFI("Wifi: closing module, force=%d", (int)force);
 
     WifiErr_t err = OOP_CALL(__wifi, close);
 
@@ -286,7 +286,7 @@ static WifiErr_t closeWifi(bool force) {
 
     recoveryRequired = false;
 
-    LOG_TRACE("Wifi: module closed");
+    LOG_WIFI("Wifi: module closed");
 
     return WIFI_ERR_OK;
 }
@@ -315,7 +315,7 @@ static WifiErr_t recoverModule(void) {
 
     recoveryRequired = false;
 
-    LOG_TRACE("Wifi: module recovered");
+    LOG_WIFI("Wifi: module recovered");
 
     return WIFI_ERR_OK;
 }

@@ -84,10 +84,10 @@ static bool appendAmountDigit(char digit) {
         return false;
     }
     if (rawLength >= (size_t)maxLen() || rawLength >= rawCapacity - 1U) {
-        LOG_TRACE("inputKeypad.appendAmountDigit: raw limit reached, "
-                  "digits=%u, configuredMax=%u, rawCapacity=%u",
-                  (unsigned)rawLength, (unsigned)maxLen(),
-                  (unsigned)rawCapacity);
+        LOG_INPMGR("inputKeypad.appendAmountDigit: raw limit reached, "
+                   "digits=%u, configuredMax=%u, rawCapacity=%u",
+                   (unsigned)rawLength, (unsigned)maxLen(),
+                   (unsigned)rawCapacity);
         return false;
     }
     if (!amountFitsFormattedBuffer(rawLength + 1U)) {
@@ -100,8 +100,8 @@ static bool appendAmountDigit(char digit) {
 
     input[rawLength]      = digit;
     input[rawLength + 1U] = '\0';
-    LOG_TRACE("inputKeypad.appendAmountDigit: appended, digits=%u",
-              (unsigned)(rawLength + 1U));
+    LOG_INPMGR("inputKeypad.appendAmountDigit: appended, digits=%u",
+               (unsigned)(rawLength + 1U));
     return true;
 }
 
@@ -154,11 +154,11 @@ static bool formatAmountSafely(void) {
     }
     finput[out] = '\0';
 
-    LOG_TRACE("inputKeypad.formatAmount: complete, digits=%u, separators=%u, "
-              "formattedLength=%u, formattedCapacity=%u",
-              (unsigned)digits,
-              (unsigned)(digits == 0U ? 0U : (digits - 1U) / 3U), (unsigned)out,
-              (unsigned)outCapacity);
+    LOG_INPMGR("inputKeypad.formatAmount: complete, digits=%u, separators=%u, "
+               "formattedLength=%u, formattedCapacity=%u",
+               (unsigned)digits,
+               (unsigned)(digits == 0U ? 0U : (digits - 1U) / 3U),
+               (unsigned)out, (unsigned)outCapacity);
     return true;
 }
 
@@ -191,28 +191,28 @@ static bool isNumeric(Key_t key) {
 static bool poll(InputProvider* self, InputEvent* ev) {
     (void)self;
     (void)ev;
-    LOG_TRACE("inputKeypad.poll: no polled events (event-driven provider)");
+    LOG_INPMGR("inputKeypad.poll: no polled events (event-driven provider)");
     return false;
 }
 
 /** Initialize multi-tap alphabetic input state. */
 static bool start(void) {
-    LOG_TRACE("inputKeypad.start: begin, mode=%d, maxLen=%u",
-              (int)keypadCtrl.cfg.mode, (unsigned)maxLen());
+    LOG_INPMGR("inputKeypad.start: begin, mode=%d, maxLen=%u",
+               (int)keypadCtrl.cfg.mode, (unsigned)maxLen());
 
     if (keypadCtrl.cfg.mode == INMD_ENTER_ALPHAB) {
         alphebaticInit(&alphebCtx, 1000);
-        LOG_TRACE("inputKeypad.start: alphabetic context initialized");
+        LOG_INPMGR("inputKeypad.start: alphabetic context initialized");
 
         alphebaticSetMode(&alphebCtx, ALPHABETIC_MODE_GENERAL);
-        LOG_TRACE("inputKeypad.start: alphabetic mode=GENERAL, ready");
+        LOG_INPMGR("inputKeypad.start: alphabetic mode=GENERAL, ready");
     }
     return true;
 }
 
 /** No provider-specific resources need releasing. */
 static void stop(void) {
-    LOG_TRACE("inputKeypad.stop: provider stopped (no resources to release)");
+    LOG_INPMGR("inputKeypad.stop: provider stopped (no resources to release)");
 }
 
 /** Dispatch a keypad event and return its request-processing status. */
@@ -224,36 +224,36 @@ static InputResult handleKeypadEv(InputEvent* ev, InputCfg cfg) {
         return INPUT_RES_PROCESSING;
     }
 
-    LOG_TRACE("inputKeypad.handleKeypadEv: received category=%s, mode=%d",
-              keyCategory(ev->keypad.key), (int)cfg.mode);
+    LOG_INPMGR("inputKeypad.handleKeypadEv: received category=%s, mode=%d",
+               keyCategory(ev->keypad.key), (int)cfg.mode);
 
     if (ev->keypad.key == KEY_ESC) {
-        LOG_TRACE("inputKeypad.handleKeypadEv: canceled by ESC");
+        LOG_INPMGR("inputKeypad.handleKeypadEv: canceled by ESC");
         return INPUT_RES_CANCELED;
     }
     if (ev->keypad.key == KEY_ENTER) {
-        LOG_TRACE("inputKeypad.handleKeypadEv: finished by ENTER");
+        LOG_INPMGR("inputKeypad.handleKeypadEv: finished by ENTER");
         return INPUT_RES_FINISHED;
     }
 
     if (ev->keypad.key == KEY_CLEAR) {
-        LOG_TRACE("inputKeypad.handleKeypadEv: deleting last character");
+        LOG_INPMGR("inputKeypad.handleKeypadEv: deleting last character");
         deleteChar(input);
     }
 
     if (isNumeric(ev->keypad.key)) {
         if (cfg.mode != INMD_ENTER_ALPHAB) {
             if (cfg.mode == INMD_ENTER_AMOUNT) {
-                LOG_TRACE("inputKeypad.handleKeypadEv: amount digit received");
+                LOG_INPMGR("inputKeypad.handleKeypadEv: amount digit received");
                 (void)appendAmountDigit(ev->keypad.keyStr);
             } else {
-                LOG_TRACE(
+                LOG_INPMGR(
                     "inputKeypad.handleKeypadEv: appending numeric input");
                 appendChar(input, maxLen() + 1, ev->keypad.keyStr);
             }
         } else {
-            LOG_TRACE("inputKeypad.handleKeypadEv: numeric event delegated "
-                      "to alphabetic handler");
+            LOG_INPMGR("inputKeypad.handleKeypadEv: numeric event delegated "
+                       "to alphabetic handler");
         }
     }
 
@@ -264,10 +264,11 @@ static InputResult handleKeypadEv(InputEvent* ev, InputCfg cfg) {
         return INPUT_RES_PROCESSING;
     }
 
-    LOG_TRACE("inputKeypad.handleKeypadEv: dispatching mode=%d", (int)cfg.mode);
+    LOG_INPMGR("inputKeypad.handleKeypadEv: dispatching mode=%d",
+               (int)cfg.mode);
     handler->handle(&ev->keypad);
-    LOG_TRACE("inputKeypad.handleKeypadEv: processing complete, mode=%d",
-              (int)cfg.mode);
+    LOG_INPMGR("inputKeypad.handleKeypadEv: processing complete, mode=%d",
+               (int)cfg.mode);
 
     return INPUT_RES_PROCESSING;
 }
@@ -275,9 +276,9 @@ static InputResult handleKeypadEv(InputEvent* ev, InputCfg cfg) {
 /** Format an amount into the display buffer. */
 static void handleAmuont(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handleAmount: begin");
+    LOG_INPMGR("inputKeypad.handleAmount: begin");
     if (input[0] == '0') {
-        LOG_TRACE("inputKeypad.handleAmount: removing leading zero");
+        LOG_INPMGR("inputKeypad.handleAmount: removing leading zero");
         deleteChar(input);
     }
     if (!formatAmountSafely()) {
@@ -285,27 +286,27 @@ static void handleAmuont(KeypadEvent* ev) {
             "inputKeypad.handleAmount: formatting failed, display cleared");
         return;
     }
-    LOG_TRACE("inputKeypad.handleAmount: formatting complete");
+    LOG_INPMGR("inputKeypad.handleAmount: formatting complete");
 }
 
 /** Mask PIN input; never log plaintext, key values, or PIN length. */
 static void handlePin(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handlePin: refreshing masked display");
+    LOG_INPMGR("inputKeypad.handlePin: refreshing masked display");
     memset(finput, 0, INPUT_SIZE);
     int len = strlen(input);
     for (int i = 1; i <= len; i++) {
         appendChar(finput, maxLen() + 1, '*');
     }
-    LOG_TRACE("inputKeypad.handlePin: mask refreshed");
+    LOG_INPMGR("inputKeypad.handlePin: mask refreshed");
 }
 
 /** Copy numeric input to the display buffer. */
 static void handleNumbers(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handleNumbers: formatting numeric input");
+    LOG_INPMGR("inputKeypad.handleNumbers: formatting numeric input");
     strcpy(finput, input);
-    LOG_TRACE("inputKeypad.handleNumbers: formatting complete");
+    LOG_INPMGR("inputKeypad.handleNumbers: formatting complete");
 }
 
 static void formatAlphaB(void) {
@@ -338,50 +339,50 @@ static void handleAlphaB(KeypadEvent* ev) {
         return;
     }
 
-    LOG_TRACE("inputKeypad.handleAlphaB: begin, category=%s",
-              keyCategory(ev->key));
+    LOG_INPMGR("inputKeypad.handleAlphaB: begin, category=%s",
+               keyCategory(ev->key));
     if (ev->key != KEY_CLEAR) {
         AlphabeticEvent event =
             alphebaticAddKey(&alphebCtx, input, maxLen(), ev->key);
 
-        LOG_TRACE("inputKeypad.handleAlphaB: alphabetic event=%d", (int)event);
+        LOG_INPMGR("inputKeypad.handleAlphaB: alphabetic event=%d", (int)event);
         if (event == ALPHABETIC_EVENT_TEXT_CHANGED) {
-            LOG_TRACE("inputKeypad.handleAlphaB: text updated");
+            LOG_INPMGR("inputKeypad.handleAlphaB: text updated");
         } else if (event == ALPHABETIC_EVENT_MODE_CHANGED) {
-            LOG_TRACE("inputKeypad.handleAlphaB: mode changed, newMode=%d",
-                      (int)alphebCtx.mode);
+            LOG_INPMGR("inputKeypad.handleAlphaB: mode changed, newMode=%d",
+                       (int)alphebCtx.mode);
             updateInputModeIndicator(alphebCtx.mode);
         }
     } else {
-        LOG_TRACE("inputKeypad.handleAlphaB: clear handled before dispatch");
+        LOG_INPMGR("inputKeypad.handleAlphaB: clear handled before dispatch");
     }
 
     formatAlphaB();
-    LOG_TRACE("inputKeypad.handleAlphaB: formatted buffer updated");
+    LOG_INPMGR("inputKeypad.handleAlphaB: formatted buffer updated");
 }
 
 /** Apply time formatting. */
 static void handleTime(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handleTime: begin");
+    LOG_INPMGR("inputKeypad.handleTime: begin");
     timeFormat(input, finput);
-    LOG_TRACE("inputKeypad.handleTime: complete");
+    LOG_INPMGR("inputKeypad.handleTime: complete");
 }
 
 /** Apply date formatting. */
 static void handleDate(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handleDate: begin");
+    LOG_INPMGR("inputKeypad.handleDate: begin");
     dateFormat(input, finput);
-    LOG_TRACE("inputKeypad.handleDate: complete");
+    LOG_INPMGR("inputKeypad.handleDate: complete");
 }
 
 /** Apply IP-address formatting. */
 static void handleIp(KeypadEvent* ev) {
     (void)ev;
-    LOG_TRACE("inputKeypad.handleIp: begin");
+    LOG_INPMGR("inputKeypad.handleIp: begin");
     ipFormatLeftAligned(input, finput);
-    LOG_TRACE("inputKeypad.handleIp: complete");
+    LOG_INPMGR("inputKeypad.handleIp: complete");
 }
 
 static const KeypadHandler keypadHandlers[] = {
@@ -411,11 +412,11 @@ InputController keypadCtrl = {.provider = &keypadProvider, .cb = &keypadCb};
 
 /** Resolve the per-mode formatter. */
 static const KeypadHandler* findHandler(InputMode mode) {
-    LOG_TRACE("inputKeypad.findHandler: searching mode=%d", (int)mode);
+    LOG_INPMGR("inputKeypad.findHandler: searching mode=%d", (int)mode);
     for (size_t i = 0; i < ARRAY_SIZE(keypadHandlers); i++) {
         if (keypadHandlers[i].mode == mode) {
-            LOG_TRACE("inputKeypad.findHandler: matched mode=%d, index=%u",
-                      (int)mode, (unsigned)i);
+            LOG_INPMGR("inputKeypad.findHandler: matched mode=%d, index=%u",
+                       (int)mode, (unsigned)i);
             return &keypadHandlers[i];
         }
     }
@@ -425,6 +426,6 @@ static const KeypadHandler* findHandler(InputMode mode) {
 
 /** Provider/controller initialization hook (currently no-op). */
 void inputKeypadInit(InputController* c) {
-    LOG_TRACE("inputKeypad.inputKeypadInit: invoked, ctrl=%p (no-op)",
-              (void*)c);
+    LOG_INPMGR("inputKeypad.inputKeypadInit: invoked, ctrl=%p (no-op)",
+               (void*)c);
 }

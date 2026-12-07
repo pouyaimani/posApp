@@ -171,6 +171,8 @@ Logger* logger();
 #define LOGGER_ENABLE_INPMGR  0
 #define LOGGER_ENABLE_PINMGR  0
 #define LOGGER_ENABLE_CELL    0
+#define LOGGER_ENABLE_WIFI    0
+#define LOGGER_ENABLE_NETMGR  0
 
 #if LOGGER_ENABLE_PED
 #define LOG_PED(...) LOG_TRACE(__VA_ARGS__)
@@ -254,6 +256,18 @@ Logger* logger();
 #define LOG_CELL(...) LOG_TRACE(__VA_ARGS__)
 #else
 #define LOG_CELL(...) ;
+#endif
+
+#if LOGGER_ENABLE_WIFI
+#define LOG_WIFI(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_WIFI(...) ;
+#endif
+
+#if LOGGER_ENABLE_NETMGR
+#define LOG_NETMGR(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_NETMGR(...) ;
 #endif
 
 #endif
