@@ -107,6 +107,7 @@ OOP_CLASS(Nth) {
     OOP_METHOD(void, release, NthTransaction* tx);
     OOP_METHOD(void, disconnect, NthTransaction* tx);
     OOP_METHOD(void, tick);
+    OOP_METHOD(bool, isNetworkInUse);
 };
 
 Nth* nth();

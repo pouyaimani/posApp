@@ -818,6 +818,26 @@ void nth_tick(void) {
     }
 }
 
+static bool isNetworkInUse(void) {
+
+    for (size_t i = 0; i < NT_MAX_TRANSACTIONS; i++) {
+
+        const NthTransaction* tx = &g_transactions[i];
+
+        if (!tx->active)
+            continue;
+
+        if (tx->socketFd >= 0 ||
+            tx->state == NTH_TX_CONNECTING ||
+            tx->connectRetryPending) {
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
 OOP_CTOR(Nth) {
     self->alloc          = nth_allocTransaction;
     self->connect        = nth_connect;
@@ -829,6 +849,7 @@ OOP_CTOR(Nth) {
     self->sendProvidedTx = nth_sendProvidedTx;
     self->receiveNext    = nth_receiveNext;
     self->disconnect     = nth_disconnect;
+    self->isNetworkInUse = isNetworkInUse;
 }
 
 Nth* nth() {

@@ -13,6 +13,7 @@
 #include "eventloop.h"
 #include "sys/sys.h"
 #include "timer.h"
+#include "nth/nth.h"
 
 #define WIFI_DRAIN_TIMEOUT_MS 15000U
 
@@ -73,6 +74,12 @@ static void startWifiChecker(void);
 /*********************************************************/
 
 static bool isBusy(void);
+
+static bool canModifyNetwork(void) {
+
+    return !isBusy() &&
+           !nth()->isNetworkInUse();
+}
 
 static CellErr_t identifyActiveSim(void) {
 
