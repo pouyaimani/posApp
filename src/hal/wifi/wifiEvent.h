@@ -31,6 +31,7 @@ OOP_CLASS(WifiEvent) {
     WifiConnectSt_t connectStatus;
     WifiEvType_t    type;
     WifiApList_t*   apList;
+    uint32_t        generation;
 };
 
 /* ctor */

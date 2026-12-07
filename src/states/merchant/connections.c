@@ -494,8 +494,6 @@ static void onCellularConnectionDone(NetMgrConnResult_t result,
 
     statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
 
-    statusBar()->enCellularRefresh(true);
-
     infoMgrsetCommon(connections, connections);
 
     infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
@@ -521,7 +519,6 @@ STATE_DEF_ENTER(CellularLogin) {
         return;
     }
 
-    statusBar()->enCellularRefresh(false);
     statusBar()->setCellularOperator(NULL);
 }
 

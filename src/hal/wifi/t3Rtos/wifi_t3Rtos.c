@@ -202,6 +202,10 @@ static WifiErr_t disconnect(Wifi* wifi) {
 }
 
 static WifiScanSt_t getScanStatus(Wifi* wifi) {
+
+    if (apinfo == NULL)
+        return wifi->scanSt;
+
     uint32_t apNum = 0u;
 
     WIFI_SCAN_AP_STATUS st = sdkWifiGetScanAPStatus(&apNum);

@@ -56,12 +56,17 @@ OOP_CLASS(Wifi) {
     OOP_METHOD(WifiErr_t, startScan);
     OOP_METHOD(WifiErr_t, scanInBg);
     WifiSigStrength_t signalStrength;
-    OOP_METHOD(WifiApList_t, getApList);
+    OOP_METHOD(WifiApList_t*, getApList);
     OOP_METHOD(WifiErr_t, connect, WifiApInfo_t*, char*);
     OOP_METHOD(WifiErr_t, disconnect);
     WifiApList_t apList;
     WifiScanSt_t scanSt;
     bool         onUserSelection;
+
+    OOP_METHOD(bool, isBusy);
+    OOP_METHOD(WifiErr_t, closeModule);
+    OOP_METHOD(WifiErr_t, recoverModule);
+    OOP_METHOD(uint32_t, getEventGeneration);
 };
 
 OOP_CTOR(Wifi);

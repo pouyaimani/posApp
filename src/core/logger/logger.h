@@ -170,7 +170,7 @@ Logger* logger();
 #define LOGGER_ENABLE_MENUMGR 0
 #define LOGGER_ENABLE_INPMGR  0
 #define LOGGER_ENABLE_PINMGR  0
-#define LOGGER_ENABLE_CELL    1
+#define LOGGER_ENABLE_CELL    0
 
 #if LOGGER_ENABLE_PED
 #define LOG_PED(...) LOG_TRACE(__VA_ARGS__)

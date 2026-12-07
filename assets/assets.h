@@ -52,4 +52,7 @@ void* getImgAddr(const char* name);
 
 #define IMG_SPLASH getImgAddr("img_splash")
 
+#define ICON_CELL_ROUTE_OFFLINE getImgAddr("img_net_route_off")
+#define ICON_CELL_ROUTE_ONLINE  getImgAddr("img_net_route_on")
+
 #endif

@@ -29,24 +29,14 @@ lv_obj_t*                  lday;
 lv_obj_t*                  infoBox;
 lv_obj_t*                  info;
 lv_obj_t*                  cellularIcon;
-lv_obj_t*                  wifiIcon;
+lv_obj_t*                  routeIcon;
 lv_obj_t*                  soundIcon;
 lv_obj_t*                  batteryIcon;
 lv_obj_t*                  operator;
 
-#define CELL_REFRESH_INTERVAL 5000U
-
-static bool cellularRefreshEnabled = false;
+static bool cellularRouteConnected = false;
 
 static const char* cellularOperator = "NKN";
-
-static void enCellularRefresh(bool enable) {
-
-    cellularRefreshEnabled = enable;
-
-    LOG_TRACE("StatusBar: cellular refresh %s",
-              enable ? "enabled" : "disabled");
-}
 
 static void setIconIfChanged(lv_obj_t* img, const void* src,
                              const void** cache) {
@@ -133,57 +123,55 @@ static void updateBatteryIcon() {
     setIconIfChanged(batteryIcon, icon, &current);
 }
 
-static void updateWifiIcon(void) {
-    if (network()->isInitializing())
-        return;
-    if (!sys()->module.wifi ||
-        settings()->terminal.netRoute != NET_ROUTE_WIFI) {
+static const void* getWifiRouteIcon(void) {
+    if (network()->isInitializing() ||
+        OOP_CALL(network(), getRoute) != NET_ROUTE_WIFI ||
+        OOP_CALL(wifi(), getConnectStatus) != WIFI_CONNECT_SUCCEED)
+        return ICON_WIFI_DISCONNECT;
 
-        LV_HIDE(wifiIcon);
-        return;
+    switch (OOP_CALL(wifi(), getSignalStrength)) {
+    case WIFI_SIGNAL_STRENGTH_1:
+        return ICON_WIFI_STRENGTH_1;
+    case WIFI_SIGNAL_STRENGTH_2:
+        return ICON_WIFI_STRENGTH_2;
+    case WIFI_SIGNAL_STRENGTH_3:
+        return ICON_WIFI_STRENGTH_3;
+    case WIFI_SIGNAL_STRENGTH_0:
+    default:
+        /* Connected, but RSSI may be unknown. */
+        return ICON_WIFI_STRENGTH_0;
     }
+}
 
-    LV_SHOW(wifiIcon);
-
+static void updateRouteIcon(void) {
     static const void* current = NULL;
+    const void*        icon    = NULL;
 
-    if (!sys()->module.wifi) {
-        LV_HIDE(wifiIcon);
+    switch (settings()->terminal.netRoute) {
+    case NET_ROUTE_WIFI:
+        if (sys()->module.wifi)
+            icon = getWifiRouteIcon();
+        break;
+
+    case NET_ROUTE_CELLULAR:
+        icon = cellularRouteConnected ? ICON_CELL_ROUTE_ONLINE
+                                      : ICON_CELL_ROUTE_OFFLINE;
+        break;
+
+    default:
+        break;
+    }
+
+    if (icon == NULL) {
+        LV_HIDE(routeIcon);
         return;
     }
 
-    LV_SHOW(wifiIcon);
-
-    const void* icon = ICON_WIFI_DISCONNECT;
-
-    if (OOP_CALL(wifi(), getConnectStatus) == WIFI_CONNECT_SUCCEED) {
-        /* A connected interface with unknown RSSI is not disconnected. */
-        icon = ICON_WIFI_STRENGTH_0;
-
-        switch (OOP_CALL(wifi(), getSignalStrength)) {
-        case WIFI_SIGNAL_STRENGTH_0:
-            icon = ICON_WIFI_STRENGTH_0;
-            break;
-        case WIFI_SIGNAL_STRENGTH_1:
-            icon = ICON_WIFI_STRENGTH_1;
-            break;
-        case WIFI_SIGNAL_STRENGTH_2:
-            icon = ICON_WIFI_STRENGTH_2;
-            break;
-        case WIFI_SIGNAL_STRENGTH_3:
-            icon = ICON_WIFI_STRENGTH_3;
-            break;
-        default:
-            break;
-        }
-    }
-
-    setIconIfChanged(wifiIcon, icon, &current);
+    setIconIfChanged(routeIcon, icon, &current);
+    LV_SHOW(routeIcon);
 }
 
 static void setCellularOperator(const char* imsi) {
-    if (network()->isInitializing())
-        return;
     cellularOperator = "NKN";
 
     if (imsi == NULL || strlen(imsi) < 5)
@@ -217,86 +205,164 @@ static void setCellularOperator(const char* imsi) {
     }
 }
 
-static void updateCellularStatus(void) {
+/* The inspection cache is per SIM slot and survives closeModule().
+ * Read it without opening or reconfiguring the modem. */
+static bool updateInspectedOperator(Cellular* cel, SimCardSlot slot) {
+    CellSimInspection_t inspection = {0};
 
-    static const void* current      = NULL;
-    static uint32_t    lastRefresh  = 0;
-    static bool        firstRefresh = true;
+    if (!cel->getSimInspection(slot, &inspection))
+        return false;
 
-    const void* icon = ICON_CELL_DISCONNECT;
+    if (inspection.detected && inspection.infoValid)
+        setCellularOperator(inspection.info.imsi);
+    else
+        setCellularOperator(NULL);
 
-    if (!sys()->module.gprs)
+    return true;
+}
+
+/* The active SIM cache is valid only for the verified active slot. */
+static void updateActiveOperator(Cellular* cel, SimCardSlot slot) {
+    CellSimInfo info = {0};
+    SimCardSlot activeSlot;
+
+    if (cel->getActiveSlot(&activeSlot) == CELL_ERR_OK && activeSlot == slot &&
+        cel->getCachedSimInfo(&info) == CELL_ERR_OK && info.imsi[0] != '\0') {
+
+        setCellularOperator(info.imsi);
         return;
+    }
+
+    /* Fall back to the last inspection if current SIM info is unavailable. */
+    updateInspectedOperator(cel, slot);
+}
+
+static const void* getCellularSignalIcon(Cellular* cel) {
+    switch (OOP_CALL(cel, getSignalStrength)) {
+    case CELL_SIGNAL_STRENGTH_0:
+        return ICON_CELL_STRENGTH_0;
+    case CELL_SIGNAL_STRENGTH_1:
+        return ICON_CELL_STRENGTH_1;
+    case CELL_SIGNAL_STRENGTH_2:
+        return ICON_CELL_STRENGTH_2;
+    case CELL_SIGNAL_STRENGTH_3:
+        return ICON_CELL_STRENGTH_3;
+    default:
+        return ICON_CELL_DISCONNECT;
+    }
+}
+
+static void updateCellularStatus(void) {
+    static const void* current       = NULL;
+    static uint32_t    lastRefresh   = 0;
+    static bool        firstRefresh  = true;
+    static NetRoute_t  previousRoute = NET_ROUTE_INVALID;
+    static SimCardSlot previousSlot  = SIM_SLOT_ALL;
+
+    NetRoute_t  route = settings()->terminal.netRoute;
+    SimCardSlot slot  = (SimCardSlot)settings()->terminal.preferredSimSlot;
+    const bool  cellularSelected = route == NET_ROUTE_CELLULAR;
+
+    /* Never reuse a connection result for a different route or SIM. */
+    if (route != previousRoute || slot != previousSlot) {
+        cellularRouteConnected = false;
+        firstRefresh           = true;
+
+        if (previousSlot != SIM_SLOT_ALL && slot != previousSlot) {
+            setCellularOperator(NULL);
+            setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+        }
+
+        previousRoute = route;
+        previousSlot  = slot;
+    }
+
+    if (current == NULL)
+        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+
+    if (!sys()->module.gprs || (slot != SIM_SLOT_1 && slot != SIM_SLOT_2) ||
+        (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)) {
+
+        cellularRouteConnected = false;
+        firstRefresh           = true;
+        setCellularOperator(NULL);
+        setTextIfChanged(operator, cellularOperator);
+        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+        return;
+    }
 
     Cellular* cel = cellular();
     Network*  net = network();
 
-    SimCardSlot activeSlot;
+    if (!cellularSelected || net->getInitStatus() != NET_INIT_SUCCESS)
+        cellularRouteConnected = false;
 
-    if (!cellularRefreshEnabled || networkMgr()->isBusy() ||
-        net->isInitializing() || cel->isBusy() ||
-        net->getInitStatus() != NET_INIT_SUCCESS ||
-        cel->getOpenStatus() != CELL_OPEN_SUCCESS ||
-        settings()->terminal.netRoute != NET_ROUTE_CELLULAR ||
-        cel->getActiveSlot(&activeSlot) != CELL_ERR_OK) {
-
+    /* Do not query hardware while another operation owns the modem. */
+    if (net->isInitializing() || networkMgr()->isBusy() || cel->isBusy()) {
         firstRefresh = true;
-
-        if (current != icon) {
-            lv_image_set_src(cellularIcon, icon);
-            current = icon;
-        }
-
-        setTextIfChanged(operator, "");
-
+        setTextIfChanged(operator, cellularOperator);
         return;
     }
 
-    /* Display cached operator information. */
+    /* Wi-Fi initialization closes the modem and invalidates active SIM
+     * information, but does not invalidate the per-slot inspection cache. */
+    if (cel->getOpenStatus() != CELL_OPEN_SUCCESS) {
+        cellularRouteConnected = false;
+        firstRefresh           = true;
 
-    setTextIfChanged(operator, cellularOperator);
+        if (!updateInspectedOperator(cel, slot))
+            setCellularOperator(NULL);
 
-    /* Limit hardware polling. */
+        setTextIfChanged(operator, cellularOperator);
+        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+        return;
+    }
 
+    /* SIM, PPP and RSSI queries share one polling interval. */
     uint32_t now = GET_TICK();
 
     if (!firstRefresh &&
         (uint32_t)(now - lastRefresh) < CELL_REFRESH_INTERVAL_MS) {
-
+        setTextIfChanged(operator, cellularOperator);
         return;
     }
 
     lastRefresh  = now;
     firstRefresh = false;
 
-    switch (OOP_CALL(cel, getSignalStrength)) {
-
-    case CELL_SIGNAL_STRENGTH_0:
-        icon = ICON_CELL_STRENGTH_0;
-        break;
-
-    case CELL_SIGNAL_STRENGTH_1:
-        icon = ICON_CELL_STRENGTH_1;
-        break;
-
-    case CELL_SIGNAL_STRENGTH_2:
-        icon = ICON_CELL_STRENGTH_2;
-        break;
-
-    case CELL_SIGNAL_STRENGTH_3:
-        icon = ICON_CELL_STRENGTH_3;
-        break;
-
-    default:
-        icon = ICON_CELL_DISCONNECT;
-        break;
+    SimCardSlot activeSlot;
+    if (cel->getActiveSlot(&activeSlot) != CELL_ERR_OK || activeSlot != slot) {
+        cellularRouteConnected = false;
+        updateInspectedOperator(cel, slot);
+        setTextIfChanged(operator, cellularOperator);
+        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+        return;
     }
 
-    if (current != icon) {
+    SimStatus_t simStatus = cel->getActiveSimStatus();
 
-        lv_image_set_src(cellularIcon, icon);
-        current = icon;
+    if (simStatus != SIM_STATUS_OK) {
+        cellularRouteConnected = false;
+
+        /* A confirmed absent SIM overrides previously cached identity.
+         * Unknown/error status alone is not proof of SIM removal. */
+        if (simStatus == SIM_STATUS_NOT_PRESENT)
+            setCellularOperator(NULL);
+
+        setTextIfChanged(operator, cellularOperator);
+        setIconIfChanged(cellularIcon, ICON_CELL_DISCONNECT, &current);
+        return;
     }
+
+    updateActiveOperator(cel, slot);
+    setTextIfChanged(operator, cellularOperator);
+
+    cellularRouteConnected = cellularSelected &&
+                             net->getInitStatus() == NET_INIT_SUCCESS &&
+                             OOP_CALL(net, getRoute) == NET_ROUTE_CELLULAR &&
+                             OOP_CALL(cel, getPPPstatus) == CELL_PPP_SUCCESS;
+
+    setIconIfChanged(cellularIcon, getCellularSignalIcon(cel), &current);
 }
 
 static void showDateTime() {
@@ -326,7 +392,7 @@ static void update() {
     updateTime();
     updateBatteryIcon();
     updateCellularStatus();
-    updateWifiIcon();
+    updateRouteIcon();
     updateVolume();
     if (infoMode == STBAR_INFO_DATE_TIME) {
         showDateTime();
@@ -485,7 +551,7 @@ static lv_obj_t* uiCreateImage(lv_align_t align, lv_coord_t x, lv_coord_t y) {
 static void uiCreateIndicators(void) {
     batteryIcon =
         uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_BATTERY_X, STBAR_BATTERY_Y);
-    wifiIcon  = uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_WIFI_X, STBAR_WIFI_Y);
+    routeIcon = uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_WIFI_X, STBAR_WIFI_Y);
     soundIcon = uiCreateImage(LV_ALIGN_RIGHT_MID, STBAR_SOUND_X, STBAR_SOUND_Y);
 
     operator = lv_label_create(disp()->statusbar);
@@ -513,7 +579,6 @@ OOP_CTOR(StatusBar) {
     __statusBar->setSoundVolume      = setSoundVolume;
     __statusBar->updateVolume        = updateVolume;
     __statusBar->setCellularOperator = setCellularOperator;
-    __statusBar->enCellularRefresh   = enCellularRefresh;
     enDateTimeMode();
 
     timer = TIMER_CREATE(update, SECS(2), false);

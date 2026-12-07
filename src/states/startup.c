@@ -38,15 +38,11 @@ static void onStartupCellularDone(NetMgrConnResult_t result,
         statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi
                                                          : NULL);
 
-        statusBar()->enCellularRefresh(true);
-
         LOG_CELL("Startup: cellular connected");
 
     } else {
 
         statusBar()->setCellularOperator(NULL);
-
-        statusBar()->enCellularRefresh(false);
 
         LOG_ERROR("Startup: cellular connection failed");
     }
@@ -74,7 +70,6 @@ static bool startStartupCellular(void) {
     if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
         return false;
 
-    statusBar()->enCellularRefresh(false);
     statusBar()->setCellularOperator(NULL);
 
     LOG_CELL("Startup: connecting cellular, slot=%d", (int)slot);
@@ -180,6 +175,24 @@ static void onStartupSimDone(NetMgrSimResult_t result) {
 
     LOG_CELL("Startup: SIM inspection result=%d", (int)result);
 
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    CellSimInspection_t inspection = {0};
+
+    if (cellular()->getSimInspection(slot, &inspection) &&
+        inspection.detected && inspection.infoValid) {
+
+        statusBar()->setCellularOperator(inspection.info.imsi);
+
+        LOG_CELL("Startup: SIM information available");
+
+    } else {
+
+        statusBar()->setCellularOperator(NULL);
+
+        LOG_WARN("Startup: SIM information unavailable");
+    }
+
     finishStartup();
 }
 
@@ -237,8 +250,6 @@ STATE_DEF_ENTER(Startup) {
     OOP_CALL(sys(), setBrightness, settings()->terminal.brightness);
 
     statusBar();
-
-    statusBar()->enCellularRefresh(false);
 
     keypad()->setBeepCb(beepOnceIfNotMuted);
 

@@ -14,6 +14,8 @@
 #include "sys/sys.h"
 #include "timer.h"
 
+#define WIFI_DRAIN_TIMEOUT_MS 15000U
+
 static NetworkMgr* __networkMgr;
 
 typedef enum {
@@ -28,6 +30,8 @@ typedef enum {
     NET_MGR_WAIT_SIM_INSPECTION,
     NET_MGR_DRAIN_WIFI_DISCONNECT,
     NET_MGR_DRAIN_WIFI_CONNECT,
+    NET_MGR_RECOVER_WIFI,
+    NET_MGR_WIFI_RECOVERY_FAILED,
 
 } NetMgrStage_t;
 
@@ -238,55 +242,52 @@ static NetMgrConnResult_t finishConnection(NetMgrConnResult_t result) {
 
 static NetMgrScanResult_t startWifiScan(void) {
 
-    if (isBusy()) {
+    if (isBusy() || network()->isInitializing()) {
 
         LOG_WARN("NetworkMgr: scan rejected, manager busy");
 
         return NET_MGR_SCAN_FAILED;
     }
 
-    LOG_TRACE("NetworkMgr: preparing WiFi scan");
-
+    Wifi*    wf  = wifi();
     Network* net = network();
 
-    Result_t res = net->startInit(NET_ROUTE_WIFI);
+    if (wf->isBusy()) {
 
-    if (res.err != ERR_DSC_OK || net->getInitStatus() != NET_INIT_SUCCESS) {
+        LOG_WARN("NetworkMgr: WiFi HAL busy");
 
-        LOG_ERROR("NetworkMgr: WiFi init failed, err=%d", (int)res.err);
-
-        return NET_MGR_SCAN_INIT_FAILED;
+        return NET_MGR_SCAN_FAILED;
     }
 
-    /*
-     * Preserve the existing configured-route behavior.
-     */
-    settings()->terminal.netRoute = NET_ROUTE_WIFI;
-    settings()->save();
+    LOG_TRACE("NetworkMgr: preparing WiFi scan");
 
-    WifiScanSt_t status = OOP_CALL(wifi(), hgetScanStatus);
+    /* Initialize only when necessary. */
 
-    LOG_TRACE("NetworkMgr: WiFi scan status=%d", (int)status);
+    if (net->getInitStatus() != NET_INIT_SUCCESS ||
+        OOP_CALL(net, getRoute) != NET_ROUTE_WIFI) {
 
-    switch (status) {
+        Result_t res = net->startInit(NET_ROUTE_WIFI);
 
-    case WIFI_SCAN_UNDER_PROCESS:
+        if (res.err != ERR_DSC_OK || net->getInitStatus() != NET_INIT_SUCCESS) {
 
-        LOG_TRACE("NetworkMgr: WiFi scan already running");
+            LOG_ERROR("NetworkMgr: WiFi init failed, err=%d", (int)res.err);
 
-        return NET_MGR_SCAN_PENDING;
-
-    case WIFI_SCAN_SUCCEED:
-
-        LOG_TRACE("NetworkMgr: WiFi scan results available");
-
-        return NET_MGR_SCAN_READY;
-
-    default:
-        break;
+            return NET_MGR_SCAN_INIT_FAILED;
+        }
     }
 
-    WifiErr_t err = wifi()->startScan();
+    /* Preserve existing configured-route behavior. */
+
+    if (settings()->terminal.netRoute != NET_ROUTE_WIFI) {
+
+        settings()->terminal.netRoute = NET_ROUTE_WIFI;
+
+        settings()->save();
+    }
+
+    /* Always request a fresh scan. */
+
+    WifiErr_t err = wf->startScan();
 
     if (err != WIFI_ERR_OK) {
 
@@ -295,7 +296,7 @@ static NetMgrScanResult_t startWifiScan(void) {
         return NET_MGR_SCAN_FAILED;
     }
 
-    LOG_TRACE("NetworkMgr: WiFi scan requested");
+    LOG_TRACE("NetworkMgr: fresh WiFi scan requested");
 
     return NET_MGR_SCAN_PENDING;
 }
@@ -356,13 +357,12 @@ static bool saveWifiConnection(void) {
 static NetMgrConnResult_t
 connectWifi(const WifiApInfo_t* ap, const char* password, NetMgrWifiDoneCb cb) {
 
-    if (isBusy() || network()->isInitializing()) {
+    if (isBusy() || network()->isInitializing() || wifi()->isBusy()) {
 
         LOG_WARN("NetworkMgr: connection rejected, busy");
 
         return NET_MGR_CONN_BUSY;
     }
-
     WifiAutoConnector* ac = wifiAutoConnector();
 
     if (ac->isReady() && !ac->canHandoff()) {
@@ -400,7 +400,21 @@ connectWifi(const WifiApInfo_t* ap, const char* password, NetMgrWifiDoneCb cb) {
 
     startWifiChecker();
 
-    wifi()->disconnect();
+    WifiErr_t err = wifi()->disconnect();
+
+    if (err != WIFI_ERR_OK) {
+
+        LOG_ERROR("NetworkMgr: disconnect rejected=%d", (int)err);
+
+        /*
+         * Request was rejected immediately.
+         * Caller handles the returned result.
+         */
+
+        wifiDoneCb = NULL;
+
+        return finishConnection(NET_MGR_CONN_FAILED);
+    }
 
     return NET_MGR_CONN_PENDING;
 }
@@ -469,25 +483,40 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
         switch (ev->connectStatus) {
 
         case WIFI_CONNECT_SUCCEED:
-        case WIFI_CONNECT_FAILED:
+        case WIFI_CONNECT_FAILED: {
 
             LOG_TRACE("NetworkMgr: delayed WiFi connection result");
 
-            /*
-             * Restore a disconnected state.
-             * Do not accept or save the timed-out connection.
-             */
-
             stage = NET_MGR_DRAIN_WIFI_DISCONNECT;
 
-            wifi()->disconnect();
+            wifiOperationTick = GET_TICK();
 
-            return NET_MGR_CONN_PENDING;
+            WifiErr_t err = wifi()->disconnect();
 
-        default:
+            if (err != WIFI_ERR_OK) {
+
+                LOG_ERROR("NetworkMgr: drain disconnect failed=%d", (int)err);
+
+                stage = NET_MGR_RECOVER_WIFI;
+            }
 
             return NET_MGR_CONN_PENDING;
         }
+
+        default:
+            return NET_MGR_CONN_PENDING;
+        }
+    case NET_MGR_RECOVER_WIFI:
+    case NET_MGR_WIFI_RECOVERY_FAILED:
+
+        if (ev->type == WIFI_EV_CONNECT || ev->type == WIFI_EV_DISCONNECT) {
+
+            LOG_TRACE("NetworkMgr: ignoring WiFi event during recovery");
+
+            return NET_MGR_CONN_PENDING;
+        }
+
+        return NET_MGR_CONN_IGNORED;
 
     default:
 
@@ -1042,6 +1071,15 @@ static void checkWifiTimeout(void) {
         timeout = WIFI_CONNECT_TIMEOUT_MS;
         break;
 
+    case NET_MGR_DRAIN_WIFI_DISCONNECT:
+    case NET_MGR_DRAIN_WIFI_CONNECT:
+        timeout = WIFI_DRAIN_TIMEOUT_MS;
+        break;
+
+    case NET_MGR_RECOVER_WIFI:
+        timeout = 0U;
+        break;
+
     default:
         stopWifiChecker();
         return;
@@ -1050,25 +1088,65 @@ static void checkWifiTimeout(void) {
     if ((uint32_t)(GET_TICK() - wifiOperationTick) < timeout)
         return;
 
-    LOG_ERROR("NetworkMgr: WiFi timeout, stage=%d", (int)stage);
+    switch (stage) {
 
-    if (stage == NET_MGR_WAIT_WIFI_DISCONNECT) {
+    case NET_MGR_WAIT_WIFI_DISCONNECT:
+    case NET_MGR_WAIT_WIFI_CONNECT: {
 
-        stage = NET_MGR_DRAIN_WIFI_DISCONNECT;
+        LOG_ERROR("NetworkMgr: WiFi operation timeout, stage=%d", (int)stage);
 
-    } else {
+        stage = stage == NET_MGR_WAIT_WIFI_DISCONNECT
+                    ? NET_MGR_DRAIN_WIFI_DISCONNECT
+                    : NET_MGR_DRAIN_WIFI_CONNECT;
 
-        stage = NET_MGR_DRAIN_WIFI_CONNECT;
+        wifiOperationTick = GET_TICK();
+
+        NetMgrWifiDoneCb cb = wifiDoneCb;
+
+        wifiDoneCb = NULL;
+
+        if (cb != NULL)
+            cb(NET_MGR_CONN_TIMEOUT);
+
+        break;
     }
 
-    stopWifiChecker();
+    case NET_MGR_DRAIN_WIFI_DISCONNECT:
+    case NET_MGR_DRAIN_WIFI_CONNECT:
 
-    NetMgrWifiDoneCb cb = wifiDoneCb;
+        LOG_WARN("NetworkMgr: WiFi drain timeout");
 
-    wifiDoneCb = NULL;
+        stage = NET_MGR_RECOVER_WIFI;
 
-    if (cb != NULL)
-        cb(NET_MGR_CONN_TIMEOUT);
+        break;
+
+    case NET_MGR_RECOVER_WIFI: {
+
+        LOG_WARN("NetworkMgr: recovering WiFi HAL");
+
+        WifiErr_t err = wifi()->recoverModule();
+
+        if (err != WIFI_ERR_OK) {
+
+            LOG_ERROR("NetworkMgr: WiFi recovery failed=%d", (int)err);
+
+            stage = NET_MGR_WIFI_RECOVERY_FAILED;
+
+            stopWifiChecker();
+
+            return;
+        }
+
+        LOG_TRACE("NetworkMgr: WiFi recovery successful");
+
+        finishConnection(NET_MGR_CONN_TIMEOUT);
+
+        break;
+    }
+
+    default:
+        break;
+    }
 }
 
 /*********************************************************/

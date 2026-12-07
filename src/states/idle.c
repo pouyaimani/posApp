@@ -203,7 +203,6 @@ static void onAutoCellularDone(NetMgrConnResult_t result,
 
     if (result != NET_MGR_CONN_SUCCESS) {
 
-        statusBar()->enCellularRefresh(false);
         statusBar()->setCellularOperator(NULL);
 
         LOG_WARN("Idle: cellular reconnect failed");
@@ -212,8 +211,6 @@ static void onAutoCellularDone(NetMgrConnResult_t result,
     }
 
     statusBar()->setCellularOperator(simInfo != NULL ? simInfo->imsi : NULL);
-
-    statusBar()->enCellularRefresh(true);
 
     LOG_CELL("Idle: cellular reconnect succeeded");
 }
@@ -225,7 +222,6 @@ static void cellAutoConnect(void) {
 
     if (result == NET_MGR_CONN_PENDING) {
 
-        statusBar()->enCellularRefresh(false);
         statusBar()->setCellularOperator(NULL);
 
         LOG_CELL("Idle: cellular reconnect started");

@@ -16,10 +16,15 @@
 
 static int8_t compareMac(int keyIndex, char* data) {
     RETURN_VALUE_IF_NULL(data, ;, ERR_NULL_PARAMETER);
-    uint16_t packedSize = data[0] * 256 + data[1];
-    packedSize          = packedSize - 5; // without header
-    DL_UINT8 packBufTemp[2048];
-    memset(packBufTemp, 0x00, sizeof(packBufTemp));
+    uint16_t packedSize          = data[0] * 256 + data[1];
+    packedSize                   = packedSize - 5; // without header
+    const size_t packBufTempSize = 2048;
+    if (packedSize > packBufTempSize)
+        return ERR_NOK;
+
+    DL_UINT8* packBufTemp = MEM_ALLOC(packBufTempSize);
+    RETURN_VALUE_IF_NULL(packBufTemp, ;, ERR_NOK);
+    memset(packBufTemp, 0x00, packBufTempSize);
     memcpy(packBufTemp, data + 7, packedSize);
 
     DEFINE_BYTE_ARRAY(mac, 9);
@@ -29,11 +34,13 @@ static int8_t compareMac(int keyIndex, char* data) {
     } else if (iso8583()->getBin(ELEMENT_MAC, mac, &length) == ISO_OK) {
     } else {
         LOG_ISO("mac:::::::::NO MAC !!!!");
+        MEM_FREE(packBufTemp);
         return ERR_NOK;
     }
     LOG_ISO("[mac (%d)] [%s]", length, mac);
     // pedGetMacAscii(keyIndex, 16, packBufTemp, packedSize - 8, (char
     // *)asciiMac);
+    MEM_FREE(packBufTemp);
     int8_t macCompare = memcmp(mac, asciiMac, 8);
     if (macCompare != 0) {
         LOG_ISO("mac:::::::::check mac failed !!!!");
@@ -44,11 +51,17 @@ static int8_t compareMac(int keyIndex, char* data) {
 }
 
 static Error_t setWorkingKeys() {
-    DEFINE_BYTE_ARRAY(keys, 512);
-    size_t      size = sizeof(keys);
+    const size_t keysSize = 512;
+    uint8_t*     keys     = MEM_ALLOC(keysSize);
+    RETURN_VALUE_IF_NULL(keys, ;, ERR_NOK);
+    memset(keys, 0x00, keysSize);
+
+    Error_t     result = ERR_NOK;
+    size_t      size   = keysSize;
     IsoStatus_t ret =
         iso8583()->getBin(ELEMENT_RESERVED_PRIVATE_62, keys, &size);
-    RETURN_VALUE_IF_NOT(ret, ISO_OK, ;, ERR_NOK);
+    if (ret != ISO_OK)
+        goto cleanup;
     LOG_ISO("Keys length = %d, keys = %s", size, keys);
     DEFINE_BYTE_ARRAY(tmpKey, 16);
     int keyLen = 16;
@@ -60,10 +73,17 @@ static Error_t setWorkingKeys() {
     memset(tmpKey, 0x00, sizeof(tmpKey));
     memcpy(tmpKey, keys + (2 * keyLen), keyLen);
     PedErr_t dataKeyErr = ped()->injectDataKey(tmpKey, keyLen);
-    RETURN_VALUE_IF_NOT(pinKeyErr, PED_ERR_OK, ;, ERR_NOK);
-    RETURN_VALUE_IF_NOT(macKeyErr, PED_ERR_OK, ;, ERR_NOK);
-    RETURN_VALUE_IF_NOT(dataKeyErr, PED_ERR_OK, ;, ERR_NOK);
-    return ERR_OK;
+    if (pinKeyErr == PED_ERR_OK && macKeyErr == PED_ERR_OK &&
+        dataKeyErr == PED_ERR_OK) {
+        result = ERR_OK;
+    }
+
+cleanup:
+    /* Clear working key material before returning it to the heap. */
+    for (size_t i = 0; i < keysSize; ++i)
+        ((volatile uint8_t*)keys)[i] = 0;
+    MEM_FREE(keys);
+    return result;
 }
 
 static void decodeBalanceValue(char* str, char* out, size_t len) {
@@ -158,15 +178,19 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
     if (result != SDK_OK)
         return result;
 #endif
-    DEFINE_STRING(feild, 1028);
+    const size_t feildSize = 1028;
+    char*        feild     = MEM_ALLOC(feildSize);
+    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
     decodeMerchantDesc(feild, txn);
-    memset(feild, 0, sizeof(feild));
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_TERMINAL_ID, feild);
     size_t terminalNumSize = sizeof(settings()->terminal.terminalId);
     memset(settings()->terminal.terminalId, 0, terminalNumSize);
     snprintf(settings()->terminal.terminalId, terminalNumSize - 1, "%s", feild);
     LOG_DEBUG("terminal number = %s", feild);
+    MEM_FREE(feild);
     RETURN_VALUE_IF_NOT(setWorkingKeys(), ERR_OK, ;, ERR_NOK);
     return ERR_OK;
 }
@@ -183,18 +207,22 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     if (result != SDK_OK)
         return result;
 #endif
-    DEFINE_STRING(feild, 1028);
+    const size_t feildSize = 1028;
+    char*        feild     = MEM_ALLOC(feildSize);
+    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
+    memset(feild, 0, feildSize);
     size_t length;
     checkIinData();
-    RESET_STRING(feild);
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_CARD_ACCEPTOR_ID, feild);
     RESET_STRING(settings()->terminal.merchantId);
     strcpy(settings()->terminal.merchantId, feild);
     LOG_ISO("Merchant Id = %s", settings()->terminal.merchantId);
-    RESET_STRING(feild);
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
     decodeMerchantDesc(feild, txn);
     // compareMac(TAK_INDEX, buf);
+    MEM_FREE(feild);
     settings()->terminal.isCfgDone = true;
     return ERR_OK;
 }
@@ -218,10 +246,13 @@ static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
 static Error_t isoParseBillResponse(TxnData* txn, ByteArray* buf) {}
 
 static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
-    DEFINE_STRING(feild, 1028);
+    const size_t feildSize = 1028;
+    char*        feild     = MEM_ALLOC(feildSize);
+    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
     decodeMerchantDesc(feild, txn);
-    RESET_STRING(feild);
+    memset(feild, 0, feildSize);
     DEFINE_STRING(available, 16);
     DEFINE_STRING(ledger, 16);
     if (iso8583()->getStr(ELEMENT_ADDITIONAL_AMOUNTS, feild) == ISO_OK) {
@@ -235,6 +266,8 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
         LOG_ISO("Parser: balance txn amount is in Bit 4. available = %s",
                 available);
     }
+    MEM_FREE(feild);
+
     if (txn->core.txnType == TXN_KAHROBA_BALANCE) {
         DEFINE_STRING(feild, 128);
         if (iso8583()->getStr(ELEMENT_PAN, feild) == ISO_OK) {
@@ -253,9 +286,13 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
 static Error_t isoParsePayResponse(TxnData* txn, ByteArray* buf) {}
 
 static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
-    DEFINE_STRING(feild, 1028);
+    const size_t feildSize = 1028;
+    char*        feild     = MEM_ALLOC(feildSize);
+    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
+    memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
     decodeMerchantDesc(feild, txn);
+    MEM_FREE(feild);
     return ERR_OK;
 }
 
@@ -266,14 +303,21 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
  ********************************************************************************************/
 
 static Error_t isoPack(ByteArray* buf) {
-    DEFINE_BYTE_ARRAY(tmpBuf, ISO_MAX_BUFFER);
+    uint8_t* tmpBuf = MEM_ALLOC(ISO_MAX_BUFFER);
+    RETURN_VALUE_IF_NULL(tmpBuf, ;, ERR_NOK);
+    memset(tmpBuf, 0, ISO_MAX_BUFFER);
+
     size_t packedLen;
-    RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, &packedLen), ISO_OK, ;
-                        , ERR_NOK);
+    if (iso8583()->pack(tmpBuf, &packedLen) != ISO_OK) {
+        MEM_FREE(tmpBuf);
+        return ERR_NOK;
+    }
+
     IsoHeaderData_t hd = {.nii = settings()->server.mainServerNii};
-    RETURN_VALUE_IF_NOT(
-        iso8583()->addHeader(buf->data, tmpBuf, &packedLen, &hd), ISO_OK, ;
-        , ERR_NOK);
+    IsoStatus_t ret = iso8583()->addHeader(buf->data, tmpBuf, &packedLen, &hd);
+    MEM_FREE(tmpBuf);
+    RETURN_VALUE_IF_NOT(ret, ISO_OK, ;, ERR_NOK);
+
     buf->len = packedLen;
     return ERR_OK;
 }

@@ -52,7 +52,6 @@ OOP_CLASS(StatusBar) {
     OOP_METHOD(void, setSoundVolume, int);
     OOP_METHOD(void, updateVolume);
     OOP_METHOD(void, setCellularOperator, const char*);
-    OOP_METHOD(void, enCellularRefresh, bool);
 };
 
 OOP_CTOR(StatusBar);
