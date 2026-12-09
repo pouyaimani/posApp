@@ -14,6 +14,14 @@ typedef enum CellSigStrength_t {
     CELL_SIGNAL_STRENGTH_INVALID
 } CellSigStrength_t;
 
+typedef enum {
+
+    CELL_OPEN_REASON_NONE = 0,
+    CELL_OPEN_REASON_SIM_DETECT_TIMEOUT,
+    CELL_OPEN_REASON_MODULE_TIMEOUT
+
+} CellOpenReason_t;
+
 typedef enum CellNeyType_t {
     CELL_NET_TYPE_2G,
     CELL_NET_TYPE_3G,
@@ -122,6 +130,8 @@ OOP_CLASS(Cellular) {
     OOP_METHOD(void, cacheSimInspection, SimCardSlot, bool);
 
     OOP_METHOD(bool, getSimInspection, SimCardSlot, CellSimInspection_t*);
+
+    OOP_METHOD(CellOpenReason_t, getOpenReason);
 
     CellSimInfo simInfo;
 };

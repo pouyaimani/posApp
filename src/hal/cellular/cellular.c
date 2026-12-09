@@ -20,7 +20,7 @@ static void constructT3Rtos() {
 
 #endif
 
-#define SIM_SWITCH_TIMEOUT 45000U
+#define SIM_SWITCH_TIMEOUT 2000U
 
 static SimCardSlot requestedSlot;
 
@@ -28,11 +28,11 @@ static uint32_t simSwitchTick;
 
 static CellSimSwitchStatus_t simSwitchStatus = CELL_SIM_SWITCH_IDLE;
 
-#define LOGIN_TIME_OUT      30000U
+#define LOGIN_TIME_OUT      20000U
 #define LOGIN_POLL_INTERVAL 500U
 
 #define CELL_SIM_DETECT_TIMEOUT_MS 10000U
-#define CELL_OPEN_TIMEOUT_MS       30000U
+#define CELL_OPEN_TIMEOUT_MS       20000U
 #define CELL_SIM_POLL_INTERVAL_MS  1000U
 #define OPEN_RETRY_INTERVAL        100U
 
@@ -44,6 +44,9 @@ static bool        simDetected        = false;
 static SimCardSlot preparedSlot;
 static bool        preparedSlotValid = false;
 static uint32_t    simProbeTick;
+static bool        preparedSlotPending = false;
+
+static CellOpenReason_t openReason = CELL_OPEN_REASON_NONE;
 
 static uint32_t loginTick;
 static uint32_t loginPollTick;
@@ -94,17 +97,18 @@ static bool simInspectionValid[SIM_INSPECTION_SLOT_COUNT];
 
 static void checkOpenResult(void);
 
-static void finishOpenTimeout(void) {
+static void finishOpenTimeout(CellOpenReason_t reason) {
 
     getEventloop()->unregisterChecker(checkOpenResult);
 
+    openReason       = reason;
     openStatus       = CELL_OPEN_TIMEOUT;
     recoveryRequired = true;
 
     LOG_ERROR("Cellular: module open timeout, "
-              "attempts=%u, elapsed=%u, simDetected=%d",
-              (unsigned)openAttempts, (unsigned)(GET_TICK() - openTick),
-              (int)simDetected);
+              "reason=%d, attempts=%u, elapsed=%u, simDetected=%d",
+              (int)openReason, (unsigned)openAttempts,
+              (unsigned)(GET_TICK() - openTick), (int)simDetected);
 }
 
 static int getSimInspectionIndex(SimCardSlot slot) {
@@ -230,7 +234,7 @@ static void checkOpenResult(void) {
     /* Overall opening deadline. */
     if ((uint32_t)(now - openTick) >= CELL_OPEN_TIMEOUT_MS) {
 
-        finishOpenTimeout();
+        finishOpenTimeout(CELL_OPEN_REASON_MODULE_TIMEOUT);
 
         return;
     }
@@ -268,7 +272,8 @@ static void checkOpenResult(void) {
 
         uint32_t elapsed = now - openTick;
 
-        bool detectTimeout = elapsed >= CELL_SIM_DETECT_TIMEOUT_MS;
+        bool detectTimeout =
+            !preparedSlotPending && elapsed >= CELL_SIM_DETECT_TIMEOUT_MS;
 
         if (detectTimeout ||
             (uint32_t)(now - simProbeTick) >= CELL_SIM_POLL_INTERVAL_MS) {
@@ -293,7 +298,7 @@ static void checkOpenResult(void) {
                 LOG_WARN("Cellular: SIM detection timeout, slot=%d",
                          (int)preparedSlot);
 
-                finishOpenTimeout();
+                finishOpenTimeout(CELL_OPEN_REASON_SIM_DETECT_TIMEOUT);
 
                 return;
             }
@@ -594,6 +599,7 @@ static CellErr_t startOpen(void) {
 
     openAttempts = 0;
     simDetected  = false;
+    openReason   = CELL_OPEN_REASON_NONE;
 
     openTick      = GET_TICK();
     openRetryTick = openTick - OPEN_RETRY_INTERVAL;
@@ -638,6 +644,7 @@ static CellErr_t closeModule(void) {
 
     simSwitchStatus = CELL_SIM_SWITCH_IDLE;
     openStatus      = CELL_OPEN_IDLE;
+    openReason      = CELL_OPEN_REASON_NONE;
 
     recoveryRequired = false;
 
@@ -668,14 +675,19 @@ static CellErr_t prepareSim(SimCardSlot slot) {
 
     case CELL_ERR_OK:
 
-        preparedSlot      = slot;
-        preparedSlotValid = true;
+        preparedSlot        = slot;
+        preparedSlotValid   = true;
+        preparedSlotPending = false;
 
         LOG_CELL("Cellular: SIM selection accepted");
 
         break;
 
     case CELL_ERR_PENDING:
+
+        preparedSlot        = slot;
+        preparedSlotValid   = true;
+        preparedSlotPending = true;
 
         LOG_CELL("Cellular: SIM selection pending");
 
@@ -865,12 +877,16 @@ static bool getSimInspection(SimCardSlot          slot,
     return true;
 }
 
+static CellOpenReason_t getOpenReason(void) { return openReason; }
+
 OOP_CTOR(Cellular) {
     memset(&self->vtable, 0, sizeof(self->vtable));
 
     /* Module lifecycle */
+    /* Module lifecycle */
     self->startOpen     = startOpen;
     self->getOpenStatus = getOpenStatus;
+    self->getOpenReason = getOpenReason;
     self->isOpening     = isOpening;
     self->recoverModule = recoverModule;
 

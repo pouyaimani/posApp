@@ -72,6 +72,8 @@ OOP_CLASS(NetworkMgr) {
     OOP_METHOD(NetMgrReadiness_t, checkReadiness);
 
     OOP_METHOD(NetMgrSimResult_t, inspectSim, SimCardSlot, NetMgrSimDoneCb);
+
+    OOP_METHOD(NetMgrConnResult_t, connectCellularAuto, NetMgrCellDoneCb cb);
 };
 
 OOP_CTOR(NetworkMgr);

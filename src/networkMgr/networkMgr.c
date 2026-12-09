@@ -54,6 +54,7 @@ static char requestedPwd[WIFI_PM_PASSWORD_CAPACITY];
 
 static SimCardSlot      requestedSlot;
 static NetMgrCellDoneCb cellDoneCb;
+static bool             simFallbackAllowed = false;
 
 static bool cellCheckerRegistered = false;
 static bool previousWifiSelection = false;
@@ -559,7 +560,8 @@ static void finishCellularConnection(NetMgrConnResult_t result,
 
     NetMgrCellDoneCb cb = cellDoneCb;
 
-    cellDoneCb = NULL;
+    cellDoneCb         = NULL;
+    simFallbackAllowed = false;
 
     if (sys()->module.wifi) {
         wifi()->onUserSelection = previousWifiSelection;
@@ -661,6 +663,42 @@ static void startCellularInit(void) {
     LOG_NETMGR("NetworkMgr: waiting for cellular init");
 }
 
+static bool tryAlternativeSim(void) {
+
+    if (!simFallbackAllowed)
+        return false;
+
+    if (DEV_SIM_SLOT_NUM < 2)
+        return false;
+
+    Cellular* cel = cellular();
+
+    if (cel->getOpenStatus() != CELL_OPEN_TIMEOUT)
+        return false;
+
+    CellOpenReason_t reason = cel->getOpenReason();
+
+    if (reason != CELL_OPEN_REASON_SIM_DETECT_TIMEOUT &&
+        reason != CELL_OPEN_REASON_MODULE_TIMEOUT) {
+
+        return false;
+    }
+
+    /* Allow only one fallback attempt. */
+    simFallbackAllowed = false;
+
+    SimCardSlot previousSlot = requestedSlot;
+
+    requestedSlot = requestedSlot == SIM_SLOT_1 ? SIM_SLOT_2 : SIM_SLOT_1;
+
+    LOG_TRACE("NetworkMgr: SIM fallback, slot=%d -> %d, reason=%d",
+              (int)previousSlot, (int)requestedSlot, (int)reason);
+
+    startCellularInit();
+
+    return true;
+}
+
 static void checkCellularConnection(void) {
 
     switch (stage) {
@@ -702,7 +740,17 @@ static void checkCellularConnection(void) {
 
             Cellular* cel = cellular();
 
+            /*
+             * Retry using the alternative SIM before
+             * completing the connection operation.
+             */
+            if (tryAlternativeSim())
+                return;
+
             if (cel->getOpenStatus() == CELL_OPEN_TIMEOUT) {
+
+                LOG_TRACE("NetworkMgr: cellular open reason=%d",
+                          (int)cel->getOpenReason());
 
                 LOG_TRACE("NetworkMgr: closing cellular after timeout");
 
@@ -750,8 +798,9 @@ static void checkCellularConnection(void) {
     }
 }
 
-static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
-                                          NetMgrCellDoneCb cb) {
+static NetMgrConnResult_t connectCellularInternal(SimCardSlot      slot,
+                                                  NetMgrCellDoneCb cb,
+                                                  bool allowFallback) {
 
     if (!sys()->module.gprs)
         return NET_MGR_CONN_FAILED;
@@ -783,8 +832,9 @@ static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
     if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
         return NET_MGR_CONN_FAILED;
 
-    requestedSlot = slot;
-    cellDoneCb    = cb;
+    requestedSlot      = slot;
+    cellDoneCb         = cb;
+    simFallbackAllowed = allowFallback && DEV_SIM_SLOT_NUM >= 2;
 
     stage = NET_MGR_WAIT_WIFI_HANDOFF;
 
@@ -816,6 +866,25 @@ static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
     LOG_CELL("NetworkMgr: cellular connection requested");
 
     return NET_MGR_CONN_PENDING;
+}
+
+static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
+                                          NetMgrCellDoneCb cb) {
+
+    return connectCellularInternal(slot, cb, false);
+}
+
+static NetMgrConnResult_t connectCellularAuto(NetMgrCellDoneCb cb) {
+
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        slot = SIM_SLOT_1;
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        slot = SIM_SLOT_1;
+
+    return connectCellularInternal(slot, cb, true);
 }
 
 static bool handleCellEvent(const CellEvent* ev) {
@@ -1206,8 +1275,9 @@ OOP_CTOR(NetworkMgr) {
     self->handleWifiEvent = handleWifiEvent;
 
     /* Cellular */
-    self->connectCellular = connectCellular;
-    self->handleCellEvent = handleCellEvent;
+    self->connectCellular     = connectCellular;
+    self->connectCellularAuto = connectCellularAuto;
+    self->handleCellEvent     = handleCellEvent;
 
     self->maintainCellular = maintainCellular;
 

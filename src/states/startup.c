@@ -74,8 +74,10 @@ static bool startStartupCellular(void) {
 
     LOG_CELL("Startup: connecting cellular, slot=%d", (int)slot);
 
+    // NetMgrConnResult_t result =
+    //     networkMgr()->connectCellular(slot, onStartupCellularDone);
     NetMgrConnResult_t result =
-        networkMgr()->connectCellular(slot, onStartupCellularDone);
+        networkMgr()->connectCellularAuto(onStartupCellularDone);
 
     if (result != NET_MGR_CONN_PENDING) {
 
