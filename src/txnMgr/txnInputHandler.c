@@ -14,6 +14,32 @@
 #include "menuMgr/menuMgr.h"
 #include "nfcMgr/nfcMgr.h"
 #include "magCardTxnCtx.h"
+#include "rki/rkiTxnCtx.h"
+#include "crypto/crypto.h"
+
+static bool isInputStep(const TxnMgr* mgr);
+
+static Error_t consumeRkiOtp(const char* otp, size_t otpLen, void* userData) {
+
+    TxnMgr*        mgr;
+    RkiTxnContext* ctx;
+
+    mgr = (TxnMgr*)userData;
+
+    if (!isInputStep(mgr) || mgr->step != TXN_STEP_OTP) {
+
+        LOG_TXN("RKI[OTP] invalid manager state");
+
+        return ERR_NOK;
+    }
+
+    ctx = (RkiTxnContext*)mgr->userData;
+
+    if (!ctx)
+        return ERR_NULL_PARAMETER;
+
+    return rkiTxnAcceptOtp(ctx, otp, otpLen, cryptoSha1);
+}
 
 /*
  * Persistent input configuration and output storage.
@@ -87,14 +113,15 @@ void captureMagData() {
  * to an older transaction. InputMgr must stop delivering old events
  * before a new transaction starts.
  */
-bool isInputStep(const TxnMgr* mgr) {
+static bool isInputStep(const TxnMgr* mgr) {
     if (!mgr || !mgr->active || !mgr->stepStarted) {
         return false;
     }
     return mgr->step == TXN_STEP_AMOUNT || mgr->step == TXN_STEP_PIN ||
-           mgr->step == TXN_STEP_HOST_PIN || mgr->step == TXN_STEP_BILL_ID ||
-           mgr->step == TXN_STEP_PAYMENT_ID || mgr->step == TXN_STEP_OPERATOR ||
-           mgr->step == TXN_STEP_PHONE || mgr->step == TXN_STEP_CHARGE_AMOUNT;
+           mgr->step == TXN_STEP_OTP || mgr->step == TXN_STEP_HOST_PIN ||
+           mgr->step == TXN_STEP_BILL_ID || mgr->step == TXN_STEP_PAYMENT_ID ||
+           mgr->step == TXN_STEP_OPERATOR || mgr->step == TXN_STEP_PHONE ||
+           mgr->step == TXN_STEP_CHARGE_AMOUNT;
 }
 
 void amountErrInfoDone(InfoResult res, void* arg) {
@@ -193,6 +220,56 @@ void setPhoneNum(TxnMgr* mgr) {
 
 bool onPinEntryDone(TxnMgr* mgr) {}
 
+static void onOtpComplete(InputResult result, void* userData) {
+
+    TxnMgr*        mgr;
+    RkiTxnContext* ctx;
+
+    mgr = (TxnMgr*)userData;
+
+    if (!isInputStep(mgr) || mgr->step != TXN_STEP_OTP) {
+
+        LOG_TXN("RKI[OTP] stale callback ignored");
+
+        return;
+    }
+
+    switch (result) {
+
+    case INPUT_RES_FINISHED:
+
+        ctx = (RkiTxnContext*)mgr->userData;
+
+        if (!ctx || ctx->state != RKI_STATE_OTP_HASHED) {
+
+            mgr->fail(TXN_MGR_ERR_INVALID_INPUT);
+
+            return;
+        }
+
+        if (!mgr->next())
+            mgr->fail(TXN_MGR_ERR_INPUT);
+
+        return;
+
+    case INPUT_RES_CANCELED:
+
+        mgr->fail(TXN_MGR_ERR_CANCELED);
+
+        return;
+
+    case INPUT_RES_FAILED:
+
+        mgr->fail(TXN_MGR_ERR_INPUT);
+
+        return;
+
+    default:
+
+        return;
+    }
+}
+
 /*
  * Handle completion from the currently active input provider.
  *
@@ -279,6 +356,64 @@ void onInputTimeout(InputResult result, void* userData) {
  *                         Input steps
  ******************************************************************/
 
+void enterOtp(void) {
+
+    TxnMgr*        mgr;
+    InputMgr*      input;
+    RkiTxnContext* ctx;
+    InputCfg       cfg;
+
+    mgr = txnMgr();
+
+    if (!isInputStep(mgr) || mgr->step != TXN_STEP_OTP) {
+
+        return;
+    }
+
+    ctx = (RkiTxnContext*)mgr->userData;
+
+    if (!ctx || ctx->state != RKI_STATE_STARTED) {
+
+        mgr->fail(TXN_MGR_ERR_INVALID_INPUT);
+
+        return;
+    }
+
+    input = inmgr();
+
+    if (!input) {
+
+        mgr->fail(TXN_MGR_ERR_INPUT);
+
+        return;
+    }
+
+    memset(&cfg, 0, sizeof(cfg));
+
+    cfg.type           = INPUT_TYPE_KEYPAD;
+    cfg.mode           = INMD_ENTER_OTP;
+    cfg.title          = "OTP";
+    cfg.info           = "";
+    cfg.statusBarTitle = "RKI";
+
+    cfg.minLen  = RKI_OTP_MIN_LEN;
+    cfg.maxLen  = RKI_OTP_MAX_LEN;
+    cfg.timeout = BACK_IDLE_TMO;
+
+    cfg.consume = consumeRkiOtp;
+    cfg.tocb    = onInputTimeout;
+    cfg.cbData  = mgr;
+
+    LOG_TXN("RKI[OTP] starting input");
+
+    if (!input->run(&cfg, onOtpComplete, mgr)) {
+
+        LOG_TXN("RKI[OTP] input rejected");
+
+        mgr->fail(TXN_MGR_ERR_INPUT);
+    }
+}
+
 void enterAmount(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
@@ -294,6 +429,8 @@ void enterAmount(int idx, void* userData) {
 
     inmgr()->run(&inputCfg, onInputComplete, txnMgr());
 }
+
+void enterTxnAmount(void) { enterAmount(0, NULL); }
 
 void enterBillId(void) {
     inputCfg = (InputCfg){.mode           = INMD_ENTER_NUMBERS,

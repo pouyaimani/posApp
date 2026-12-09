@@ -14,6 +14,9 @@ extern const TxnMgrCfg topupTxnCfg;
 extern const TxnMgrCfg voucherTxnCfg;
 extern const TxnMgrCfg kahrobaPurchaseTxnCfg;
 extern const TxnMgrCfg kahrobaBalanceTxnCfg;
+extern const TxnMgrCfg masterKeyInjectionTxnCfg;
+extern const TxnMgrCfg masterKeyConfirmationTxnCfg;
+extern const TxnMgrCfg workingKeyExchangeTxnCfg;
 
 const TxnDefinition* findDefinition(TxnType type);
 

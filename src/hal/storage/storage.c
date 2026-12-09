@@ -23,6 +23,7 @@ typedef struct {
     size_t                count;
     size_t                matchedCount;
     bool                  needsRewrite;
+    bool                  strict;
 } StorageCtx;
 
 static size_t boundedStringLength(const char* text, size_t maxLen) {
@@ -226,67 +227,119 @@ static bool readNumericItem(const TlvItem*        item,
     return false;
 }
 
-static Error_t storageTlvHandler(const TlvItem* item, void* user) {
-    StorageCtx* ctx;
+static int storageTlvHandler(const TlvItem* item, void* user) {
 
-    RETURN_VALUE_IF_NULL(item, ;, ERR_NULL_PARAMETER);
-    RETURN_VALUE_IF_NULL(user, ;, ERR_NULL_PARAMETER);
+    StorageCtx*           ctx;
+    const DataDescriptor* descriptor;
+    uint64_t              value;
+    bool                  usedLegacyWidth;
+    size_t                i;
+
+    if (!item || !user)
+        return ERR_NULL_PARAMETER;
+
     ctx = (StorageCtx*)user;
 
-    for (size_t i = 0u; i < ctx->count; i++) {
-        const DataDescriptor* descriptor = &ctx->dsc[i];
+    for (i = 0u; i < ctx->count; ++i) {
+
+        descriptor = &ctx->dsc[i];
+
         if (!descriptorMatches(descriptor, item))
             continue;
+
+        /*
+         * Strict mode accepts exactly one record.
+         */
+        if (ctx->strict && ctx->matchedCount != 0u) {
+
+            LOG_ERROR("Storage: duplicate record id=%u",
+                      (unsigned)descriptor->id);
+
+            return ERR_NOK;
+        }
 
         ctx->matchedCount++;
 
         if (isNumericType(descriptor->type)) {
-            uint64_t value           = 0u;
-            bool     usedLegacyWidth = false;
+
+            value           = 0u;
+            usedLegacyWidth = false;
 
             if (!readNumericItem(item, descriptor, &value, &usedLegacyWidth)) {
-                LOG_ERROR("Ignoring invalid numeric setting: id=%u length=%u",
-                          descriptor->id, item->valueLen);
-                return ERR_OK;
+
+                LOG_ERROR("Storage: invalid numeric id=%u",
+                          (unsigned)descriptor->id);
+
+                return ctx->strict ? ERR_NOK : ERR_OK;
             }
 
-            if (usedLegacyWidth)
+            if (usedLegacyWidth) {
+
+                if (ctx->strict) {
+
+                    LOG_ERROR("Storage: legacy width rejected");
+
+                    return ERR_NOK;
+                }
+
                 ctx->needsRewrite = true;
+            }
 
             writeNumeric(descriptor->address, descriptor->type, value);
+
             return ERR_OK;
         }
 
         if (descriptor->type == T_BINARY) {
+
             if (item->valueLen < descriptor->minLen ||
                 item->valueLen > descriptor->maxLen) {
-                LOG_ERROR("Ignoring invalid binary setting: id=%u length=%u",
-                          descriptor->id, item->valueLen);
-                return ERR_OK;
+
+                LOG_ERROR("Storage: invalid binary id=%u",
+                          (unsigned)descriptor->id);
+
+                return ctx->strict ? ERR_NOK : ERR_OK;
             }
 
             memset(descriptor->address, 0, descriptor->maxLen);
+
             memcpy(descriptor->address, item->value, item->valueLen);
+
             return ERR_OK;
         }
 
         if (descriptor->type == T_STRING) {
+
             if (item->valueLen < descriptor->minLen ||
                 item->valueLen > descriptor->maxLen) {
-                LOG_ERROR("Ignoring invalid string setting: id=%u length=%u",
-                          descriptor->id, item->valueLen);
-                return ERR_OK;
+
+                LOG_ERROR("Storage: invalid string id=%u",
+                          (unsigned)descriptor->id);
+
+                return ctx->strict ? ERR_NOK : ERR_OK;
             }
 
             memset(descriptor->address, 0, descriptor->maxLen + 1u);
+
             memcpy(descriptor->address, item->value, item->valueLen);
+
             return ERR_OK;
         }
 
-        return ERR_OK;
+        return ctx->strict ? ERR_NOK : ERR_OK;
     }
 
-    /* Unknown IDs are intentionally ignored for forward compatibility. */
+    /*
+     * Ordinary settings support forward compatibility.
+     * Strict records reject unexpected tags.
+     */
+    if (ctx->strict) {
+
+        LOG_ERROR("Storage: unexpected record tag");
+
+        return ERR_NOK;
+    }
+
     return ERR_OK;
 }
 
@@ -476,8 +529,8 @@ static Error_t saveStorage(const DataDescriptor* dsc, size_t itemsCount,
     return ERR_OK;
 }
 
-static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
-                           const char* addr) {
+static Error_t loadStorageInternal(const DataDescriptor* dsc, size_t itemsCount,
+                                   const char* addr, bool strict) {
     uint8_t*    payload     = NULL;
     uint16_t    payloadSize = 0u;
     uint16_t    payloadCrc  = 0u;
@@ -485,6 +538,7 @@ static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
     size_t      readSize;
     StorageCtx  ctx;
     TlvError_t  tlvError;
+    TLV*        codec;
 
     RETURN_VALUE_IF_NULL(dsc, ;, ERR_NULL_PARAMETER);
     RETURN_VALUE_IF_NULL(addr, ;, ERR_NULL_PARAMETER);
@@ -492,11 +546,23 @@ static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
     if (*addr == '\0' || !descriptorTableIsValid(dsc, itemsCount))
         return ERR_BAD_PARAMETER;
 
+    if (strict && itemsCount != 1u)
+        return ERR_BAD_PARAMETER;
+
     /* An old file is an overlay on the complete current schema defaults. */
     initStorage(dsc, itemsCount);
 
-    if (readFileHeadInfo(addr, &payloadSize, &payloadCrc) != ERR_OK)
+    if (readFileHeadInfo(addr, &payloadSize, &payloadCrc) != ERR_OK) {
+
+        if (strict) {
+
+            LOG_ERROR("Storage: strict record unavailable");
+
+            return ERR_NOK;
+        }
+
         return saveStorage(dsc, itemsCount, addr);
+    }
 
     payload = (uint8_t*)MEM_ALLOC(payloadSize);
     if (payload == NULL)
@@ -525,8 +591,14 @@ static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
     ctx.count        = itemsCount;
     ctx.matchedCount = 0u;
     ctx.needsRewrite = false;
+    ctx.strict       = strict;
 
-    tlvError = tlv()->decode(payload, payloadSize, storageTlvHandler, &ctx);
+    codec = tlv();
+
+    if (!codec || !codec->decode)
+        goto corrupted_file;
+
+    tlvError = codec->decode(payload, payloadSize, storageTlvHandler, &ctx);
     if (tlvError != TLV_OK) {
         LOG_ERROR("Storage TLV failure: path=%s error=%d", addr, tlvError);
         goto corrupted_file;
@@ -540,7 +612,7 @@ static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
 
     MEM_FREE(payload);
 
-    if (ctx.needsRewrite) {
+    if (!strict && ctx.needsRewrite) {
         Error_t migrationResult = saveStorage(dsc, itemsCount, addr);
 
         if (migrationResult != ERR_OK) {
@@ -552,12 +624,21 @@ static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
     return ERR_OK;
 
 corrupted_file:
+
     if (fp != NULL)
         OOP_CALL(file(), close, fp);
+
     MEM_FREE(payload);
 
-    /* A partial decode must never leak into the active settings object. */
     initStorage(dsc, itemsCount);
+
+    if (strict) {
+
+        LOG_ERROR("Storage: strict record rejected");
+
+        return ERR_NOK;
+    }
+
     return saveStorage(dsc, itemsCount, addr);
 }
 
@@ -573,10 +654,22 @@ static Error_t resetStorage(const DataDescriptor* dsc, size_t itemsCount,
     return saveStorage(dsc, itemsCount, addr);
 }
 
+static Error_t loadStorage(const DataDescriptor* dsc, size_t itemsCount,
+                           const char* addr) {
+
+    return loadStorageInternal(dsc, itemsCount, addr, false);
+}
+
+static Error_t loadRecord(const DataDescriptor* dsc, const char* addr) {
+
+    return loadStorageInternal(dsc, 1u, addr, true);
+}
+
 OOP_CTOR(Storage) {
-    self->load  = loadStorage;
-    self->save  = saveStorage;
-    self->reset = resetStorage;
+    self->load       = loadStorage;
+    self->save       = saveStorage;
+    self->reset      = resetStorage;
+    self->loadRecord = loadRecord;
 }
 
 Storage* storage(void) {

@@ -124,7 +124,7 @@ IsoStatus_t getBin(uint16_t field, void* out, size_t* len) {
 
 void dump(const DL_ISO8583_HANDLER* iHandler, const DL_ISO8583_MSG* iMsg) {
     DL_UINT16 i;
-    char      line[512];
+    char*     line = MEM_ALLOC(512);
 
     LOG_ISO("--------------- ISO8583 MSG DUMP ---------------");
     LOG_ISO("--------------- Fields count  = %d ---------------",
@@ -140,6 +140,8 @@ void dump(const DL_ISO8583_HANDLER* iHandler, const DL_ISO8583_MSG* iMsg) {
             LOG_ISO(line);
         }
     }
+
+    MEM_FREE(line);
 
     LOG_ISO("------------------------------------------------");
 }

@@ -453,7 +453,18 @@ static long size(File* self, FileHandle* handle) {
     return sdkFileGetSize(handle->path);
 }
 
-static int sync(File* self, FileHandle* handle) { return 0; }
+static int sync(File* self, FileHandle* handle) {
+
+    (void)self;
+
+    if (!handle)
+        return ERR_NULL_PARAMETER;
+
+    LOG_FILE("FILE SYNC: durable synchronization "
+             "not supported");
+
+    return ERR_NOT_SUPPORTED;
+}
 
 static long getFlashFreeSpace(File* self, char* path) {
     uint32_t fs;

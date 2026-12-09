@@ -48,15 +48,24 @@ const TxnMgrStep kahrobaPurchaseSteps[] = {
     TXN_STEP_AMOUNT,        TXN_STEP_NFC,      TXN_STEP_PENDING,
     TXN_STEP_COMMUNICATION, TXN_STEP_HOST_PIN, TXN_STEP_COMMUNICATION_PIN};
 
+/*
+ * RKI1: Establish the master and RKI MAC keys.
+ */
 static const TxnMgrStep masterKeyInjectionSteps[] = {
-    TXN_STEP_OTP,         TXN_STEP_RKI_PREPARE,  TXN_STEP_COMMUNICATION,
-    TXN_STEP_RKI_PROCESS, TXN_STEP_CONFIRMATION, TXN_STEP_RKI_COMMIT,
-};
+    TXN_STEP_OTP, TXN_STEP_RKI_PREPARE, TXN_STEP_COMMUNICATION,
+    TXN_STEP_RKI_PROCESS};
 
-static const TxnMgrStep workingKeyExchangeSteps[] = {
-    TXN_STEP_COMMUNICATION,
-    TXN_STEP_RKI_COMMIT,
-};
+/*
+ * RKI2: Confirm the established keys.
+ */
+static const TxnMgrStep masterKeyConfirmationSteps[] = {TXN_STEP_COMMUNICATION,
+                                                        TXN_STEP_RKI_CONFIRM};
+
+/*
+ * RKI3: Receive and install the working keys.
+ */
+static const TxnMgrStep workingKeyExchangeSteps[] = {TXN_STEP_COMMUNICATION,
+                                                     TXN_STEP_RKI_COMMIT};
 
 /**
  * @brief Kahroba balance inquiry transaction sequence.
@@ -88,6 +97,9 @@ static const TxnDefinition definitions[] = {
     TXN_DEFINITION(TXN_LOGON, logonSteps),
     TXN_DEFINITION(TXN_KAHROBA_PURCHASE, kahrobaPurchaseSteps),
     TXN_DEFINITION(TXN_KAHROBA_BALANCE, kahrobaBalanceSteps),
+    TXN_DEFINITION(TXN_MASTER_KEY_INJECTION, masterKeyInjectionSteps),
+    TXN_DEFINITION(TXN_MASTER_KEY_CONFIRMATION, masterKeyConfirmationSteps),
+    TXN_DEFINITION(TXN_WORKING_KEY_EXCHANGE, workingKeyExchangeSteps),
 };
 
 /*
@@ -124,7 +136,16 @@ int buildCommon(TxnFlow* flow, ByteArray* ba) {
 }
 
 int parseCommon(TxnFlow* flow, ByteArray* ba) {
-    return isoParse(flow->cfg->mti, flow->cfg->prcode, flow->data, ba);
+
+    if (!flow || !flow->cfg || !flow->data || !ba) {
+
+        LOG_ISO("ISO[RESP] invalid flow context");
+
+        return ERR_NULL_PARAMETER;
+    }
+
+    return isoParse(flow->cfg->mti, flow->cfg->prcode, flow->data, ba,
+                    flow->userData);
 }
 
 void showConnecting(TxnFlow* f) {
@@ -143,6 +164,12 @@ void showReceiving(TxnFlow* f) {
     .build = buildCommon, .parse = parseCommon,                                \
     .onConnecting = showConnecting, .onSending = showSending,                  \
     .onReceiving = showReceiving, .digitalReceipt = true, .forcePrint = false
+
+#define TXN_FLOW_RKI_COMMON                                                    \
+    .build = NULL, .parse = NULL, .compose = composeCommon,                    \
+    .onConnecting = showConnecting, .onSending = showSending,                  \
+    .onReceiving = showReceiving, .needSettlement = false,                     \
+    .digitalReceipt = false, .forcePrint = false
 
 /**********************************************************************
  *
@@ -380,7 +407,7 @@ static const uint8_t isoFeildsReverse[] = {ELEMENT_PROCESSING_CODE,
 
 int buildReverse(TxnFlow* flow, ByteArray* ba) {
     return isoBuild(flow->cfg->mti, flow->cfg->prcode, flow->cfg->feilds,
-                    flow->cfg->feildsCnt, flow->data, ba);
+                    flow->cfg->feildsCnt, flow->data, ba, flow->userData);
 }
 
 const TxnFlowConfig reverseTxnFlowCfg = {
@@ -428,7 +455,7 @@ static const uint8_t isoFeildsSettle[] = {ELEMENT_PROCESSING_CODE,
 
 int buildSettle(TxnFlow* flow, ByteArray* ba) {
     return isoBuild(flow->cfg->mti, flow->cfg->prcode, flow->cfg->feilds,
-                    flow->cfg->feildsCnt, flow->data, ba);
+                    flow->cfg->feildsCnt, flow->data, ba, flow->userData);
 }
 
 const TxnFlowConfig settlementTxnFlowCfg = {
@@ -744,3 +771,89 @@ const TxnFlowConfig kahrobaBalanceTxnFlowCfg = {
 const TxnMgrCfg kahrobaBalanceTxnCfg = {.txnFlowCfg = &kahrobaBalanceTxnFlowCfg,
                                         .onSuccess  = NULL,
                                         .onFailure  = NULL};
+
+/**********************************************************************
+ *
+ *                     RKI Transaction configs
+ *
+ **********************************************************************/
+
+static uint8_t isoFeildsMasterKeyInjection[] = {ELEMENT_PROCESSING_CODE,
+                                                ELEMENT_TRANSMISSION_DATE_TIME,
+                                                ELEMENT_STAN,
+                                                ELEMENT_TIME_LOCAL_TRANSACTION,
+                                                ELEMENT_DATE_LOCAL_TRANSACTION,
+                                                ELEMENT_POS_CONDITION_CODE,
+                                                ELEMENT_ADDITIONAL_DATA_PRIVATE,
+                                                ELEMENT_RESERVED_PRIVATE_60,
+                                                ELEMENT_RESERVED_PRIVATE_62,
+                                                ELEMENT_MAC};
+
+static TxnFlowConfig masterKeyInjectionFlowCfg = {
+
+    TXN_FLOW_RKI_COMMON,
+
+    .type = TXN_MASTER_KEY_INJECTION,
+
+    .mti = MTI_NET_REQ,
+
+    .prcode = PRC_MASTER_KEY_INJECTION,
+
+    .feilds = isoFeildsMasterKeyInjection,
+
+    .feildsCnt = ARRAY_COUNT(isoFeildsMasterKeyInjection)};
+
+const TxnMgrCfg masterKeyInjectionTxnCfg = {.txnFlowCfg =
+                                                &masterKeyInjectionFlowCfg,
+                                            .onSuccess = NULL,
+                                            .onFailure = NULL};
+
+static uint8_t isoFeildsRkiExchange[] = {ELEMENT_PROCESSING_CODE,
+                                         ELEMENT_TRANSMISSION_DATE_TIME,
+                                         ELEMENT_STAN,
+                                         ELEMENT_TIME_LOCAL_TRANSACTION,
+                                         ELEMENT_DATE_LOCAL_TRANSACTION,
+                                         ELEMENT_NETWORK_INTL_ID,
+                                         ELEMENT_ACQUIRING_INSTITUTION_ID,
+                                         ELEMENT_TERMINAL_ID,
+                                         ELEMENT_ADDITIONAL_DATA_PRIVATE,
+                                         ELEMENT_RESERVED_PRIVATE_62,
+                                         ELEMENT_MAC};
+
+static TxnFlowConfig masterKeyConfirmationFlowCfg = {
+
+    TXN_FLOW_RKI_COMMON,
+
+    .type = TXN_MASTER_KEY_CONFIRMATION,
+
+    .mti = MTI_NET_ADVICE,
+
+    .prcode = PRC_MASTER_KEY_INJECTION,
+
+    .feilds = isoFeildsRkiExchange,
+
+    .feildsCnt = ARRAY_COUNT(isoFeildsRkiExchange)};
+
+const TxnMgrCfg masterKeyConfirmationTxnCfg = {
+    .txnFlowCfg = &masterKeyConfirmationFlowCfg,
+    .onSuccess  = NULL,
+    .onFailure  = NULL};
+
+static TxnFlowConfig workingKeyExchangeFlowCfg = {
+
+    TXN_FLOW_RKI_COMMON,
+
+    .type = TXN_WORKING_KEY_EXCHANGE,
+
+    .mti = MTI_NET_REQ,
+
+    .prcode = PRC_WORKING_KEY_EXCHANGE,
+
+    .feilds = isoFeildsRkiExchange,
+
+    .feildsCnt = ARRAY_COUNT(isoFeildsRkiExchange)};
+
+const TxnMgrCfg workingKeyExchangeTxnCfg = {.txnFlowCfg =
+                                                &workingKeyExchangeFlowCfg,
+                                            .onSuccess = NULL,
+                                            .onFailure = NULL};

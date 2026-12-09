@@ -3,6 +3,8 @@
 
 #include "oop.h"
 #include <stdint.h>
+#include <stddef.h>
+#include <string.h>
 
 OOP_CLASS(ByteArray) {
     uint8_t* data;
@@ -18,6 +20,7 @@ int8_t byteArrayDestroy(ByteArray* ba);
     memset(data_##name, 0, size);                                              \
     ByteArray name;                                                            \
     name.data     = data_##name;                                               \
+    name.len      = 0u;                                                        \
     name.capacity = size;
 
 #endif

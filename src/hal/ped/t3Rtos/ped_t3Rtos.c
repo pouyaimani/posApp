@@ -8,6 +8,7 @@
 #include "sdkLog.h"
 #include <sdkKey.h>
 #include <string.h>
+#include "sys/sys.h"
 
 #define KEY_INDEX_MASTER 0
 
@@ -19,6 +20,33 @@
 #define TDK_INDEX  5
 #define TMP_INDEX  6
 #define TMH_INDEX  7
+
+typedef struct {
+    SDK_PED_KEY_TYPE type;
+    uint8_t          index;
+} PedKeySlot;
+
+typedef struct {
+    PedKeyInfo       keyInfo;
+    PedKeyCheckValue checkValue;
+} PedKeyWriteContext;
+
+static bool resolveKeySlot(PedKeyRole_t role, PedKeySlot* slot);
+
+static void clearSensitiveMemory(void* data, size_t len) {
+
+    volatile uint8_t* p;
+
+    if (!data)
+        return;
+
+    p = (volatile uint8_t*)data;
+
+    while (len > 0u) {
+        *p++ = 0u;
+        --len;
+    }
+}
 
 /**
  * Convert application PED key type to SDK key index.
@@ -50,24 +78,365 @@ static int convertKeyIndex(PedKeyType_t key) {
     return keyIndex;
 }
 
-static bool resolveMacKeyIndex(PedKeyRole_t role, uint8_t* index) {
-    if (!index)
+static PedErr_t writeKey(const PedKeySlot* source,
+                         const PedKeySlot* destination, const uint8_t* key,
+                         size_t keyLen, const uint8_t* kcv, size_t kcvLen) {
+
+    PedKeyWriteContext* ctx;
+    PedErr_t            result;
+    int32_t             sdkResult;
+
+    if (!destination || !key || keyLen != PED_RKI_KEY_LEN) {
+
+        LOG_PED("PED[KEY] invalid arguments");
+        return PED_ERR_INPUT;
+    }
+
+    if ((!kcv && kcvLen != 0u) || (kcv && kcvLen != PED_KCV_LEN)) {
+
+        LOG_PED("PED[KEY] invalid KCV length");
+        return PED_ERR_INPUT;
+    }
+
+    if (source && source->type == destination->type &&
+        source->index == destination->index) {
+
+        LOG_PED("PED[KEY] source and destination overlap");
+        return PED_ERR_INPUT;
+    }
+
+    ctx = MEM_ALLOC(sizeof(*ctx));
+
+    if (!ctx) {
+
+        LOG_PED("PED[KEY] allocation failed");
+        return PED_ERR_INPUT;
+    }
+
+    memset(ctx, 0, sizeof(*ctx));
+
+    ctx->keyInfo.mKeyGroupIndex = 0u;
+
+    if (source) {
+
+        /*
+         * Wrapped key injection.
+         */
+        ctx->keyInfo.mSrcKeyType  = source->type;
+        ctx->keyInfo.mSrcKeyIndex = source->index;
+
+        ctx->checkValue.mCheckMode = PED_CHECK_MODE_DES;
+
+    } else {
+
+        /*
+         * Plaintext key injection.
+         */
+        ctx->keyInfo.mSrcKeyType  = 0;
+        ctx->keyInfo.mSrcKeyIndex = 0u;
+
+        ctx->checkValue.mCheckMode = PED_CHECK_MODE_PLAIN;
+    }
+
+    ctx->keyInfo.mDestKeyType  = destination->type;
+    ctx->keyInfo.mDestKeyIndex = destination->index;
+    ctx->keyInfo.mDestKeyLen   = (uint8_t)keyLen;
+
+    memcpy(ctx->keyInfo.mDestKey, key, keyLen);
+
+    if (kcv) {
+
+        ctx->checkValue.mCheckMode = PED_CHECK_MODE_DES;
+
+        ctx->checkValue.mCheckBufLen = (uint32_t)kcvLen;
+
+        memcpy(ctx->checkValue.mCheckBuf, kcv, kcvLen);
+    }
+
+    LOG_PED("PED[KEY] write srcType=%d srcIndex=%u "
+            "dstType=%d dstIndex=%u len=%lu kcvLen=%lu",
+            (int)ctx->keyInfo.mSrcKeyType, (unsigned)ctx->keyInfo.mSrcKeyIndex,
+            (int)ctx->keyInfo.mDestKeyType,
+            (unsigned)ctx->keyInfo.mDestKeyIndex, (unsigned long)keyLen,
+            (unsigned long)kcvLen);
+
+    sdkResult = sdkPedWriteKey(&ctx->keyInfo, &ctx->checkValue);
+
+    result = translateSdkErr(sdkResult);
+
+    clearSensitiveMemory(ctx, sizeof(*ctx));
+
+    MEM_FREE(ctx);
+
+    LOG_PED("PED[KEY] write completed sdk=%d rc=%d", (int)sdkResult,
+            (int)result);
+
+    return result;
+}
+
+static PedErr_t injectPlainKey(Ped* self, PedKeyRole_t destination,
+                               const uint8_t* key, size_t keyLen) {
+
+    PedKeySlot slot;
+
+    if (!self || !key || keyLen != PED_RKI_KEY_LEN) {
+
+        LOG_PED("PED[KEY] invalid plain key arguments");
+        return PED_ERR_INPUT;
+    }
+
+    /*
+     * Restrict plaintext imports to the RKI
+     * master and temporary data key roles.
+     */
+    switch (destination) {
+
+    case PED_KEY_ROLE_RKI_MASTER:
+    case PED_KEY_ROLE_RKI_STAGED_MASTER:
+    case PED_KEY_ROLE_RKI_TMP:
+    case PED_KEY_ROLE_RKI_TMH:
+        break;
+
+    default:
+
+        LOG_PED("PED[KEY] plain import rejected role=%d", (int)destination);
+
+        return PED_ERR_INPUT;
+    }
+
+    if (!resolveKeySlot(destination, &slot))
+        return PED_ERR_INPUT;
+
+    LOG_PED("PED[KEY] plain import role=%d", (int)destination);
+
+    return writeKey(NULL, &slot, key, keyLen, NULL, 0u);
+}
+
+static PedErr_t injectWrappedKey(Ped* self, PedKeyRole_t source,
+                                 PedKeyRole_t destination, const uint8_t* key,
+                                 size_t keyLen, const uint8_t* kcv,
+                                 size_t kcvLen) {
+
+    PedKeySlot srcSlot;
+    PedKeySlot dstSlot;
+
+    if (!self || !key || keyLen != PED_RKI_KEY_LEN) {
+
+        LOG_PED("PED[KEY] invalid wrapped key arguments");
+
+        return PED_ERR_INPUT;
+    }
+
+    if (!resolveKeySlot(source, &srcSlot) ||
+        !resolveKeySlot(destination, &dstSlot)) {
+
+        return PED_ERR_INPUT;
+    }
+
+    /*
+     * Only master keys may unwrap working keys.
+     */
+    if (srcSlot.type != PED_KEY_TDES_TMK) {
+
+        LOG_PED("PED[KEY] invalid source role=%d", (int)source);
+
+        return PED_ERR_INPUT;
+    }
+
+    /*
+     * Validate the destination key type.
+     */
+    switch (dstSlot.type) {
+
+    case PED_KEY_TDES_TPK:
+    case PED_KEY_TAK:
+    case PED_KEY_TDK:
+        break;
+
+    default:
+
+        LOG_PED("PED[KEY] invalid destination role=%d", (int)destination);
+
+        return PED_ERR_INPUT;
+    }
+
+    LOG_PED("PED[KEY] wrapped import source=%d "
+            "destination=%d",
+            (int)source, (int)destination);
+
+    return writeKey(&srcSlot, &dstSlot, key, keyLen, kcv, kcvLen);
+}
+
+static PedErr_t cryptDataForKey(Ped* self, PedKeyRole_t role,
+                                PedCryptMode_t mode, uint8_t* in, size_t inLen,
+                                uint8_t* out, size_t outSize) {
+
+    PedKeySlot               slot;
+    SDK_PED_ACCOUNT_ALG_MODE sdkMode;
+    PedAccountData*          accData;
+    PedErr_t                 result;
+    int32_t                  sdkResult;
+
+    LOG_PED("PED[CRYPT] begin role=%d mode=%d len=%lu", (int)role, (int)mode,
+            (unsigned long)inLen);
+
+    if (!self || !in || !out || inLen == 0u || inLen > 256u ||
+        inLen % PED_TDES_BLOCK_LEN != 0u || outSize < inLen) {
+
+        LOG_PED("PED[CRYPT] invalid arguments");
+        return PED_ERR_INPUT;
+    }
+
+    if (!resolveKeySlot(role, &slot))
+        return PED_ERR_INPUT;
+
+    /*
+     * Account encryption/decryption must use
+     * a data key, not a PIN or MAC key.
+     */
+    if (slot.type != PED_KEY_TDK) {
+
+        LOG_PED("PED[CRYPT] invalid key role=%d", (int)role);
+
+        return PED_ERR_INPUT;
+    }
+
+    switch (mode) {
+
+    case PED_CRYPT_ENCRYPT:
+
+        sdkMode = PED_ACCOUNTALG_TDES_ENC_ECB;
+        break;
+
+    case PED_CRYPT_DECRYPT:
+
+        sdkMode = PED_ACCOUNTALG_TDES_DEC_ECB;
+        break;
+
+    default:
+
+        LOG_PED("PED[CRYPT] unsupported mode=%d", (int)mode);
+
+        return PED_ERR_INPUT;
+    }
+
+    accData = MEM_ALLOC(sizeof(*accData));
+
+    if (!accData) {
+
+        LOG_PED("PED[CRYPT] allocation failed");
+
+        return PED_ERR_INPUT;
+    }
+
+    memset(accData, 0, sizeof(*accData));
+
+    result = PED_ERR_INPUT;
+
+    sdkResult = sdkPedEncryptAccountData(0, slot.type, slot.index, sdkMode, 0,
+                                         0, in, (uint32_t)inLen, accData);
+
+    if (sdkResult != SDK_PED_OK) {
+
+        LOG_PED("PED[CRYPT] SDK failed rc=%d", (int)sdkResult);
+
+        result = translateSdkErr(sdkResult);
+
+        goto cleanup;
+    }
+
+    /*
+     * SDK output length is signed.
+     * Reject negative and unexpected lengths.
+     */
+    if (accData->mAccountDataLen <= 0 ||
+        (size_t)accData->mAccountDataLen != inLen ||
+        (size_t)accData->mAccountDataLen > sizeof(accData->mAccountBlockData)) {
+
+        LOG_PED("PED[CRYPT] invalid SDK output len=%d",
+                (int)accData->mAccountDataLen);
+
+        goto cleanup;
+    }
+
+    memcpy(out, accData->mAccountBlockData, inLen);
+
+    result = PED_ERR_OK;
+
+cleanup:
+
+    clearSensitiveMemory(accData, sizeof(*accData));
+
+    MEM_FREE(accData);
+
+    LOG_PED("PED[CRYPT] completed role=%d rc=%d", (int)role, (int)result);
+
+    return result;
+}
+
+static bool resolveKeySlot(PedKeyRole_t role, PedKeySlot* slot) {
+
+    if (!slot) {
+        LOG_PED("PED[KEY] missing slot output");
         return false;
+    }
 
     switch (role) {
 
+    case PED_KEY_ROLE_MASTER:
+        slot->type  = PED_KEY_TDES_TMK;
+        slot->index = TMK_INDEX;
+        break;
+
+    case PED_KEY_ROLE_PIN:
+        slot->type  = PED_KEY_TDES_TPK;
+        slot->index = TPK_INDEX;
+        break;
+
+    case PED_KEY_ROLE_DATA:
+        slot->type  = PED_KEY_TDK;
+        slot->index = TDK_INDEX;
+        break;
+
     case PED_KEY_ROLE_MAC:
-        *index = TAK_INDEX;
-        return true;
+        slot->type  = PED_KEY_TAK;
+        slot->index = TAK_INDEX;
+        break;
 
-        /*
-         * RKI roles will be enabled after the secure
-         * key-slot allocation has been finalized.
-         */
+    case PED_KEY_ROLE_RKI_SHARED_MAC:
+    case PED_KEY_ROLE_RKI_NMPK:
+        slot->type  = PED_KEY_TAK;
+        slot->index = LTAK_INDEX;
+        break;
 
+    case PED_KEY_ROLE_RKI_MASTER:
+        slot->type  = PED_KEY_TDES_TMK;
+        slot->index = TK_INDEX;
+        break;
+
+    case PED_KEY_ROLE_RKI_TMP:
+        slot->type  = PED_KEY_TDK;
+        slot->index = TMP_INDEX;
+        break;
+
+    case PED_KEY_ROLE_RKI_TMH:
+        slot->type  = PED_KEY_TDK;
+        slot->index = TMH_INDEX;
+        break;
+
+    case PED_KEY_ROLE_RKI_STAGED_NMPK:
+    case PED_KEY_ROLE_RKI_STAGED_MASTER:
     default:
+
+        LOG_PED("PED[KEY] unsupported role=%d", (int)role);
+
         return false;
     }
+
+    LOG_PED("PED[KEY] role=%d type=%d index=%u", (int)role, (int)slot->type,
+            (unsigned)slot->index);
+
+    return true;
 }
 
 /**
@@ -459,18 +828,42 @@ static PedKeyEv_t poll(Ped* self) {
 static PedErr_t getMacForKey(Ped* self, PedKeyRole_t role,
                              PedMacAlg_t algorithm, const uint8_t* in,
                              size_t inLen, uint8_t* out, size_t outSize) {
+
+    PedKeySlot       slot;
+    SDK_PED_MAC_MODE mode;
+    PedMacData*      macData;
+    PedErr_t         result;
+    int32_t          sdkResult;
+
+    LOG_PED("PED[MAC] begin role=%d alg=%d len=%lu", (int)role, (int)algorithm,
+            (unsigned long)inLen);
+
     if (!self || !in || !out || inLen == 0u || inLen > UINT32_MAX ||
         outSize < PED_MAC_LEN) {
+
+        LOG_PED("PED[MAC] invalid arguments");
+        return PED_ERR_INPUT;
+    }
+
+    /*
+     * Resolve the logical key role.
+     */
+    if (!resolveKeySlot(role, &slot)) {
+
+        LOG_PED("PED[MAC] unsupported key role=%d", (int)role);
 
         return PED_ERR_INPUT;
     }
 
-    uint8_t keyIndex;
+    /*
+     * Only MAC keys may be used here.
+     */
+    if (slot.type != PED_KEY_TAK) {
 
-    if (!resolveMacKeyIndex(role, &keyIndex))
+        LOG_PED("PED[MAC] invalid key type=%d", (int)slot.type);
+
         return PED_ERR_INPUT;
-
-    SDK_PED_MAC_MODE mode;
+    }
 
     switch (algorithm) {
 
@@ -483,23 +876,63 @@ static PedErr_t getMacForKey(Ped* self, PedKeyRole_t role,
         break;
 
     default:
+
+        LOG_PED("PED[MAC] unsupported algorithm=%d", (int)algorithm);
+
         return PED_ERR_INPUT;
     }
 
-    PedMacData macData = {0};
+    /*
+     * Allocate temporary SDK output structure.
+     */
+    macData = MEM_ALLOC(sizeof(*macData));
 
-    int32_t result = sdkPedGetMac(0, PED_KEY_TAK, keyIndex, mode, 0, 0, in,
-                                  (uint32_t)inLen, &macData);
+    if (!macData) {
 
-    if (result != SDK_PED_OK)
-        return translateSdkErr(result);
+        LOG_PED("PED[MAC] allocation failed");
 
-    if (macData.mMacDataLen != PED_MAC_LEN)
         return PED_ERR_INPUT;
+    }
 
-    memcpy(out, macData.mMacBlockData, PED_MAC_LEN);
+    memset(macData, 0, sizeof(*macData));
 
-    return PED_ERR_OK;
+    result = PED_ERR_INPUT;
+
+    /*
+     * Generate MAC inside PED.
+     */
+    sdkResult = sdkPedGetMac(0, slot.type, slot.index, mode, 0, 0, in,
+                             (uint32_t)inLen, macData);
+
+    if (sdkResult != SDK_PED_OK) {
+
+        LOG_PED("PED[MAC] SDK failed rc=%d", (int)sdkResult);
+
+        result = translateSdkErr(sdkResult);
+
+        goto cleanup;
+    }
+
+    if (macData->mMacDataLen != PED_MAC_LEN) {
+
+        LOG_PED("PED[MAC] invalid output length=%d", (int)macData->mMacDataLen);
+
+        goto cleanup;
+    }
+
+    memcpy(out, macData->mMacBlockData, PED_MAC_LEN);
+
+    result = PED_ERR_OK;
+
+cleanup:
+
+    clearSensitiveMemory(macData, sizeof(*macData));
+
+    MEM_FREE(macData);
+
+    LOG_PED("PED[MAC] completed role=%d rc=%d", (int)role, (int)result);
+
+    return result;
 }
 
 /**
@@ -548,6 +981,9 @@ OOP_CTOR(PedT3Rtos) {
     self->base.vtable.getKcv             = getKcv;
     self->base.vtable.encryptAccountData = encryptAccountData;
     self->base.vtable.getMacForKey       = getMacForKey;
+    self->base.vtable.injectPlainKey     = injectPlainKey;
+    self->base.vtable.injectWrappedKey   = injectWrappedKey;
+    self->base.vtable.cryptDataForKey    = cryptDataForKey;
 
     LOG_PED("PED: PedT3Rtos constructor: completed");
 }

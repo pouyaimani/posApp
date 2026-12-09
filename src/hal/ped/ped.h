@@ -10,6 +10,12 @@
 #define PIN_MIN_LEN            4
 #define PED_PIN_ENTRY_TIME_OUT SECS(10)
 
+typedef enum { PED_CRYPT_ENCRYPT = 0, PED_CRYPT_DECRYPT } PedCryptMode_t;
+
+#define PED_TDES_BLOCK_LEN 8u
+#define PED_RKI_KEY_LEN    16u
+#define PED_KCV_LEN        4u
+
 typedef enum PedKeyType_t {
     PED_KEY_MASTER,
     PED_KEY_PIN,
@@ -40,6 +46,10 @@ typedef enum {
     PED_KEY_ROLE_RKI_MASTER,
     PED_KEY_ROLE_RKI_STAGED_MASTER,
 
+    /* Temporary RKI data keys */
+    PED_KEY_ROLE_RKI_TMP,
+    PED_KEY_ROLE_RKI_TMH
+
 } PedKeyRole_t;
 
 typedef enum { PED_MAC_ALG_X99 = 0, PED_MAC_ALG_X919 } PedMacAlg_t;
@@ -63,6 +73,16 @@ OOP_VTABLE(Ped) {
     OOP_IMETHOD(PedErr_t, Ped, getMacForKey, PedKeyRole_t role,
                 PedMacAlg_t algorithm, const uint8_t* in, size_t inLen,
                 uint8_t* out, size_t outSize);
+    OOP_IMETHOD(PedErr_t, Ped, injectPlainKey, PedKeyRole_t destination,
+                const uint8_t* key, size_t keyLen);
+
+    OOP_IMETHOD(PedErr_t, Ped, injectWrappedKey, PedKeyRole_t source,
+                PedKeyRole_t destination, const uint8_t* key, size_t keyLen,
+                const uint8_t* kcv, size_t kcvLen);
+
+    OOP_IMETHOD(PedErr_t, Ped, cryptDataForKey, PedKeyRole_t role,
+                PedCryptMode_t mode, uint8_t* in, size_t inLen, uint8_t* out,
+                size_t outSize);
 };
 
 OOP_CLASS(Ped) {

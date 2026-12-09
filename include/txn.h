@@ -8,6 +8,8 @@
 
 #define RESP_CODE_SUCESS 0
 
+#define RESP_CODE_NONE ((uint16_t)0xFFFFu)
+
 #define KAHROBA_RESP_PIN_REQUIRED 76
 
 /**********************************************************/
@@ -92,6 +94,9 @@ typedef enum {
     PRC_BILL_PAYMENT = 170000,
     PRC_VOUCHER      = 180000,
     PRC_TOPUP        = 220000,
+
+    PRC_MASTER_KEY_INJECTION = 600000,
+    PRC_WORKING_KEY_EXCHANGE = 610000,
 
     PRC_SETTLE  = -1,
     PRC_REVERSE = -1,

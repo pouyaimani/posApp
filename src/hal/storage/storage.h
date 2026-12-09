@@ -66,6 +66,9 @@ typedef struct {
                const char* addr);
     OOP_METHOD(Error_t, reset, const DataDescriptor* dsc, size_t itemsCount,
                const char* addr);
+
+    OOP_METHOD(Error_t, loadRecord, const DataDescriptor* dsc,
+               const char* addr);
 } Storage;
 
 Storage* storage(void);

@@ -176,9 +176,11 @@ void onPoweroff(int idx, void* userData);
 
 static void poweroff() { onPoweroff(0, NULL); }
 
+Error_t pendingReset(void);
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
-    {KEY_1, NULL},
+    {KEY_1, pendingReset},
     {KEY_2, NULL},
     {KEY_3, NULL},
     {KEY_4, handleMute},

@@ -191,4 +191,16 @@
 #define DEFAULT_SERVER_PORT STRINGIFY(PSP_CFG_PRIMARY_PORT)
 #endif
 
+#if PSP_SELECTED == PSP_PNA
+
+/* Existing PNA configuration ... */
+
+#define PSP_CFG_SUPPORT_RKI 1
+
+#elif PSP_SELECTED == PSP_OTHER
+
+/* Other PSP configuration ... */
+
+#endif
+
 #endif /* PSPCFG_H_ */

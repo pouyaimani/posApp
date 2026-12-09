@@ -33,6 +33,8 @@
 #include "infoMgr/infoMgr.h"
 #include "txnDef.h"
 
+#include "ped/pedKeySet.h"
+
 /* True only while the manager is waiting for recovery completion. */
 extern bool recoveryActive;
 
@@ -73,6 +75,8 @@ static TxnData       settlementData;
 static bool     settlementActive;
 static uint64_t settlementOperationId;
 
+static void* reservedOwner = NULL;
+
 /* All manager entry points and provider callbacks must be serialized.
  * Provider cancellation and stale-event filtering remain provider contracts.
  * See TODO comments before enabling the unimplemented transaction steps.
@@ -86,9 +90,11 @@ static void executeStep(void);
 void        settleDone(TxnFlow* flow, const TxnFlowStatus* status);
 void        reverseDone(TxnFlow* flow, const TxnFlowStatus* status);
 
-void enterAmount(void);
+void enterAmount(int idx, void* userData);
+void enterTxnAmount(void);
 void enterBillId(void);
 void enterPaymentId(void);
+void enterOtp(void);
 void selectOperator(void);
 void enterChargeAmount(void);
 void enterPhone(void);
@@ -97,6 +103,8 @@ void checkPending(void);
 void communication(void);
 void getNfcData(void);
 void captureMagData();
+
+void prepareRki(void);
 
 void onInputComplete(InputResult result, void* userData);
 void onInputTimeout(InputResult result, void* userData);
@@ -186,6 +194,20 @@ static bool isCommunicationStep(const TxnMgr* mgr) {
     return mgr && mgr->active && mgr->stepStarted &&
            (mgr->step == TXN_STEP_COMMUNICATION ||
             mgr->step == TXN_STEP_COMMUNICATION_PIN);
+}
+
+static bool requiresReadyKeySet(TxnType type) {
+
+    switch (type) {
+
+    case TXN_MASTER_KEY_INJECTION:
+    case TXN_MASTER_KEY_CONFIRMATION:
+    case TXN_WORKING_KEY_EXCHANGE:
+        return false;
+
+    default:
+        return true;
+    }
 }
 
 /******************************************************************
@@ -760,7 +782,7 @@ typedef struct {
 } ManagerStepEntry;
 
 static const ManagerStepEntry stepMap[] = {
-    {TXN_STEP_AMOUNT, enterAmount, true},
+    {TXN_STEP_AMOUNT, enterTxnAmount, true},
     {TXN_STEP_BILL_ID, enterBillId, true},
     {TXN_STEP_PAYMENT_ID, enterPaymentId, true},
     {TXN_STEP_OPERATOR, selectOperator, true},
@@ -774,6 +796,8 @@ static const ManagerStepEntry stepMap[] = {
     {TXN_STEP_MAG, captureMagData, true},
     {TXN_STEP_HOST_PIN, enterHostPin, true},
     {TXN_STEP_COMMUNICATION_PIN, communicationWithPin, true},
+    {TXN_STEP_OTP, enterOtp, true},
+    {TXN_STEP_RKI_PREPARE, prepareRki, true},
 };
 
 /* Find and execute the handler for the requested logical step. */
@@ -865,6 +889,60 @@ static bool rejectRun(InfoDone done, TxnMgrError err) {
     return false;
 }
 
+static bool isManagerIdle(void) {
+    TxnMgr* mgr = txnMgr();
+
+    if (mgr->active || recoveryActive || settlementActive) {
+        return false;
+    }
+
+    if (!mgr->flow || mgr->flow->tx || mgr->flow->stage != TXN_STAGE_IDLE) {
+        return false;
+    }
+
+    if (recoveryFlow.tx || recoveryFlow.stage != TXN_STAGE_IDLE) {
+        return false;
+    }
+
+    if (settlementFlow.tx || settlementFlow.stage != TXN_STAGE_IDLE) {
+        return false;
+    }
+
+    return true;
+}
+
+bool txnMgrReserve(void* owner) {
+    if (!owner || reservedOwner || !isManagerIdle()) {
+        return false;
+    }
+
+    reservedOwner = owner;
+
+    LOG_TXN("TxnMgr: reserved for session");
+
+    return true;
+}
+
+bool txnMgrRelease(void* owner) {
+    TxnMgr* mgr = txnMgr();
+
+    if (!owner || reservedOwner != owner || !isManagerIdle()) {
+        return false;
+    }
+
+    if (mgr->userData == owner)
+        mgr->userData = NULL;
+
+    if (mgr->flow->userData == owner)
+        mgr->flow->userData = NULL;
+
+    reservedOwner = NULL;
+
+    LOG_TXN("TxnMgr: session reservation released");
+
+    return true;
+}
+
 /*
  * Reset the manager to its initial idle condition.
  *
@@ -878,6 +956,11 @@ static bool rejectRun(InfoDone done, TxnMgrError err) {
  * - operationId, which must not be reused
  */
 static bool reset(void) {
+    if (reservedOwner) {
+        LOG_TXN("TxnMgr: reset rejected; session reserved");
+        return false;
+    }
+
     TxnMgr* mgr = &__txnMgr;
 
     if (mgr->active || recoveryActive) {
@@ -938,7 +1021,13 @@ static bool reset(void) {
  *
  * When several conditions are invalid, the first check wins.
  */
-static bool run(TxnMgrCfg* cfg, InfoDone done) {
+static bool runInternal(const TxnMgrCfg* cfg, InfoDone done, void* owner) {
+
+    if (reservedOwner != owner) {
+        LOG_TXN("TxnMgr: reserved by another session");
+
+        return rejectRun(done, TXN_MGR_ERR_SESSION_RESERVED);
+    }
     LOG_TXN("TxnMgr: run requested. done cb address = %p", done);
     TxnMgr* mgr = &__txnMgr;
 
@@ -950,6 +1039,20 @@ static bool run(TxnMgrCfg* cfg, InfoDone done) {
     if (!cfg->txnFlowCfg) {
         LOG_TXN("TxnMgr: run rejection reason: TXN_MGR_ERR_NULL_FLOW_CONFIG");
         return rejectRun(done, TXN_MGR_ERR_NULL_FLOW_CONFIG);
+    }
+
+    if (requiresReadyKeySet(cfg->txnFlowCfg->type) && !pedKeySetIsReady()) {
+
+        LOG_TXN("TxnMgr: run rejected; key set not ready");
+
+        return rejectRun(done, TXN_MGR_ERR_KEYSET_NOT_READY);
+    }
+
+    if (!owner && (cfg->txnFlowCfg->type == TXN_MASTER_KEY_INJECTION ||
+                   cfg->txnFlowCfg->type == TXN_MASTER_KEY_CONFIRMATION ||
+                   cfg->txnFlowCfg->type == TXN_WORKING_KEY_EXCHANGE)) {
+
+        return rejectRun(done, TXN_MGR_ERR_SESSION_RESERVED);
     }
 
     /*
@@ -1081,6 +1184,7 @@ static bool run(TxnMgrCfg* cfg, InfoDone done) {
     mgr->config            = requested;
     mgr->done              = done;
     mgr->data.core.txnType = operationCfg.type;
+    mgr->userData          = owner;
 
     mgr->steps       = def->steps;
     mgr->stepCount   = def->stepCount;
@@ -1105,6 +1209,17 @@ static bool run(TxnMgrCfg* cfg, InfoDone done) {
     return true;
 }
 
+static bool run(const TxnMgrCfg* cfg, InfoDone done) {
+    return runInternal(cfg, done, NULL);
+}
+
+bool txnMgrRunReserved(const TxnMgrCfg* cfg, void* owner) {
+    if (!owner || reservedOwner != owner)
+        return false;
+
+    return runInternal(cfg, NULL, owner);
+}
+
 static bool rejectPendingRun(TxnPendingDone done, void* userData,
                              TxnMgrError err) {
     LOG_TXN("TxnMgr: standalone recovery rejected; error=%d", (int)err);
@@ -1124,6 +1239,18 @@ static bool rejectPendingRun(TxnPendingDone done, void* userData,
 }
 
 static bool runPending(TxnPendingDone done, void* userData) {
+
+    if (!pedKeySetIsReady()) {
+
+        LOG_TXN("TxnMgr: pending recovery rejected; "
+                "key set not ready");
+
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_KEYSET_NOT_READY);
+    }
+
+    if (reservedOwner) {
+        return rejectPendingRun(done, userData, TXN_MGR_ERR_SESSION_RESERVED);
+    }
     TxnMgr* mgr = &__txnMgr;
 
     if (recoveryActive) {
@@ -1287,6 +1414,11 @@ static bool next(void) {
  * Recovery and communication require a separate retry policy.
  */
 static bool retry(void) {
+    if (reservedOwner) {
+        LOG_TXN("TxnMgr: reserved transaction cannot rewind");
+        return false;
+    }
+
     TxnMgr* mgr = &__txnMgr;
 
     if (!mgr->active || !mgr->stepStarted) {
@@ -1328,6 +1460,11 @@ static bool retry(void) {
  * Do not use this to rewind pending recovery or communication.
  */
 static bool previous(void) {
+    if (reservedOwner) {
+        LOG_TXN("TxnMgr: reserved transaction cannot rewind");
+        return false;
+    }
+
     TxnMgr* mgr = &__txnMgr;
 
     if (!mgr->active || !mgr->stepStarted) {

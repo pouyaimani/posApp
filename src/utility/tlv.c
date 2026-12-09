@@ -49,7 +49,7 @@ static TlvError_t encode(uint8_t* out, uint16_t outSize, const uint8_t* tag,
 
     // --- VALUE ---
     if (valueLen > 0) {
-        if (offset + valueLen > outSize)
+        if (offset > outSize || valueLen > outSize - offset)
             return TLV_ERR_BUFFER_TOO_SMALL;
 
         memcpy(out + offset, value, valueLen);
@@ -129,7 +129,17 @@ OOP_CTOR(TLV) {
     self->encode = encode;
 }
 
-TLV* tlv() {
-    CALL_ONCE(__tlv = MEM_ALLOC(sizeof(__tlv)); OOP_CALL_CTOR(TLV, __tlv););
+TLV* tlv(void) {
+    if (!__tlv) {
+        __tlv = MEM_ALLOC(sizeof(*__tlv));
+
+        if (!__tlv) {
+            LOG_ERROR("TLV: allocation failed");
+            return NULL;
+        }
+
+        OOP_CALL_CTOR(TLV, __tlv);
+    }
+
     return __tlv;
 }

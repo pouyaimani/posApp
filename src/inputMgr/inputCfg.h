@@ -8,11 +8,13 @@ typedef enum {
     INPUT_RES_FINISHED,
     INPUT_RES_CANCELED,
     INPUT_RES_PROCESSING,
-    INPUT_NO_ACTION
-
+    INPUT_NO_ACTION,
+    INPUT_RES_FAILED
 } InputResult;
 
 typedef void (*InPutComplete)(InputResult result, void* operationContext);
+
+typedef Error_t (*InputConsumer)(const char* input, size_t len, void* context);
 
 typedef enum {
     INPUT_TYPE_KEYPAD,
@@ -27,6 +29,7 @@ typedef enum {
     INMD_ENTER_TIME,
     INMD_ENTER_DATE,
     INMD_ENTER_IP,
+    INMD_ENTER_OTP,
     INMD_ALL
 } InputMode;
 
@@ -42,6 +45,7 @@ typedef struct {
     void*         cbData;
     char*         statusBarTitle;
     bool          maskAlphaB;
+    InputConsumer consume;
 } InputCfg;
 
 #endif

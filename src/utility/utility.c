@@ -190,7 +190,8 @@ void leftPadZero(const char* src, char* dst, size_t dstSize, int width) {
  */
 void prependZerosInt(uint64_t number, int totalWidth, char* output,
                      size_t outputSize) {
-    snprintf(output, outputSize, "%0*d", totalWidth, number);
+
+    prependZerosUInt64(number, totalWidth, output, outputSize);
 }
 
 /**

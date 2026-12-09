@@ -232,7 +232,24 @@ static InputResult handleKeypadEv(InputEvent* ev, InputCfg cfg) {
         return INPUT_RES_CANCELED;
     }
     if (ev->keypad.key == KEY_ENTER) {
-        LOG_INPMGR("inputKeypad.handleKeypadEv: finished by ENTER");
+
+        if (cfg.mode == INMD_ENTER_OTP) {
+
+            size_t len;
+
+            len = boundedTextLength(input, sizeof(keypadCtrl.input));
+
+            if (len < cfg.minLen || len > cfg.maxLen ||
+                len >= sizeof(keypadCtrl.input)) {
+
+                LOG_WARN("Input: invalid OTP length");
+
+                return INPUT_RES_PROCESSING;
+            }
+        }
+
+        LOG_TRACE("Input: finished by ENTER");
+
         return INPUT_RES_FINISHED;
     }
 
@@ -393,6 +410,7 @@ static const KeypadHandler keypadHandlers[] = {
     {.mode = INMD_ENTER_TIME, .handle = handleTime},
     {.mode = INMD_ENTER_DATE, .handle = handleDate},
     {.mode = INMD_ENTER_IP, .handle = handleIp},
+    {.mode = INMD_ENTER_OTP, .handle = handlePin},
 };
 
 static const InputProvider keypadProvider = {

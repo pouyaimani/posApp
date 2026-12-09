@@ -8,10 +8,12 @@
 
 Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* feild, uint16_t feildsCnt,
                  TxnData* txn, ByteArray* buf, void* userData);
-RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf);
+Error_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf,
+                 void* userData);
 
-typedef int8_t (*TxnIsoBuilder)(TxnData* txn, ByteArray*);
-typedef int8_t (*TxnIsoParser)(TxnData* txn, ByteArray*);
+typedef Error_t (*TxnIsoBuilder)(TxnData* txn, ByteArray* buf, void* userData);
+
+typedef Error_t (*TxnIsoParser)(TxnData* txn, ByteArray* buf, void* userData);
 
 typedef struct {
     Mti_t         mti;

@@ -19,6 +19,13 @@
 #define ISO_MAX_FIELD_SIZE 256
 #define ISO_MAX_BUFFER     1024
 
+#define ISO_LENGTH_HEADER_LEN 2u
+#define ISO_TPDU_LEN          5u
+
+#define ISO_FRAME_HEADER_LEN (ISO_LENGTH_HEADER_LEN + ISO_TPDU_LEN)
+
+#define ISO_MAX_RX_PAYLOAD 2048u
+
 #if MSG_STANDARD == ISO8583
 
 /* ===== Primary Bitmap Fields ===== */
@@ -213,13 +220,13 @@ OOP_CLASS(Iso8583) {
     OOP_METHOD(IsoStatus_t, setStr, uint16_t field, const void* data);
 
     OOP_METHOD(IsoStatus_t, getBin, uint16_t field, void* out, size_t* len);
-    OOP_METHOD(IsoStatus_t, getStr, uint16_t field, void* out);
+    OOP_METHOD(IsoStatus_t, getStr, uint16_t field, void* out, size_t outSize);
 
     OOP_METHOD(IsoStatus_t, pack, const uint8_t* data, size_t* outlen);
     OOP_METHOD(IsoStatus_t, parse, const uint8_t* data, size_t len);
-    OOP_METHOD(IsoStatus_t, addHeader, uint8_t* buffer,
+    OOP_METHOD(IsoStatus_t, addHeader, uint8_t* buffer, size_t capacity,
                const uint8_t* packedData, size_t* packedLen,
-               IsoHeaderData_t* hd);
+               const IsoHeaderData_t* hd);
 
     /* state */
     char mti[5];
@@ -230,15 +237,15 @@ OOP_CLASS(Iso8583) {
 
 Iso8583* iso8583();
 
-#define ISO_RESET()                   iso8583()->reset()
-#define ISO_SET_MTI(MTI)              iso8583()->setMTI(MTI)
-#define ISO_GET_MTI(MTI)              iso8583()->getMTI(MTI)
-#define ISO_SET_STR(FIELD, DATA)      iso8583()->setStr(FIELD, DATA)
-#define ISO_SET_BIN(FIELD, DATA, LEN) iso8583()->setBin(FIELD, DATA, LEN)
-#define ISO_GET_STR(FIELD, DATA)      iso8583()->getStr(FIELD, DATA)
-#define ISO_GET_BIN(FIELD, DATA, LEN) iso8583()->getBin(FIELD, DATA, LEN)
-#define ISO_PACK()                    iso8583()->pack()
-#define ISO_PARSE(DATA, LEN)          iso8583()->parse(DATA, LEN)
+#define ISO_RESET()                    iso8583()->reset()
+#define ISO_SET_MTI(MTI)               iso8583()->setMTI(MTI)
+#define ISO_GET_MTI(MTI)               iso8583()->getMTI(MTI)
+#define ISO_SET_STR(FIELD, DATA)       iso8583()->setStr(FIELD, DATA)
+#define ISO_SET_BIN(FIELD, DATA, LEN)  iso8583()->setBin(FIELD, DATA, LEN)
+#define ISO_GET_STR(FIELD, DATA, SIZE) iso8583()->getStr(FIELD, DATA, SIZE)
+#define ISO_GET_BIN(FIELD, DATA, LEN)  iso8583()->getBin(FIELD, DATA, LEN)
+#define ISO_PACK()                     iso8583()->pack()
+#define ISO_PARSE(DATA, LEN)           iso8583()->parse(DATA, LEN)
 
 #endif
 

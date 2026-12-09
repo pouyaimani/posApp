@@ -47,10 +47,16 @@ typedef struct {
 
     TxnFlowStage stage;
 
+    /*
+     * TXN_FLOW_SUCCESS:
+     *     Valid host response code.
+     *
+     * TXN_FLOW_FAILED / TXN_FLOW_TIMEOUT:
+     *     Local error or transport-specific code.
+     */
     int code;
 
 } TxnFlowStatus;
-
 /* ================= Callbacks ================= */
 
 typedef int (*TxnBuildFn)(TxnFlow* flow, ByteArray* ba);

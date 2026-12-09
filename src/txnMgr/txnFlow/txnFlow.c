@@ -225,15 +225,71 @@ static int8_t onSent(NthTransaction* tx, void* ctx) {
 }
 
 static int8_t onReceive(NthTransaction* tx, void* ctx) {
-    RETURN_VALUE_IF_NULL(tx, ;, false);
-    LOG_TXN("Txn flow: on Receive ...");
 
-    TxnFlow* flow = ctx;
-    flow->stage   = TXN_STAGE_PARSING;
-    int rc        = flow->cfg->parse(flow, &tx->rxBuffer);
-    LOG_TXN("Txn flow: respcode = %d", flow->data->core.respCode);
-    complete(flow, rc == ERR_NOK ? TXN_FLOW_FAILED : TXN_FLOW_SUCCESS, rc);
-    return 0;
+    TxnFlow* flow;
+    int      rc;
+    int      respCode;
+
+    flow = (TxnFlow*)ctx;
+
+    if (!tx || !flow || !flow->cfg || !flow->data || !flow->cfg->parse) {
+
+        LOG_TXN("TxnFlow: invalid receive context");
+
+        return ERR_NOK;
+    }
+
+    if (flow->tx != tx || flow->stage != TXN_STAGE_RECEIVING) {
+
+        LOG_TXN("TxnFlow: stale receive callback");
+
+        return ERR_NOK;
+    }
+
+    flow->stage = TXN_STAGE_PARSING;
+
+    flow->data->core.respCode = RESP_CODE_NONE;
+
+    LOG_TXN("TxnFlow: parsing response");
+
+    rc = flow->cfg->parse(flow, &tx->rxBuffer);
+
+    /*
+     * Any local parser error terminates the flow.
+     */
+    if (rc != ERR_OK) {
+
+        LOG_TXN("TxnFlow: parser failed rc=%d", rc);
+
+        flow->data->core.respCode = RESP_CODE_NONE;
+
+        complete(flow, TXN_FLOW_FAILED, rc);
+
+        return ERR_OK;
+    }
+
+    /*
+     * Successful parser must provide a valid
+     * two-digit host response code.
+     */
+    if (flow->data->core.respCode > 99u) {
+
+        LOG_TXN("TxnFlow: response code unavailable");
+
+        flow->data->core.respCode = RESP_CODE_NONE;
+
+        complete(flow, TXN_FLOW_FAILED, ERR_NOK);
+
+        return ERR_OK;
+    }
+
+    respCode = (int)flow->data->core.respCode;
+
+    LOG_TXN("TxnFlow: host response=%02d", respCode);
+
+    complete(flow, TXN_FLOW_SUCCESS, respCode);
+
+    return ERR_OK;
 }
 
 static int8_t onFailure(NthTransaction* tx, void* ctx) {

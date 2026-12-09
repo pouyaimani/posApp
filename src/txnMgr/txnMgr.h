@@ -30,7 +30,7 @@ typedef enum {
     TXN_STEP_OTP,
     TXN_STEP_RKI_PREPARE,
     TXN_STEP_RKI_PROCESS,
-    TXN_STEP_CONFIRMATION,
+    TXN_STEP_RKI_CONFIRM,
     TXN_STEP_RKI_COMMIT,
 } TxnMgrStep;
 
@@ -94,7 +94,11 @@ typedef enum {
     TXN_MGR_ERR_UNSUPPORTED_TRANSACTION,
     TXN_MGR_ERR_EMPTY_SEQUENCE,
     TXN_MGR_ERR_BEFORE_SEND_CONFLICT,
-    TXN_MGR_ERR_PENDING_STEP_REQUIRED
+    TXN_MGR_ERR_PENDING_STEP_REQUIRED,
+    TXN_MGR_ERR_SESSION_RESERVED,
+    TXN_MGR_ERR_KEYSET_NOT_READY,
+    TXN_MGR_ERR_RKI_STATE,
+    TXN_MGR_ERR_RKI_PREPARE
 
 } TxnMgrError;
 
@@ -210,7 +214,7 @@ OOP_CLASS(TxnMgr) {
     /* True when host requests online PIN authentication. */
     bool hostPinRequired;
 
-    bool (*run)(TxnMgrCfg* cfg, InfoDone done);
+    bool (*run)(const TxnMgrCfg* cfg, InfoDone done);
 
     bool (*handlePended)(TxnPendingDone done, void* userData);
 
@@ -265,5 +269,11 @@ void txnResultHandle(TxnResultHandle handle);
  * Applications must call txnMgr()->runPending(), not this entry point.
  */
 bool txnPendingStart(TxnPendingDone done, void* userData);
+
+bool txnMgrReserve(void* owner);
+
+bool txnMgrRelease(void* owner);
+
+bool txnMgrRunReserved(const TxnMgrCfg* cfg, void* owner);
 
 #endif

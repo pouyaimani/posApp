@@ -21,6 +21,7 @@
 #include "ped/ped.h"
 #include "txnMgr/txnMgr.h"
 #include "txnMgr/txnDef.h"
+#include "rki/rkiSession.h"
 
 static enum {
     ITEM_MAIN = 0,
@@ -200,6 +201,31 @@ static void networkSettings() {
                        .userData  = NULL,
                        .ownsMenu  = true,
                    });
+}
+
+static void onRkiDone(const RkiSessionReport* report) {
+
+    if (!report)
+        return;
+
+    if (report->error == RKI_SESSION_ERR_NONE) {
+        LOG_DEBUG("RKI completed successfully");
+
+        /* Show success message. */
+
+    } else {
+        LOG_ERROR("RKI failed: txn=%d step=%d error=%d code=%d",
+                  (int)report->txnType, (int)report->step, (int)report->error,
+                  report->code);
+
+        /* Show failure message. */
+    }
+}
+
+void startRki(void) {
+    if (!rkiSessionStart(onRkiDone)) {
+        LOG_ERROR("RKI session rejected");
+    }
 }
 
 int8_t injectOffline() {

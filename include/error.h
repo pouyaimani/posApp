@@ -298,6 +298,7 @@ typedef enum PrinterErr_t {
     PRNT_ERR_INPUT,
     PRNT_ERR_OVER_HEAT,
     PRNT_ERR_NO_PAPER,
+    PRNT_ERR_BUSY,
     PRNT_ERR_TIME_OUT
 } PrinterErr_t;
 

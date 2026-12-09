@@ -90,6 +90,29 @@ static void copyText(char* dst, size_t capacity, const char* src,
     LOG_INPMGR("inputMgr.copyText: completed (text redacted)");
 }
 
+static void clearOtpInput(InputController* ctrl) {
+
+    volatile char* p;
+    size_t         i;
+
+    if (!ctrl)
+        return;
+
+    p = ctrl->input;
+
+    for (i = 0u; i < sizeof(ctrl->input); ++i)
+        p[i] = 0;
+
+    p = ctrl->finput;
+
+    for (i = 0u; i < sizeof(ctrl->finput); ++i)
+        p[i] = 0;
+
+    LV_SET_TEXT(inputBox.textBox, "");
+
+    LOG_INPMGR("InputMgr: OTP buffers cleared");
+}
+
 /** Adapter from a terminal input result to application state navigation. */
 void inputComplete(InputResult result, void* userData) {
     const InputFinishCtx* ctx = (const InputFinishCtx*)userData;
@@ -266,12 +289,37 @@ static void detachRequest(void) {
     LOG_INPMGR("inputMgr.detachRequest: completed");
 }
 
+static Error_t consumeOtpInput(InputController* ctrl) {
+
+    size_t len;
+
+    if (!ctrl || !ctrl->cfg.consume)
+        return ERR_NULL_PARAMETER;
+
+    len = 0u;
+
+    while (len < sizeof(ctrl->input) && ctrl->input[len] != '\0') {
+
+        ++len;
+    }
+
+    if (len >= sizeof(ctrl->input) || len < ctrl->cfg.minLen ||
+        len > ctrl->cfg.maxLen) {
+
+        return ERR_BAD_PARAMETER;
+    }
+
+    return ctrl->cfg.consume(ctrl->input, len, ctrl->cfg.cbData);
+}
+
 /** Finish once, clean up first, then notify. Timeout uses cfg.tocb when
  * present. A configured timeout callback replaces the ordinary callback, as in
  * the original API; otherwise timeout falls back to ordinary cancellation. */
 static void finish(InputResult result, bool timedOut) {
-    InPutComplete callback;
-    void*         callbackData;
+    InPutComplete    callback;
+    void*            callbackData;
+    InputController* ctrl;
+    Error_t          consumeResult;
 
     LOG_INPMGR("inputMgr.finish: begin, result=%d, timedOut=%d, "
                "active=%d, entered=%d, providerStarted=%d",
@@ -282,6 +330,8 @@ static void finish(InputResult result, bool timedOut) {
         LOG_INPMGR("inputMgr.finish: ignored, request already inactive");
         return;
     }
+
+    ctrl = manager.ctrl;
 
     active       = false;
     callback     = manager.cb;
@@ -297,19 +347,39 @@ static void finish(InputResult result, bool timedOut) {
                    (int)timedOut, (int)(callback != NULL));
     }
 
-    if (result == INPUT_RES_FINISHED &&
-        manager.ctrl->cfg.type == INPUT_TYPE_KEYPAD) {
-        LOG_INPMGR("inputMgr.finish: copying keypad output, "
-                   "rawDestination=%d, formattedDestination=%d, capacity=%u",
-                   (int)(manager.oraw != NULL),
-                   (int)(manager.oformated != NULL), (unsigned)manager.outlen);
+    if (ctrl->cfg.mode == INMD_ENTER_OTP) {
 
-        copyText(manager.oraw, manager.outlen, manager.ctrl->input,
-                 sizeof(manager.ctrl->input));
-        copyText(manager.oformated, manager.outlen, manager.ctrl->finput,
-                 sizeof(manager.ctrl->finput));
+        /*
+         * Sensitive input is consumed rather than
+         * copied into an application output buffer.
+         */
+        if (result == INPUT_RES_FINISHED) {
 
-        LOG_INPMGR("inputMgr.finish: output copy completed (content redacted)");
+            consumeResult = consumeOtpInput(ctrl);
+
+            if (consumeResult != ERR_OK) {
+
+                LOG_INPMGR("InputMgr: OTP processing failed rc=%d",
+                           (int)consumeResult);
+
+                result = INPUT_RES_FAILED;
+            }
+        }
+
+        /*
+         * Clear on success, failure, cancellation
+         * and timeout, before invoking completion.
+         */
+        clearOtpInput(ctrl);
+
+    } else if (result == INPUT_RES_FINISHED &&
+               ctrl->cfg.type == INPUT_TYPE_KEYPAD) {
+
+        copyText(manager.oraw, manager.outlen, ctrl->input,
+                 sizeof(ctrl->input));
+
+        copyText(manager.oformated, manager.outlen, ctrl->finput,
+                 sizeof(ctrl->finput));
     } else {
         LOG_INPMGR("inputMgr.finish: output copy skipped, result=%d, type=%d",
                    (int)result, (int)manager.ctrl->cfg.type);
@@ -643,6 +713,13 @@ static void commit(char* oraw, char* oformated, uint16_t len) {
         return;
     }
 
+    if (manager.ctrl->cfg.mode == INMD_ENTER_OTP) {
+
+        LOG_INPMGR("InputMgr: OTP output copying not permitted");
+
+        return;
+    }
+
     manager.oraw      = len ? oraw : NULL;
     manager.oformated = len ? oformated : NULL;
     manager.outlen    = len;
@@ -695,6 +772,17 @@ static bool run(InputCfg* cfg, InPutComplete cb, void* cbData) {
             (int)(ctrl != NULL && ctrl->cb != NULL && ctrl->cb->handle != NULL),
             (unsigned)cfg->minLen, (unsigned)cfg->maxLen, (int)cfg->mode);
         return false;
+    }
+
+    if (cfg->mode == INMD_ENTER_OTP) {
+
+        if (cfg->type != INPUT_TYPE_KEYPAD || !cfg->consume || !cb ||
+            cfg->minLen == 0u) {
+
+            LOG_INPMGR("InputMgr: invalid OTP configuration");
+
+            return false;
+        }
     }
 
     if (cfg->mode == INMD_ENTER_ALPHAB) {

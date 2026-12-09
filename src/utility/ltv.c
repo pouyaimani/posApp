@@ -1,201 +1,227 @@
 #include "ltv.h"
-#include "common.h"
-#include "utility.h"
+#include "logger.h"
+#include <string.h>
+#include <limits.h>
 
-static void pubBytesToHexString(unsigned char* bytes, size_t buflen,
-                                char* retval) {
-    int i = 0;
-    for (i = 0; i < buflen; i++) {
-        sprintf(retval + i * 2, "%2.2X", bytes[i]);
+#define LTV_MAX_VALUE_BYTES 98u
+
+typedef struct {
+    char*  data;
+    size_t capacity;
+    size_t used;
+} LtvWriter;
+
+static bool decimal(char ch) { return ch >= '0' && ch <= '9'; }
+
+static bool hexDigit(char ch) {
+    return decimal(ch) || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+}
+
+static char toHex(unsigned value) {
+    return (char)(value < 10u ? '0' + value : 'A' + value - 10u);
+}
+
+static bool writerInit(LtvWriter* writer, char* buff, size_t capacity) {
+    if (!buff || capacity == 0u) {
+        LOG_ISO("ISO[LTV] invalid output buffer");
+        return false;
     }
+
+    buff[0]          = '\0';
+    writer->data     = buff;
+    writer->capacity = capacity;
+    writer->used     = 0u;
+    return true;
 }
 
-void setCommonLtv(char* deviceSerial, const char* version, int iLang,
-                  char* buff) {
-    int  len         = 0;
-    char temp[128]   = {0};
-    char pack[128]   = {0};
-    char buffer[128] = {0};
-    char model[64]   = {0};
+static bool appendTag(LtvWriter* writer, unsigned tag, const char* value) {
+    size_t   len = 0u;
+    size_t   needed;
+    size_t   wireLen;
+    size_t   i;
+    unsigned byte;
+    char*    dst;
 
-    len = strlen(deviceSerial);
-    pubBytesToHexString((unsigned char*)deviceSerial, len, temp);
-    len += 1;
-    sprintf(pack, "%02d01%s", len, temp);
-    strcpy(buffer, pack);
+    if (!value || tag > 99u)
+        return false;
 
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(version);
-    pubBytesToHexString((unsigned char*)version, len, temp);
-    len += 1;
-    sprintf(pack, "%02d02%s", len, temp);
-    strcat(buffer, pack);
+    /* Stop scanning once the two-digit wire length would overflow. */
+    while (len <= LTV_MAX_VALUE_BYTES && value[len] != '\0')
+        ++len;
 
-    memset(pack, 0x00, sizeof(pack));
-    sprintf(pack, "0203%s", (iLang == 1) ? "31" : "30");
-    strcat(buffer, pack);
+    if (len > LTV_MAX_VALUE_BYTES) {
+        LOG_ISO("ISO[LTV] tag=%u value too long", tag);
+        return false;
+    }
 
-    memset(model, 0x00, sizeof(model));
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    strcpy(model, "T32G");
-    len = strlen(model);
-    pubBytesToHexString((unsigned char*)model, len, temp);
-    len += 1;
-    sprintf(pack, "%02d04%s", len, temp);
-    strcat(buffer, pack);
+    needed = 4u + 2u * len;
 
-    sprintf(buff, "%s", buffer);
+    /* Leave room for the terminating NUL. */
+    if (needed >= writer->capacity - writer->used) {
+        LOG_ISO("ISO[LTV] tag=%u insufficient output capacity", tag);
+        return false;
+    }
+
+    dst     = writer->data + writer->used;
+    wireLen = len + 1u;
+
+    dst[0] = (char)('0' + wireLen / 10u);
+    dst[1] = (char)('0' + wireLen % 10u);
+    dst[2] = (char)('0' + tag / 10u);
+    dst[3] = (char)('0' + tag % 10u);
+
+    for (i = 0u; i < len; ++i) {
+        byte             = (unsigned)(unsigned char)value[i];
+        dst[4u + i * 2u] = toHex(byte >> 4u);
+        dst[5u + i * 2u] = toHex(byte & 0x0Fu);
+    }
+
+    writer->used += needed;
+    writer->data[writer->used] = '\0';
+    return true;
 }
 
-void setVoucherLtv(char* deviceSerial, const char* version, int iLang,
-                   const char* code, char* buff) {
-    int  len         = 0;
-    char temp[128]   = {0};
-    char pack[128]   = {0};
-    char buffer[128] = {0};
-    char model[64]   = {0};
-
-    len = strlen(deviceSerial);
-    pubBytesToHexString((unsigned char*)deviceSerial, len, temp);
-    len += 1;
-    sprintf(pack, "%02d01%s", len, temp);
-    strcpy(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(version);
-    pubBytesToHexString((unsigned char*)version, len, temp);
-    len += 1;
-    sprintf(pack, "%02d02%s", len, temp);
-    strcat(buffer, pack);
-
-    memset(pack, 0x00, sizeof(pack));
-    sprintf(pack, "0203%s", (iLang == 1) ? "31" : "30");
-    strcat(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(code);
-    pubBytesToHexString((unsigned char*)code, len, temp);
-    len += 1;
-    sprintf(pack, "%02d14%s", len, temp);
-    strcat(buffer, pack);
-
-    sprintf(buff, "%s", buffer);
+static bool appendBase(LtvWriter* writer, const char* serial,
+                       const char* version, int lang) {
+    return appendTag(writer, 1u, serial) && appendTag(writer, 2u, version) &&
+           appendTag(writer, 3u, lang == 1 ? "1" : "0");
 }
 
-void setTopupLtv(char* deviceSerial, const char* version, int iLang,
-                 const char* code, const char* phone, char* buff) {
-    int  len         = 0;
-    char temp[128]   = {0};
-    char pack[128]   = {0};
-    char buffer[128] = {0};
-    char model[64]   = {0};
+static bool writerFinish(LtvWriter* writer, bool ok) {
+    if (!ok) {
+        writer->data[0] = '\0';
+        LOG_ISO("ISO[LTV] encoding failed");
+        return false;
+    }
 
-    len = strlen(deviceSerial);
-    pubBytesToHexString((unsigned char*)deviceSerial, len, temp);
-    len += 1;
-    sprintf(pack, "%02d01%s", len, temp);
-    strcpy(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(version);
-    pubBytesToHexString((unsigned char*)version, len, temp);
-    len += 1;
-    sprintf(pack, "%02d02%s", len, temp);
-    strcat(buffer, pack);
-
-    memset(pack, 0x00, sizeof(pack));
-    sprintf(pack, "0203%s", (iLang == 1) ? "31" : "30");
-    strcat(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(code);
-    pubBytesToHexString((unsigned char*)code, len, temp);
-    len += 1;
-    sprintf(pack, "%02d14%s", len, temp);
-    strcat(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(phone);
-    pubBytesToHexString((unsigned char*)phone, len, temp);
-    len += 1;
-    sprintf(pack, "%02d08%s", len, temp);
-    strcat(buffer, pack);
-
-    sprintf(buff, "%s", buffer);
+    LOG_ISO("ISO[LTV] encoded len=%lu", (unsigned long)writer->used);
+    return true;
 }
 
-void setBillLtv(char* deviceSerial, const char* version, int iLang,
-                const char* billId, const char* paymentId, char* buff) {
-    int  len         = 0;
-    char temp[128]   = {0};
-    char pack[128]   = {0};
-    char buffer[128] = {0};
-    char model[64]   = {0};
+bool setCommonLtv(const char* deviceSerial, const char* version, int iLang,
+                  char* buff, size_t capacity) {
+    LtvWriter writer;
+    bool      ok;
 
-    len = strlen(deviceSerial);
-    pubBytesToHexString((unsigned char*)deviceSerial, len, temp);
-    len += 1;
-    sprintf(pack, "%02d01%s", len, temp);
-    strcpy(buffer, pack);
+    if (!writerInit(&writer, buff, capacity))
+        return false;
 
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(version);
-    pubBytesToHexString((unsigned char*)version, len, temp);
-    len += 1;
-    sprintf(pack, "%02d02%s", len, temp);
-    strcat(buffer, pack);
-
-    memset(pack, 0x00, sizeof(pack));
-    sprintf(pack, "0203%s", (iLang == 1) ? "31" : "30");
-    strcat(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(billId);
-    pubBytesToHexString((unsigned char*)billId, len, temp);
-    len += 1;
-    sprintf(pack, "%02d06%s", len, temp);
-    strcat(buffer, pack);
-
-    memset(temp, 0x00, sizeof(temp));
-    memset(pack, 0x00, sizeof(pack));
-    len = strlen(paymentId);
-    pubBytesToHexString((unsigned char*)paymentId, len, temp);
-    len += 1;
-    sprintf(pack, "%02d07%s", len, temp);
-    strcat(buffer, pack);
-    //**/	posInterface.lcdClear(); posInterface.lcdPrintf("BillLTV : %s",
-    // buffer); helperInterface.waitForKey();
-    sprintf(buff, "%s", buffer);
+    ok = appendBase(&writer, deviceSerial, version, iLang) &&
+         appendTag(&writer, 4u, "T32G");
+    return writerFinish(&writer, ok);
 }
 
-int unpackLtv(char* buffer, LtvStructInfo ltvStructInfo[]) {
-    int c = 0;
-    int i = 0;
-    DEFINE_STRING(lenc, 3);
-    DEFINE_STRING(temp, 512);
+bool setVoucherLtv(const char* deviceSerial, const char* version, int iLang,
+                   const char* code, char* buff, size_t capacity) {
+    LtvWriter writer;
+    bool      ok;
 
-    while (true) {
-        RESET_STRING(lenc);
-        memcpy(lenc, buffer + c, 2);
-        STRING_TO_U32(lenc, &ltvStructInfo[i].len);
-        c += 2;
-        if (ltvStructInfo[i].len == 0)
+    if (!writerInit(&writer, buff, capacity))
+        return false;
+
+    ok = appendBase(&writer, deviceSerial, version, iLang) &&
+         appendTag(&writer, 14u, code);
+    return writerFinish(&writer, ok);
+}
+
+bool setTopupLtv(const char* deviceSerial, const char* version, int iLang,
+                 const char* code, const char* phone, char* buff,
+                 size_t capacity) {
+    LtvWriter writer;
+    bool      ok;
+
+    if (!writerInit(&writer, buff, capacity))
+        return false;
+
+    ok = appendBase(&writer, deviceSerial, version, iLang) &&
+         appendTag(&writer, 14u, code) && appendTag(&writer, 8u, phone);
+    return writerFinish(&writer, ok);
+}
+
+bool setBillLtv(const char* deviceSerial, const char* version, int iLang,
+                const char* billId, const char* paymentId, char* buff,
+                size_t capacity) {
+    LtvWriter writer;
+    bool      ok;
+
+    if (!writerInit(&writer, buff, capacity))
+        return false;
+
+    ok = appendBase(&writer, deviceSerial, version, iLang) &&
+         appendTag(&writer, 6u, billId) && appendTag(&writer, 7u, paymentId);
+    return writerFinish(&writer, ok);
+}
+
+int unpackLtv(const char* buffer, size_t len, LtvStructInfo* tags,
+              size_t capacity) {
+    size_t pos   = 0u;
+    size_t count = 0u;
+    size_t wireLen;
+    size_t valueLen;
+    size_t i;
+
+    if (!buffer || (!tags && capacity != 0u)) {
+        LOG_ISO("ISO[LTV] invalid decoding arguments");
+        return -1;
+    }
+
+    while (pos < len) {
+        if (len - pos < 2u || !decimal(buffer[pos]) ||
+            !decimal(buffer[pos + 1u]))
+            goto invalid;
+
+        wireLen = (size_t)(buffer[pos] - '0') * 10u +
+                  (size_t)(buffer[pos + 1u] - '0');
+        pos += 2u;
+
+        if (wireLen == 0u) {
+            /* Preserve optional legacy end marker, reject hidden data. */
+            while (pos < len) {
+                if (len - pos < 2u || buffer[pos] != '0' ||
+                    buffer[pos + 1u] != '0')
+                    goto invalid;
+                pos += 2u;
+            }
             break;
-        RESET_STRING(temp);
-        memcpy(temp, buffer + c, ltvStructInfo[i].len * 2);
-        memcpy(ltvStructInfo[i].tag, temp, 2);
-        memcpy(ltvStructInfo[i].data, temp + 2, (ltvStructInfo[i].len * 2) - 2);
-        c += (ltvStructInfo[i].len * 2);
-        i++;
+        }
+
+        if (wireLen * 2u > len - pos || !decimal(buffer[pos]) ||
+            !decimal(buffer[pos + 1u]))
+            goto invalid;
+
+        valueLen = (wireLen - 1u) * 2u;
+
+        if (valueLen >= sizeof(((LtvStructInfo*)0)->data))
+            goto invalid;
+
+        for (i = 0u; i < valueLen; ++i) {
+            if (!hexDigit(buffer[pos + 2u + i]))
+                goto invalid;
+        }
+
+        if (count >= (size_t)INT_MAX)
+            goto invalid;
+
+        if (tags) {
+            if (count >= capacity) {
+                LOG_ISO("ISO[LTV] tag capacity exceeded");
+                return -1;
+            }
+
+            memset(&tags[count], 0, sizeof(tags[count]));
+            tags[count].len = (int)wireLen;
+            memcpy(tags[count].tag, buffer + pos, 2u);
+            memcpy(tags[count].data, buffer + pos + 2u, valueLen);
+        }
+
+        ++count;
+        pos += wireLen * 2u;
     }
-    return i;
+
+    LOG_ISO("ISO[LTV] decoded tags=%lu", (unsigned long)count);
+    return (int)count;
+
+invalid:
+    LOG_ISO("ISO[LTV] malformed data offset=%lu", (unsigned long)pos);
+    return -1;
 }
