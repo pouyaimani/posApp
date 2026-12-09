@@ -244,7 +244,7 @@ static void netAutoConnect(void* arg) {
 
     if (route == NET_ROUTE_CELLULAR) {
 
-        cellAutoConnect();
+        // cellAutoConnect();
 
     } else if (route == NET_ROUTE_WIFI) {
 

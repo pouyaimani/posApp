@@ -272,6 +272,16 @@ static NetMgrScanResult_t startWifiScan(void) {
     if (net->getInitStatus() != NET_INIT_SUCCESS ||
         OOP_CALL(net, getRoute) != NET_ROUTE_WIFI) {
 
+        if (sys()->module.gprs) {
+
+            LOG_TRACE("NetworkMgr: cellular busy=%d, open status=%d",
+                      (int)cellular()->isBusy(),
+                      (int)cellular()->getOpenStatus());
+        }
+
+        LOG_TRACE("NetworkMgr: network initializing=%d, manager busy=%d",
+                  (int)net->isInitializing(), (int)isBusy());
+
         Result_t res = net->startInit(NET_ROUTE_WIFI);
 
         if (res.err != ERR_DSC_OK || net->getInitStatus() != NET_INIT_SUCCESS) {
@@ -624,6 +634,15 @@ static void startCellularInit(void) {
         return;
     }
 
+    uint32_t tick = GET_TICK();
+
+    SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, requestedSlot);
+
+    LOG_TRACE("NetworkMgr: pre-init SIM check, "
+              "slot=%d, status=%d, elapsed=%lu ms",
+              (int)requestedSlot, (int)simStatus,
+              (unsigned long)(GET_TICK() - tick));
+
     /* Initialize the network. */
 
     Result_t res = net->startInit(NET_ROUTE_CELLULAR);
@@ -680,6 +699,28 @@ static void checkCellularConnection(void) {
             Result_t res = network()->getInitResult();
 
             LOG_ERROR("NetworkMgr: cellular init failed=%d", (int)res.err);
+
+            Cellular* cel = cellular();
+
+            if (cel->getOpenStatus() == CELL_OPEN_TIMEOUT) {
+
+                LOG_TRACE("NetworkMgr: closing cellular after timeout");
+
+                CellErr_t err = cel->closeModule();
+
+                if (err != CELL_ERR_OK) {
+
+                    LOG_ERROR("NetworkMgr: cellular cleanup failed=%d",
+                              (int)err);
+
+                } else {
+
+                    LOG_TRACE("NetworkMgr: cellular cleanup successful");
+                }
+
+                LOG_TRACE("NetworkMgr: cellular busy=%d, open status=%d",
+                          (int)cel->isBusy(), (int)cel->getOpenStatus());
+            }
 
             finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
 

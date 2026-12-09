@@ -31,10 +31,19 @@ static CellSimSwitchStatus_t simSwitchStatus = CELL_SIM_SWITCH_IDLE;
 #define LOGIN_TIME_OUT      30000U
 #define LOGIN_POLL_INTERVAL 500U
 
-static bool loginInProgress    = false;
-static bool loginResultPending = false;
-static bool loginRequested     = false;
-static bool loginDraining      = false;
+#define CELL_SIM_DETECT_TIMEOUT_MS 10000U
+#define CELL_OPEN_TIMEOUT_MS       30000U
+#define CELL_SIM_POLL_INTERVAL_MS  1000U
+#define OPEN_RETRY_INTERVAL        100U
+
+static bool        loginInProgress    = false;
+static bool        loginResultPending = false;
+static bool        loginRequested     = false;
+static bool        loginDraining      = false;
+static bool        simDetected        = false;
+static SimCardSlot preparedSlot;
+static bool        preparedSlotValid = false;
+static uint32_t    simProbeTick;
 
 static uint32_t loginTick;
 static uint32_t loginPollTick;
@@ -82,6 +91,21 @@ static ImeiCache_t    imeiCache    = {0};
 static CellSimInspection_t simInspectionCache[SIM_INSPECTION_SLOT_COUNT];
 
 static bool simInspectionValid[SIM_INSPECTION_SLOT_COUNT];
+
+static void checkOpenResult(void);
+
+static void finishOpenTimeout(void) {
+
+    getEventloop()->unregisterChecker(checkOpenResult);
+
+    openStatus       = CELL_OPEN_TIMEOUT;
+    recoveryRequired = true;
+
+    LOG_ERROR("Cellular: module open timeout, "
+              "attempts=%u, elapsed=%u, simDetected=%d",
+              (unsigned)openAttempts, (unsigned)(GET_TICK() - openTick),
+              (int)simDetected);
+}
 
 static int getSimInspectionIndex(SimCardSlot slot) {
 
@@ -203,19 +227,10 @@ static void checkOpenResult(void) {
 
     uint32_t now = GET_TICK();
 
-    /*
-     * Check the operation deadline before making
-     * another opening attempt.
-     */
-    if ((uint32_t)(now - openTick) >= OPEN_TIMEOUT) {
+    /* Overall opening deadline. */
+    if ((uint32_t)(now - openTick) >= CELL_OPEN_TIMEOUT_MS) {
 
-        getEventloop()->unregisterChecker(checkOpenResult);
-
-        openStatus       = CELL_OPEN_TIMEOUT;
-        recoveryRequired = true;
-
-        LOG_ERROR("Cellular: module open timeout, attempts=%u",
-                  (unsigned)openAttempts);
+        finishOpenTimeout();
 
         return;
     }
@@ -227,29 +242,71 @@ static void checkOpenResult(void) {
 
     CellErr_t err = OOP_CALL(__cellular, open);
 
-    /*
-     * Measure the retry interval from the completion
-     * of the previous SDK call.
-     */
     openRetryTick = GET_TICK();
 
-    if (err != CELL_ERR_OK) {
+    if (err == CELL_ERR_OK) {
 
-        if (openAttempts == 1 || openAttempts % 10 == 0) {
+        getEventloop()->unregisterChecker(checkOpenResult);
 
-            LOG_WARN("Cellular: open attempt=%u, err=%d",
-                     (unsigned)openAttempts, (int)err);
-        }
+        openStatus = CELL_OPEN_SUCCESS;
+
+        LOG_CELL("Cellular: module opened, attempts=%u, elapsed=%u",
+                 (unsigned)openAttempts, (unsigned)(GET_TICK() - openTick));
 
         return;
     }
 
-    getEventloop()->unregisterChecker(checkOpenResult);
+#ifdef DEVICE_TRENDITT3RTOS
 
-    openStatus = CELL_OPEN_SUCCESS;
+    /*
+     * Experimental early SIM detection.
+     * Only applicable to a successfully selected SIM slot.
+     */
+    if (preparedSlotValid && !simDetected) {
 
-    LOG_CELL("Cellular: module opened, attempts=%u, elapsed=%u",
-             (unsigned)openAttempts, (unsigned)(GET_TICK() - openTick));
+        now = GET_TICK();
+
+        uint32_t elapsed = now - openTick;
+
+        bool detectTimeout = elapsed >= CELL_SIM_DETECT_TIMEOUT_MS;
+
+        if (detectTimeout ||
+            (uint32_t)(now - simProbeTick) >= CELL_SIM_POLL_INTERVAL_MS) {
+
+            SimStatus_t status =
+                OOP_CALL(__cellular, getSimStatus, preparedSlot);
+
+            simProbeTick  = GET_TICK();
+            openRetryTick = simProbeTick;
+
+            if (status == SIM_STATUS_OK) {
+
+                simDetected = true;
+
+                LOG_TRACE("Cellular: SIM detected, "
+                          "slot=%d, elapsed=%u",
+                          (int)preparedSlot,
+                          (unsigned)(simProbeTick - openTick));
+
+            } else if (detectTimeout) {
+
+                LOG_WARN("Cellular: SIM detection timeout, slot=%d",
+                         (int)preparedSlot);
+
+                finishOpenTimeout();
+
+                return;
+            }
+        }
+    }
+
+#endif
+
+    if (openAttempts == 1 || openAttempts % 10 == 0) {
+
+        LOG_WARN("Cellular: open attempt=%u, err=%d", (unsigned)openAttempts,
+                 (int)err);
+    }
 }
 
 static bool isPPPLoginInProgress(void) { return loginInProgress; }
@@ -533,15 +590,14 @@ static CellErr_t startOpen(void) {
         return CELL_ERR_OTHER;
     }
 
-    /*
-     * Opening the module may change its hardware state.
-     */
     invalidateActiveSlot();
 
     openAttempts = 0;
+    simDetected  = false;
 
     openTick      = GET_TICK();
     openRetryTick = openTick - OPEN_RETRY_INTERVAL;
+    simProbeTick  = openTick - CELL_SIM_POLL_INTERVAL_MS;
 
     openStatus = CELL_OPEN_PENDING;
 
@@ -562,7 +618,9 @@ static CellErr_t closeModule(void) {
         return CELL_ERR_OTHER;
     }
 
-    recoveryRequired = true;
+    recoveryRequired  = true;
+    preparedSlotValid = false;
+    simDetected       = false;
 
     invalidateActiveSlot();
 
@@ -609,6 +667,9 @@ static CellErr_t prepareSim(SimCardSlot slot) {
     switch (err) {
 
     case CELL_ERR_OK:
+
+        preparedSlot      = slot;
+        preparedSlotValid = true;
 
         LOG_CELL("Cellular: SIM selection accepted");
 

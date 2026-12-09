@@ -8,6 +8,7 @@
 
 #include "sdkCellular.h"
 #include "logger.h"
+#include "sys/sys.h"
 
 /******************** SDK error handling ********************/
 
@@ -480,6 +481,8 @@ static SimStatus_t getSimStatus(Cellular* self, SimCardSlot slot) {
              (int)slot, (unsigned)id);
 
     int ret = sdkCellularIoctl(SDK_CELLULAR_CTL_CHECKSIM, id, 0);
+
+    LOG_TRACE("T3 Cellular: CHECKSIM raw result=%d", ret);
 
     switch (ret) {
 
