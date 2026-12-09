@@ -44,6 +44,19 @@ static PrinterErr_t finish() { return OOP_CALL(__printer, close); }
 
 static PrinterErr_t print(uint8_t* src, uint16_t width, uint16_t height,
                           PrintBg bg) {
+    PrinterStatus_t status = OOP_CALL(__printer, getStatus);
+    if (status != PRNT_STAT_READY) {
+        switch (status) {
+        case PRNT_STAT_BUSY:
+            return PRNT_ERR_BUSY;
+        case PRNT_STAT_NO_PAPER:
+            return PRNT_ERR_NO_PAPER;
+        case PRNT_STAT_OVER_HEAT:
+            return PRNT_ERR_OVER_HEAT;
+        default:
+            return PRNT_ERR_NOK;
+        }
+    }
     return OOP_CALL(__printer, printBmp, src, width, height, bg);
 }
 
