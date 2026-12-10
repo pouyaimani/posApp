@@ -125,6 +125,7 @@ static size_t format_log_line(char* buf, size_t buf_size, const char* file,
     buf[used]   = '\0';
     return used;
 }
+static char buf[LOG_BUFFER_SIZE];
 
 static void logger_log(const char* file, int logLevel, int line,
                        const char* fmt, ...) {
@@ -133,9 +134,7 @@ static void logger_log(const char* file, int logLevel, int line,
         return;
     }
 
-    char buf[LOG_BUFFER_SIZE];
-
-    va_list ap;
+        va_list ap;
     va_start(ap, fmt);
     size_t len =
         format_log_line(buf, sizeof(buf), file, logLevel, line, fmt, ap);

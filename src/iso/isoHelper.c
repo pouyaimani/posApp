@@ -215,7 +215,10 @@ static void handleMerchantUniqueId(LtvStructInfo* tag) {
 }
 
 void decodeMerchantDesc(char* buffer, TxnData* txn) {
-    LtvStructInfo tags[15] = {0};
+    uint16_t ltvInfoSize = 15 * sizeof(LtvStructInfo);
+
+    LtvStructInfo* tags = MEM_ALLOC(ltvInfoSize);
+    memset(tags, 0, ltvInfoSize);
 
     int count = unpackLtv(buffer, tags);
 
@@ -256,6 +259,7 @@ void decodeMerchantDesc(char* buffer, TxnData* txn) {
             break;
         }
     }
+    MEM_FREE(tags);
 }
 
 /*********************************************************************************************
