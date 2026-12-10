@@ -44,6 +44,8 @@ typedef void (*NetMgrSimDoneCb)(NetMgrSimResult_t result);
 typedef void (*NetMgrCellDoneCb)(NetMgrConnResult_t result,
                                  const CellSimInfo* simInfo);
 
+typedef void (*NetMgrSimProgressCb)(SimCardSlot slot);
+
 typedef void (*NetMgrWifiDoneCb)(NetMgrConnResult_t result);
 
 OOP_DECLARE_CLASS(NetworkMgr)
@@ -73,7 +75,11 @@ OOP_CLASS(NetworkMgr) {
 
     OOP_METHOD(NetMgrSimResult_t, inspectSim, SimCardSlot, NetMgrSimDoneCb);
 
-    OOP_METHOD(NetMgrConnResult_t, connectCellularAuto, NetMgrCellDoneCb cb);
+    OOP_METHOD(NetMgrConnResult_t, connectCellularAuto, NetMgrCellDoneCb cb,
+               NetMgrSimProgressCb progressCb);
+
+    OOP_METHOD(NetMgrSimResult_t, inspectSimAuto, NetMgrSimDoneCb cb,
+               NetMgrSimProgressCb progressCb);
 };
 
 OOP_CTOR(NetworkMgr);

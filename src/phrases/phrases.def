@@ -256,6 +256,12 @@ X(PHRASE_NOT_CONNECTED                     ,   "متصل نیست"              
 )
 X(PHRASE_DEV_INIT                     ,   "در حال راه اندازی دستگاه"                                    ,   "wage"
 )
+X(PHRASE_CHECKING_SIM_1                     ,   "در حال بررسی سیم کارت 1"                                  ,   "wage"
+)
+X(PHRASE_CHECKING_SIM_2                     ,   "در حال بررسی سیم کارت 2"                                       ,   "wage"
+)
+X(PHRASE_WIFI_INIT                     ,   "در حال راه اندازی وایفای"                                       ,   "wage"
+)
 /**********************************************************************
  *
  *                              NFC

@@ -59,6 +59,14 @@ static bool             simFallbackAllowed = false;
 static bool cellCheckerRegistered = false;
 static bool previousWifiSelection = false;
 
+static bool simInspectionFallbackAllowed = false;
+
+static bool simInspectionAuto = false;
+
+static NetMgrSimProgressCb cellProgressCb = NULL;
+
+static NetMgrSimProgressCb simProgressCb = NULL;
+
 static uint32_t wifiHandoffTick;
 
 #define WIFI_DISCONNECT_TIMEOUT_MS 10000U
@@ -561,6 +569,7 @@ static void finishCellularConnection(NetMgrConnResult_t result,
     NetMgrCellDoneCb cb = cellDoneCb;
 
     cellDoneCb         = NULL;
+    cellProgressCb     = NULL;
     simFallbackAllowed = false;
 
     if (sys()->module.wifi) {
@@ -622,6 +631,9 @@ static void startCellularInit(void) {
     }
 
     /* Prepare the requested SIM. */
+
+    if (cellProgressCb != NULL)
+        cellProgressCb(requestedSlot);
 
     cel->cacheSimInspection(requestedSlot, false);
 
@@ -798,9 +810,9 @@ static void checkCellularConnection(void) {
     }
 }
 
-static NetMgrConnResult_t connectCellularInternal(SimCardSlot      slot,
-                                                  NetMgrCellDoneCb cb,
-                                                  bool allowFallback) {
+static NetMgrConnResult_t
+connectCellularInternal(SimCardSlot slot, NetMgrCellDoneCb cb,
+                        bool allowFallback, NetMgrSimProgressCb progressCb) {
 
     if (!sys()->module.gprs)
         return NET_MGR_CONN_FAILED;
@@ -834,6 +846,7 @@ static NetMgrConnResult_t connectCellularInternal(SimCardSlot      slot,
 
     requestedSlot      = slot;
     cellDoneCb         = cb;
+    cellProgressCb     = progressCb;
     simFallbackAllowed = allowFallback && DEV_SIM_SLOT_NUM >= 2;
 
     stage = NET_MGR_WAIT_WIFI_HANDOFF;
@@ -871,10 +884,11 @@ static NetMgrConnResult_t connectCellularInternal(SimCardSlot      slot,
 static NetMgrConnResult_t connectCellular(SimCardSlot      slot,
                                           NetMgrCellDoneCb cb) {
 
-    return connectCellularInternal(slot, cb, false);
+    return connectCellularInternal(slot, cb, false, NULL);
 }
 
-static NetMgrConnResult_t connectCellularAuto(NetMgrCellDoneCb cb) {
+static NetMgrConnResult_t connectCellularAuto(NetMgrCellDoneCb    cb,
+                                              NetMgrSimProgressCb progressCb) {
 
     SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
 
@@ -884,7 +898,7 @@ static NetMgrConnResult_t connectCellularAuto(NetMgrCellDoneCb cb) {
     if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
         slot = SIM_SLOT_1;
 
-    return connectCellularInternal(slot, cb, true);
+    return connectCellularInternal(slot, cb, true, progressCb);
 }
 
 static bool handleCellEvent(const CellEvent* ev) {
@@ -1011,6 +1025,39 @@ static NetMgrConnResult_t maintainCellular(NetMgrCellDoneCb cb) {
     return connectCellular(slot, cb);
 }
 
+static bool startSimInspectionAttempt(void) {
+
+    Cellular* cel = cellular();
+
+    if (simProgressCb != NULL)
+        simProgressCb(requestedSlot);
+
+    cel->cacheSimInspection(requestedSlot, false);
+
+    CellErr_t err = cel->prepareSim(requestedSlot);
+
+    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+
+        LOG_ERROR("NetworkMgr: SIM preparation failed=%d", (int)err);
+
+        return false;
+    }
+
+    err = cel->startOpen();
+
+    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+
+        LOG_ERROR("NetworkMgr: SIM inspection open failed=%d", (int)err);
+
+        return false;
+    }
+
+    LOG_TRACE("NetworkMgr: SIM inspection started, slot=%d",
+              (int)requestedSlot);
+
+    return true;
+}
+
 static void finishSimInspection(NetMgrSimResult_t result) {
 
     getEventloop()->unregisterChecker(checkSimInspection);
@@ -1024,18 +1071,66 @@ static void finishSimInspection(NetMgrSimResult_t result) {
         result = NET_MGR_SIM_FAILED;
     }
 
+    /* Persist the detected SIM without changing route. */
+
+    if (result == NET_MGR_SIM_DETECTED && simInspectionAuto &&
+        settings()->terminal.preferredSimSlot != requestedSlot) {
+
+        settings()->terminal.preferredSimSlot = requestedSlot;
+
+        settings()->save();
+
+        LOG_TRACE("NetworkMgr: preferred SIM updated, slot=%d",
+                  (int)requestedSlot);
+    }
+
     NetMgrSimDoneCb cb = simDoneCb;
 
-    simDoneCb = NULL;
-    stage     = NET_MGR_IDLE;
+    simDoneCb                    = NULL;
+    simProgressCb                = NULL;
+    simInspectionFallbackAllowed = false;
+    simInspectionAuto            = false;
 
-    LOG_CELL("NetworkMgr: SIM inspection finished, result=%d", (int)result);
+    stage = NET_MGR_IDLE;
+
+    LOG_TRACE("NetworkMgr: SIM inspection finished, result=%d", (int)result);
 
     if (cb != NULL)
         cb(result);
 }
 
+static void handleUnknownSimInspection(void) {
+
+    if (!simInspectionFallbackAllowed) {
+
+        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+
+        return;
+    }
+
+    simInspectionFallbackAllowed = false;
+
+    SimCardSlot previousSlot = requestedSlot;
+
+    requestedSlot = requestedSlot == SIM_SLOT_1 ? SIM_SLOT_2 : SIM_SLOT_1;
+
+    LOG_TRACE("NetworkMgr: SIM inspection fallback, "
+              "slot=%d -> %d, reason=%d",
+              (int)previousSlot, (int)requestedSlot,
+              (int)cellular()->getOpenReason());
+
+    if (!startSimInspectionAttempt()) {
+
+        finishSimInspection(NET_MGR_SIM_FAILED);
+
+        return;
+    }
+}
+
 static void checkSimInspection(void) {
+
+    if (stage != NET_MGR_WAIT_SIM_INSPECTION)
+        return;
 
     Cellular* cel = cellular();
 
@@ -1046,7 +1141,7 @@ static void checkSimInspection(void) {
 
     if (status != CELL_OPEN_SUCCESS) {
 
-        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+        handleUnknownSimInspection();
 
         return;
     }
@@ -1056,7 +1151,7 @@ static void checkSimInspection(void) {
     if (cel->refreshActiveSlot(&activeSlot) != CELL_ERR_OK ||
         activeSlot != requestedSlot) {
 
-        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+        handleUnknownSimInspection();
 
         return;
     }
@@ -1069,7 +1164,7 @@ static void checkSimInspection(void) {
 
         cel->cacheSimInspection(requestedSlot, false);
 
-        finishSimInspection(NET_MGR_SIM_UNKNOWN);
+        handleUnknownSimInspection();
 
         return;
     }
@@ -1078,10 +1173,16 @@ static void checkSimInspection(void) {
 
     cel->cacheSimInspection(activeSlot, true);
 
+    LOG_TRACE("NetworkMgr: SIM inspection successful, slot=%d",
+              (int)activeSlot);
+
     finishSimInspection(NET_MGR_SIM_DETECTED);
 }
 
-static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
+static NetMgrSimResult_t inspectSimInternal(SimCardSlot         slot,
+                                            NetMgrSimDoneCb     cb,
+                                            bool                allowFallback,
+                                            NetMgrSimProgressCb progressCb) {
 
     if (!sys()->module.gprs)
         return NET_MGR_SIM_FAILED;
@@ -1099,11 +1200,6 @@ static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
         return NET_MGR_SIM_BUSY;
     }
 
-    /*
-     * Standalone inspection is currently intended
-     * only for Startup, before network usage.
-     */
-
     if (cel->getOpenStatus() == CELL_OPEN_SUCCESS)
         return NET_MGR_SIM_BUSY;
 
@@ -1115,29 +1211,21 @@ static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
             return NET_MGR_SIM_BUSY;
     }
 
-    requestedSlot = slot;
+    requestedSlot     = slot;
+    simInspectionAuto = allowFallback;
+    simProgressCb     = progressCb;
+
+    simInspectionFallbackAllowed = allowFallback && DEV_SIM_SLOT_NUM >= 2;
 
     stage = NET_MGR_WAIT_SIM_INSPECTION;
 
-    cel->cacheSimInspection(slot, false);
-
-    CellErr_t err = cel->prepareSim(slot);
-
-    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
-
-        stage = NET_MGR_IDLE;
-
-        return NET_MGR_SIM_FAILED;
-    }
-
-    err = cel->startOpen();
-
-    if (err != CELL_ERR_OK && err != CELL_ERR_PENDING) {
+    if (!startSimInspectionAttempt()) {
 
         if (cel->closeModule() != CELL_ERR_OK)
             LOG_ERROR("NetworkMgr: inspection cleanup failed");
 
-        stage = NET_MGR_IDLE;
+        simInspectionFallbackAllowed = false;
+        stage                        = NET_MGR_IDLE;
 
         return NET_MGR_SIM_FAILED;
     }
@@ -1145,8 +1233,6 @@ static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
     simDoneCb = cb;
 
     getEventloop()->registerChecker(checkSimInspection);
-
-    LOG_CELL("NetworkMgr: SIM inspection started, slot=%d", (int)slot);
 
     return NET_MGR_SIM_PENDING;
 }
@@ -1265,6 +1351,25 @@ static void checkWifiTimeout(void) {
     }
 }
 
+static NetMgrSimResult_t inspectSim(SimCardSlot slot, NetMgrSimDoneCb cb) {
+
+    return inspectSimInternal(slot, cb, false, NULL);
+}
+
+static NetMgrSimResult_t inspectSimAuto(NetMgrSimDoneCb     cb,
+                                        NetMgrSimProgressCb progressCb) {
+
+    SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
+
+    if (slot != SIM_SLOT_1 && slot != SIM_SLOT_2)
+        slot = SIM_SLOT_1;
+
+    if (slot == SIM_SLOT_2 && DEV_SIM_SLOT_NUM < 2)
+        slot = SIM_SLOT_1;
+
+    return inspectSimInternal(slot, cb, true, progressCb);
+}
+
 /*********************************************************/
 
 OOP_CTOR(NetworkMgr) {
@@ -1286,7 +1391,8 @@ OOP_CTOR(NetworkMgr) {
 
     self->checkReadiness = checkReadiness;
 
-    self->inspectSim = inspectSim;
+    self->inspectSim     = inspectSim;
+    self->inspectSimAuto = inspectSimAuto;
 }
 
 static void construct(void) {

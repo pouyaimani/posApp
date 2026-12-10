@@ -20,7 +20,7 @@ static void constructT3Rtos() {
 
 #endif
 
-#define SIM_SWITCH_TIMEOUT 2000U
+#define SIM_SWITCH_TIMEOUT 45000U
 
 static SimCardSlot requestedSlot;
 
@@ -28,11 +28,11 @@ static uint32_t simSwitchTick;
 
 static CellSimSwitchStatus_t simSwitchStatus = CELL_SIM_SWITCH_IDLE;
 
-#define LOGIN_TIME_OUT      20000U
+#define LOGIN_TIME_OUT      30000U
 #define LOGIN_POLL_INTERVAL 500U
 
-#define CELL_SIM_DETECT_TIMEOUT_MS 10000U
-#define CELL_OPEN_TIMEOUT_MS       20000U
+#define CELL_SIM_DETECT_TIMEOUT_MS 30000U
+#define CELL_OPEN_TIMEOUT_MS       30000U
 #define CELL_SIM_POLL_INTERVAL_MS  1000U
 #define OPEN_RETRY_INTERVAL        100U
 

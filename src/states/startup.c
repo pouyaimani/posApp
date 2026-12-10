@@ -30,6 +30,14 @@ static lv_obj_t* label;
 
 static void finishStartup(void);
 
+static void onSimProgress(SimCardSlot slot) {
+
+    Phrases_t phrase =
+        slot == SIM_SLOT_1 ? PHRASE_CHECKING_SIM_1 : PHRASE_CHECKING_SIM_2;
+
+    SHOW_INFO(INFO_WAITING, phraseGetDef(phrase),
+              phraseGetDef(PHRASE_PLEASE_WAIT));
+}
 static void onStartupCellularDone(NetMgrConnResult_t result,
                                   const CellSimInfo* simInfo) {
 
@@ -74,10 +82,8 @@ static bool startStartupCellular(void) {
 
     LOG_CELL("Startup: connecting cellular, slot=%d", (int)slot);
 
-    // NetMgrConnResult_t result =
-    //     networkMgr()->connectCellular(slot, onStartupCellularDone);
     NetMgrConnResult_t result =
-        networkMgr()->connectCellularAuto(onStartupCellularDone);
+        networkMgr()->connectCellularAuto(onStartupCellularDone, onSimProgress);
 
     if (result != NET_MGR_CONN_PENDING) {
 
@@ -205,7 +211,8 @@ static bool startStartupSim(void) {
 
     SimCardSlot slot = (SimCardSlot)settings()->terminal.preferredSimSlot;
 
-    NetMgrSimResult_t result = networkMgr()->inspectSim(slot, onStartupSimDone);
+    NetMgrSimResult_t result =
+        networkMgr()->inspectSimAuto(onStartupSimDone, onSimProgress);
 
     return result == NET_MGR_SIM_PENDING;
 }
