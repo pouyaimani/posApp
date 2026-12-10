@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include "error.h"
 
+#define PRINTER_WIDTH_PIX 384
+
 typedef enum PrinterGrayLevel_t {
     PRNT_GRAY_LVL_LOW,
     PRNT_GRAY_LVL_MEDIUM,
@@ -24,14 +26,17 @@ typedef enum { PRINT_BG_WHITE = 0, PRINT_BG_BLACK } PrintBg;
 OOP_DECLARE_CLASS(Printer)
 
 OOP_VTABLE(Printer) {
-    OOP_IMETHOD(void, Printer, init);
+    OOP_IMETHOD(void, Printer, drvInit);
     OOP_IMETHOD(PrinterErr_t, Printer, open);
     OOP_IMETHOD(PrinterErr_t, Printer, close);
+
+    OOP_IMETHOD(PrinterErr_t, Printer, waitDone, uint32_t);
+
     OOP_IMETHOD(PrinterErr_t, Printer, setGray, PrinterGrayLevel_t);
     OOP_IMETHOD(PrinterGrayLevel_t, Printer, getGray);
     OOP_IMETHOD(PrinterStatus_t, Printer, getStatus);
     OOP_IMETHOD(PrinterErr_t, Printer, printBmp, uint8_t*, uint16_t, uint16_t,
-                PrintBg bg);
+                PrintBg);
 };
 
 OOP_CLASS(Printer) {
@@ -47,7 +52,5 @@ OOP_CLASS(Printer) {
 OOP_CTOR(Printer);
 
 Printer* printer(void);
-
-#define PRINTER_INIT() OOP_CALL(printer(), init)
 
 #endif

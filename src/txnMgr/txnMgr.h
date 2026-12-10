@@ -9,6 +9,7 @@
 #include "txnFlow/txnFlow.h"
 #include "infoMgr/infoMgr.h"
 #include "emvMgr/emv_kahroba.h"
+#include "deviceCheck/deviceCheck.h"
 
 typedef enum {
     TXN_STEP_IDLE = 0,
@@ -94,20 +95,22 @@ typedef enum {
     TXN_MGR_ERR_UNSUPPORTED_TRANSACTION,
     TXN_MGR_ERR_EMPTY_SEQUENCE,
     TXN_MGR_ERR_BEFORE_SEND_CONFLICT,
-    TXN_MGR_ERR_PENDING_STEP_REQUIRED
+    TXN_MGR_ERR_PENDING_STEP_REQUIRED,
+    TXN_MGR_ERR_PRINTER_NOT_READY,
 
 } TxnMgrError;
 
 typedef struct {
-    TxnMgrResult   result;
-    TxnMgrStep     step;
-    TxnMgrError    err;
-    TxnFlowStatus* flowStatus;
-    bool           digitalRec;
-    TxnData*       data;
-    InfoDone       onDone;
-    bool           store;
-    bool           forcePrint;
+    TxnMgrResult      result;
+    TxnMgrStep        step;
+    TxnMgrError       err;
+    TxnFlowStatus*    flowStatus;
+    bool              digitalRec;
+    TxnData*          data;
+    InfoDone          onDone;
+    bool              store;
+    bool              forcePrint;
+    DeviceCheckResult deviceCheck;
 } TxnResultHandle;
 
 /* No valid host response was received. */

@@ -5,7 +5,11 @@
 
 #include "../printer.h"
 
-OOP_CLASS(PrinterT3Rtos) { OOP_EXTENDS(Printer); };
+OOP_CLASS(PrinterT3Rtos) {
+    OOP_EXTENDS(Printer);
+
+    PrinterGrayLevel_t grayLevel;
+};
 
 OOP_CTOR(PrinterT3Rtos);
 

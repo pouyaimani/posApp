@@ -33,6 +33,8 @@
 #include "infoMgr/infoMgr.h"
 #include "txnDef.h"
 
+#include "deviceCheck/deviceCheck.h"
+
 /* True only while the manager is waiting for recovery completion. */
 extern bool recoveryActive;
 
@@ -842,27 +844,36 @@ STATE_DEF_ENTER(TxnMgr) {
  *                         Operations
  ******************************************************************/
 
+static bool rejectRunWithDeviceCheck(InfoDone done, TxnMgrError err,
+                                     DeviceCheckResult check) {
+    LOG_TXN("TxnMgr: run rejected; error=%d, callback=%d", (int)err,
+            done != NULL);
+
+    if (done) {
+        TxnResultHandle resHandle = {.result      = TXN_MGR_RESULT_REJECT,
+                                     .step        = TXN_STEP_IDLE,
+                                     .err         = err,
+                                     .flowStatus  = NULL,
+                                     .digitalRec  = false,
+                                     .data        = NULL,
+                                     .onDone      = done,
+                                     .deviceCheck = check};
+
+        txnResultHandle(resHandle);
+    }
+
+    return false;
+}
+
 /*
  * Reject only the requested operation.
  *
  * The existing manager state and active transaction are untouched.
  * TXN_STEP_IDLE means the requested transaction never started.
  */
-static bool rejectRun(InfoDone done, TxnMgrError err) {
-    LOG_TXN("TxnMgr: run rejected; error=%d, callback=%d", (int)err,
-            done != NULL);
-    if (done) {
-        TxnResultHandle resHandle = {.result     = TXN_MGR_RESULT_REJECT,
-                                     .step       = TXN_STEP_IDLE,
-                                     .err        = err,
-                                     .flowStatus = NULL,
-                                     .digitalRec = false,
-                                     .data       = NULL,
-                                     .onDone     = done};
-        txnResultHandle(resHandle);
-    }
 
-    return false;
+static bool rejectRun(InfoDone done, TxnMgrError err) {
+    return rejectRunWithDeviceCheck(done, err, (DeviceCheckResult){0});
 }
 
 /*
@@ -1054,6 +1065,19 @@ static bool run(TxnMgrCfg* cfg, InfoDone done) {
         settlementFlow.stage != TXN_STAGE_IDLE) {
         LOG_TXN("TxnMgr: run rejected; settlement flow busy");
         return rejectRun(done, TXN_MGR_ERR_SETTLEMENT_BUSY);
+    }
+
+    /*
+     * Check printer readiness before accepting the transaction.
+     */
+    DeviceCheckResult check = DEVICE_CHECK(DEV_CHECK_COMP_PRINTER);
+
+    if (check.status != DEV_CHECK_STAT_READY) {
+        LOG_TXN("TxnMgr: printer not ready; status=%d, detail=%ld",
+                (int)check.status, (long)check.detail);
+
+        return rejectRunWithDeviceCheck(done, TXN_MGR_ERR_PRINTER_NOT_READY,
+                                        check);
     }
 
     /*

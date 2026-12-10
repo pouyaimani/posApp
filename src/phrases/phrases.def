@@ -744,6 +744,10 @@ X(PHRASE_PRINTER_OVERHEAT       ,    "دمای پرینتر بیش از حد ا�
 )
 X(PHRASE_PRINTER_BUSY           ,    "پرینتر مشغول است"  ,   "Printer is busy" 
 )
+X(PHRASE_PRINTER_NOT_READY           ,    "پرینتر بررسی شود"  ,   "Printer is busy" 
+)
+X(PHRASE_PRINTER_NOT_SUPPORTED           ,    "پرینتر پشتیبانی نمی شود"  ,   "Printer is busy" 
+)
 
  /**********************************************************************
  *

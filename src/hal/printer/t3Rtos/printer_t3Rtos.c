@@ -6,149 +6,263 @@
 #include "logger.h"
 #include "lvgl.h"
 
-static u8* gBuf = NULL;
+#define T3_GRAY_LOW    0U
+#define T3_GRAY_MEDIUM 1U
+#define T3_GRAY_HIGH   2U
 
-u32 drawFunc(void* arg) {
-    PRINT_DATA* data = (PRINT_DATA*)arg;
-    data->buf        = gBuf;
-    return DRAW_DATA_FULL;
-}
+#define PRINTER_POLL_INTERVAL_MS 10U
 
-PrinterStatus_t translateSdkStatus(PRINTER_TASK_STATUS st) {
-    PrinterStatus_t status;
+static bool isOpen = false;
+
+static PrinterStatus_t translateDdiStatus(s32 st) {
     switch (st) {
-    case SDK_PRINT_FREE:
-        status = PRNT_STAT_READY;
-        break;
-    case SDK_PRINT_PRINTING:
-        status = PRNT_STAT_BUSY;
-        break;
-    case SDK_PRINT_NO_PAPER:
-        status = PRNT_STAT_NO_PAPER;
-        break;
-    case SDK_PRINT_OVER_TEMP:
-        status = PRNT_STAT_OVER_HEAT;
-        break;
+    case PRN_FREE:
+        return PRNT_STAT_READY;
+
+    case PRN_PRINTING:
+        return PRNT_STAT_BUSY;
+
+    case PRN_NO_PAPER:
+        return PRNT_STAT_NO_PAPER;
+
+    case PRN_OVER_TEMP:
+        return PRNT_STAT_OVER_HEAT;
+
+    case PRN_PRINTERERR:
     default:
-        status = PRNT_STAT_OTHER;
-        break;
+        return PRNT_STAT_OTHER;
     }
-    return status;
 }
 
-PrinterErr_t translateSdkErr(int err) {
-    PrinterErr_t error = PRNT_ERR_NOK;
-    switch (err) {
-    case SDK_PRINT_OK:
-        error = PRNT_ERR_OK;
-        break;
-    case SDK_PRINT_ERR_INPUT:
-        error = PRNT_ERR_INPUT;
-        break;
-    case SDK_PRINT_ERR_TIMEOUT:
-        error = PRNT_ERR_TIME_OUT;
-        break;
-    case SDK_PRINT_ERR_NO_PAPER:
-        error = PRNT_ERR_NO_PAPER;
-        break;
-    case SDK_PRINT_ERR_OVER_HEAT:
-        error = PRNT_ERR_OVER_HEAT;
-        break;
+static PrinterErr_t translateDdiErr(s32 ret) {
+    switch (ret) {
+    case DDI_OK:
+        return PRNT_ERR_OK;
+
+    case DDI_ETIMEOUT:
+        return PRNT_ERR_TIME_OUT;
+
+    case DDI_EBUSY:
+    case DDI_EWOULD_BLOCK:
+        return PRNT_ERR_BUSY;
+
+    case DDI_EINVAL:
+        return PRNT_ERR_INPUT;
+
+    case DDI_EHIGHTEMP:
+        return PRNT_ERR_OVER_HEAT;
+
     default:
-        break;
+        LOG_TRACE("Printer: DDI error = %ld", (long)ret);
+        return PRNT_ERR_NOK;
     }
-    return error;
 }
 
-static void init(Printer* dev) { sdkPrintSetDrawFunc(drawFunc); }
+static PrinterErr_t drvInit(Printer* dev) {
+    (void)dev;
+    return PRNT_ERR_OK;
+}
 
 static PrinterErr_t open(Printer* dev) {
-    int ret = ddi_thmprn_open();
-    if (ret != DDI_OK) {
-        return translateSdkErr(SDK_PRINT_ERR_BASE);
+    (void)dev;
+    if (isOpen) {
+        return PRNT_ERR_OK;
     }
-    return translateSdkErr(PRNT_ERR_OK);
+    PrinterErr_t err = translateDdiErr(ddi_thmprn_open());
+    if (err == PRNT_ERR_OK) {
+        isOpen = true;
+    }
+    return err;
 }
 
-static s32 waitPrinterDone(void) {
-    s32 ret;
+static PrinterErr_t waitDone(Printer* dev, uint32_t timeoutMs) {
+    (void)dev;
 
-    while (1) {
-        ret = ddi_thmprn_get_status();
-        if (ret == PRN_FREE) {
-            return DDI_OK;
+    uint32_t elapsed = 0;
+
+    while (true) {
+        s32 status = ddi_thmprn_get_status();
+
+        switch (status) {
+        case PRN_FREE:
+            return PRNT_ERR_OK;
+
+        case PRN_PRINTING:
+            break;
+
+        case PRN_NO_PAPER:
+            return PRNT_ERR_NO_PAPER;
+
+        case PRN_OVER_TEMP:
+            return PRNT_ERR_OVER_HEAT;
+
+        case PRN_PRINTERERR:
+            return PRNT_ERR_NOK;
+
+        default:
+            if (status < 0) {
+                return translateDdiErr(status);
+            }
+
+            return PRNT_ERR_NOK;
         }
-        if (ret == PRN_NO_PAPER || ret == PRN_OVER_TEMP ||
-            ret == PRN_PRINTERERR) {
-            return ret;
+
+        if (elapsed >= timeoutMs) {
+            return PRNT_ERR_TIME_OUT;
         }
-        sdkSysSleep(10);
+
+        uint32_t delay = timeoutMs - elapsed;
+
+        if (delay > PRINTER_POLL_INTERVAL_MS) {
+            delay = PRINTER_POLL_INTERVAL_MS;
+        }
+
+        sdkSysSleep(delay);
+        elapsed += delay;
     }
 }
 
 static PrinterErr_t close(Printer* dev) {
-    waitPrinterDone();
-    ddi_thmprn_close();
-    return translateSdkErr(PRNT_ERR_OK);
-}
-
-static PrinterStatus_t getStatus(Printer* priter) {
-    return translateSdkStatus(sdkPrintGetStatus());
-}
-
-static PrinterErr_t setGray(Printer* priter, PrinterGrayLevel_t level) {
-    PRINTER_GRAY_LEVEL lv = SDK_PRINT_GRAY_M;
-    if (level == PRNT_GRAY_LVL_LOW) {
-        lv = SDK_PRINT_GRAY_L;
-    } else if (level == PRNT_GRAY_LVL_HIGH) {
-        lv = SDK_PRINT_GRAY_H;
+    (void)dev;
+    // waitDone();
+    PrinterErr_t err = translateDdiErr(ddi_thmprn_close());
+    if (err == PRNT_ERR_OK) {
+        isOpen = false;
     }
-    ddi_thmprn_ioctl(DDI_THMPRN_CTL_GRAY, 1, 0);
-    return translateSdkErr(PRNT_ERR_OK);
+    return err;
 }
 
-static PrinterGrayLevel_t getGray(Printer* printer) {
-    switch (sdkPrintGetGray()) {
-    case SDK_PRINT_GRAY_L:
-        return PRNT_GRAY_LVL_LOW;
+static PrinterStatus_t getStatus(Printer* dev) {
+    (void)dev;
+    close(dev);
+    PrinterErr_t err = open(dev);
+    if (err != PRNT_ERR_OK) {
+        LOG_TRACE("Printer: dev opening failed. error = %d", err);
+        return PRNT_STAT_OTHER;
+    }
+    return translateDdiStatus(ddi_thmprn_get_status());
+}
 
-    case SDK_PRINT_GRAY_M:
-        return PRNT_GRAY_LVL_MEDIUM;
+static PrinterErr_t setGray(Printer* dev, PrinterGrayLevel_t level) {
+    PrinterT3Rtos* self = OOP_CONTAINER_OF(dev, PrinterT3Rtos, base);
 
-    case SDK_PRINT_GRAY_H:
-        return PRNT_GRAY_LVL_HIGH;
+    u32 gray;
+
+    switch (level) {
+    case PRNT_GRAY_LVL_LOW:
+        gray = T3_GRAY_LOW;
+        break;
+
+    case PRNT_GRAY_LVL_MEDIUM:
+        gray = T3_GRAY_MEDIUM;
+        break;
+
+    case PRNT_GRAY_LVL_HIGH:
+        gray = T3_GRAY_HIGH;
+        break;
 
     default:
-        return PRNT_GRAY_LVL_MEDIUM;
+        return PRNT_ERR_INPUT;
     }
+
+    PrinterErr_t err =
+        translateDdiErr(ddi_thmprn_ioctl(DDI_THMPRN_CTL_GRAY, gray, 0));
+
+    if (err == PRNT_ERR_OK) {
+        self->grayLevel = level;
+    }
+
+    return err;
 }
 
-static PrinterErr_t printBmp(Printer* priter, uint8_t* bmp, uint16_t width,
+static PrinterGrayLevel_t getGray(Printer* dev) {
+    PrinterT3Rtos* self = OOP_CONTAINER_OF(dev, PrinterT3Rtos, base);
+
+    return self->grayLevel;
+}
+
+static PrinterErr_t validateBmp(const uint8_t* bmp, size_t size, uint16_t width,
+                                uint16_t height, PrintBg bg) {
+    if (bmp == NULL || width == 0 || height == 0) {
+        return PRNT_ERR_INPUT;
+    }
+
+    if (width > PRINTER_WIDTH_PIX) {
+        return PRNT_ERR_INPUT;
+    }
+
+    if ((width & 7U) != 0U) {
+        return PRNT_ERR_INPUT;
+    }
+
+    if (bg != PRINT_BG_WHITE && bg != PRINT_BG_BLACK) {
+        return PRNT_ERR_INPUT;
+    }
+
+    size_t required = ((size_t)width / 8U) * height;
+
+    if (size < required) {
+        return PRNT_ERR_INPUT;
+    }
+
+    // if (required > T3_PRINTER_BUF_SIZE) {
+    //     return PRNT_ERR_INPUT;
+    // }
+
+    return PRNT_ERR_OK;
+}
+
+static PrinterErr_t printBmp(Printer* dev, uint8_t* bmp, uint16_t width,
                              uint16_t height, PrintBg bg) {
-    PrintFormat format = {0};
-    gBuf               = bmp;
+    (void)dev;
+
+    PrinterErr_t err = validateBmp(bmp, 0, width, height, bg);
+
+    if (err != PRNT_ERR_OK) {
+        return err;
+    }
+
     if (bg == PRINT_BG_WHITE) {
-        for (size_t i = 0; i < (width >> 3) * height; i++) {
-            gBuf[i] = ~gBuf[i];
+        size_t size = (size_t)(width >> 3) * height;
+
+        for (size_t i = 0; i < size; i++) {
+            bmp[i] = ~bmp[i];
         }
     }
-    // int ret = sdkPrintImage(&format, (const u8*)gBuf, width, height);
-    // ret     = sdkPrintStart();
-    int ret = ddi_thmprn_print_image(0, width, height, gBuf);
-    if (ret != DDI_OK) {
-        return translateSdkErr(SDK_PRINT_ERR_BASE);
+
+    s32 ret = ddi_thmprn_print_image(0, width, height, bmp);
+
+    err = translateDdiErr(ret);
+
+    if (err == PRNT_ERR_NOK) {
+        s32 status = ddi_thmprn_get_status();
+
+        switch (status) {
+        case PRN_NO_PAPER:
+            return PRNT_ERR_NO_PAPER;
+
+        case PRN_OVER_TEMP:
+            return PRNT_ERR_OVER_HEAT;
+
+        default:
+            break;
+        }
     }
-    return translateSdkErr(PRNT_ERR_OK);
+
+    return err;
 }
 
 OOP_CTOR(PrinterT3Rtos) {
-    self->base.vtable.init      = init;
+    self->base.vtable.drvInit   = drvInit;
     self->base.vtable.open      = open;
     self->base.vtable.close     = close;
+    self->base.vtable.waitDone  = waitDone;
     self->base.vtable.getStatus = getStatus;
     self->base.vtable.setGray   = setGray;
     self->base.vtable.getGray   = getGray;
     self->base.vtable.printBmp  = printBmp;
+
+    self->grayLevel = PRNT_GRAY_LVL_LOW;
 }
 
 #endif

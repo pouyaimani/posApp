@@ -108,6 +108,8 @@ typedef struct {
 
     bool forcePrint;
 
+    bool requiresPrinter;
+
 } TxnFlowConfig;
 
 /* ================= Runtime ================= */

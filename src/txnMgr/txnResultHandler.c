@@ -7,6 +7,8 @@
 #include "ui/infoPage.h"
 #include "receipt/receiptTemplates.h"
 #include "record/txnRecs.h"
+#include "deviceCheck/deviceCheck.h"
+#include "printer/printer.h"
 
 /******************************************************************
  *                      Communication messages
@@ -158,24 +160,57 @@ static bool showTransactionResult(const TxnFlowStatus* st, const TxnData* data,
  *                         Start rejection
  ******************************************************************/
 
-static void handleRejected(TxnMgrError err, InfoDone cb) {
-    LOG_TXN("TxnResult: transaction start rejected; error=%d", (int)err);
+static Phrases_t printerMessage(DeviceCheckResult check) {
+    switch (check.status) {
+    case DEV_CHECK_STAT_BUSY:
+        return PHRASE_PRINTER_BUSY;
+
+    case DEV_CHECK_STAT_NOT_READY:
+        switch ((PrinterStatus_t)check.detail) {
+        case PRNT_STAT_NO_PAPER:
+            return PHRASE_PRINTER_CHECK_PAPER;
+
+        case PRNT_STAT_OVER_HEAT:
+            return PHRASE_PRINTER_OVERHEAT;
+
+        default:
+            break;
+        }
+        break;
+
+    case DEV_CHECK_STAT_NOT_SUPPORTED:
+        return PHRASE_PRINTER_NOT_SUPPORTED;
+
+    default:
+        break;
+    }
+
+    return PHRASE_PRINTER_NOT_READY;
+}
+
+static void handleRejected(TxnResultHandle handle) {
+    LOG_TXN("TxnResult: transaction start rejected; error=%d", (int)handle.err);
 
     /*
-     * A rejected request may occur while another transaction is
-     * running. Do not replace its screen or navigate it to idle.
+     * Do not interrupt an existing transaction.
      */
     if (txnMgr()->active) {
         LOG_TXN("TxnResult: preserving active transaction after rejection");
         return;
     }
 
-    /*
-     * TODO:
-     * Map individual rejection errors to dedicated phrases when
-     * those phrases are available.
-     */
-    showFailure(phraseGetDef(PHRASE_TXN_REJECTED), cb);
+    Phrases_t phrase = PHRASE_TXN_REJECTED;
+
+    switch (handle.err) {
+    case TXN_MGR_ERR_PRINTER_NOT_READY:
+        phrase = printerMessage(handle.deviceCheck);
+        break;
+
+    default:
+        break;
+    }
+
+    showFailure(phraseGetDef(phrase), handle.onDone);
 }
 
 /******************************************************************
@@ -285,7 +320,7 @@ void txnResultHandle(TxnResultHandle handle) {
             (int)handle.result, (int)handle.step, (int)handle.err);
 
     if (handle.result == TXN_MGR_RESULT_REJECT) {
-        handleRejected(handle.err, handle.onDone);
+        handleRejected(handle);
         return;
     }
     if (handle.result == TXN_MGR_RESULT_SUCCESS) {

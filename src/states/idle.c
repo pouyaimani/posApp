@@ -35,6 +35,7 @@
 #include "pinMgr/pinMgr.h"
 #include "reportMgr/reportMgr.h"
 #include "networkMgr/networkMgr.h"
+#include "deviceCheck/deviceCheck.h"
 
 static lv_obj_t* mainIcon;
 
@@ -176,9 +177,19 @@ void onPoweroff(int idx, void* userData);
 
 static void poweroff() { onPoweroff(0, NULL); }
 
+static void checkPrinter() {
+    /*
+     * Check printer readiness before accepting the transaction.
+     */
+    DeviceCheckResult check = DEVICE_CHECK(DEV_CHECK_COMP_PRINTER);
+
+    LOG_TRACE("TxnMgr: printer not ready; status=%d, detail=%ld",
+              (int)check.status, (long)check.detail);
+}
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
-    {KEY_1, NULL},
+    {KEY_1, checkPrinter},
     {KEY_2, NULL},
     {KEY_3, NULL},
     {KEY_4, handleMute},
