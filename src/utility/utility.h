@@ -309,4 +309,6 @@ int maskPhoneNumber(const char* phone, char* output, size_t outputSize);
 
 bool isAlphaNumeric(unsigned char c);
 
+size_t ui_text_makePixelPadding(char* out, size_t outSize, uint32_t pixels);
+
 #endif

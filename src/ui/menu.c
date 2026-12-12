@@ -43,9 +43,54 @@
 /* Disable scrolling animation for immediate keypad feedback. */
 #define MENU_SCROLL_ANIM LV_ANIM_OFF
 
+#define MENU_NUM_COL_WIDTH 16
+#define MENU_NUMBER_GAP    " "
+#define MENU_RLM           "\xE2\x80\x8F"
+#define MENU_PADDING_SIZE  8U
+
 /* Shared, immutable after initialization; initialize in the LVGL thread. */
 static lv_style_t menuRowStyle;
 static bool       menuRowStyleReady = false;
+
+#include <string.h>
+
+static bool isAsciiText(const char* text) {
+    if (text == NULL) {
+        return true;
+    }
+
+    while (*text) {
+        if ((uint8_t)*text >= 0x80U) {
+            return false;
+        }
+
+        ++text;
+    }
+
+    return true;
+}
+
+static int32_t getTextPadding(const char* text, const lv_font_t* font,
+                              int32_t targetWidth, int32_t letterSpace) {
+    if (text == NULL || font == NULL) {
+        return 0;
+    }
+
+    const int32_t textWidth =
+        lv_text_get_width(text, strlen(text), font, letterSpace);
+
+    const int32_t spaceWidth =
+        lv_text_get_width(" ", 1, font, letterSpace) + letterSpace;
+
+    const int32_t remaining = targetWidth - textWidth;
+
+    if (remaining <= 0 || spaceWidth <= 0) {
+        return 0;
+    }
+
+    /* Round to the nearest number of spaces. */
+    return (remaining + spaceWidth / 2) / spaceWidth;
+}
 
 static void ensureRowStyle(void) {
     if (menuRowStyleReady) {
@@ -56,6 +101,7 @@ static void ensureRowStyle(void) {
     lv_style_set_text_font(&menuRowStyle, &FONT_20);
     lv_style_set_text_align(&menuRowStyle, LV_TEXT_ALIGN_RIGHT);
     lv_style_set_pad_top(&menuRowStyle, MENU_ROW_TEXT_PAD_TOP);
+    lv_style_set_text_letter_space(&menuRowStyle, 0);
     menuRowStyleReady = true;
 }
 
@@ -160,8 +206,6 @@ static void saveRow(Menu* menu, uint16_t idx, lv_obj_t* row, State* state,
 
 void ui_menu_addItem(Menu* menu, const char* text, lv_text_align_t txtAlign,
                      State* state, MenuItemCallback_t cb, void* user_data) {
-    /* Retained for source compatibility; the selected layout is always RTL-menu
-     * title followed by whitespace and a right-side number. */
     (void)txtAlign;
 
     if (!canAddItem(menu)) {
@@ -169,15 +213,45 @@ void ui_menu_addItem(Menu* menu, const char* text, lv_text_align_t txtAlign,
     }
 
     ensureRowStyle();
+
     const uint16_t idx = menu->cnt;
-    lv_obj_t*      row = createRow(menu);
+
+    lv_obj_t* row = createRow(menu);
+
     if (row == NULL) {
         return;
     }
 
-    lv_label_set_text_fmt(row, "%u" MENU_NUMBER_GAP "%s", (unsigned)(idx + 1U),
-                          text != NULL ? text : "");
+    char number[8];
+    char padding[MENU_PADDING_SIZE];
+
+    lv_snprintf(number, sizeof(number), "%u", (unsigned)(idx + 1U));
+
+    ui_text_getPixelPadding(padding, sizeof(padding), number, &FONT_20,
+                            MENU_NUM_COL_WIDTH);
+
+    const char* title = text != NULL ? text : "";
+
+    if (isAsciiText(title)) {
+
+        /* English / ASCII titles */
+        lv_obj_set_style_base_dir(row, LV_BASE_DIR_LTR, 0);
+
+        lv_label_set_text_fmt(row, "%s" MENU_NUMBER_GAP " - %s%s", title,
+                              padding, number);
+
+    } else {
+
+        /* Persian / mixed Unicode titles */
+        lv_obj_set_style_base_dir(row, LV_BASE_DIR_RTL, 0);
+
+        lv_label_set_text_fmt(
+            row, "%s" MENU_RLM "%s" MENU_RLM " - " MENU_NUMBER_GAP "%s", number,
+            padding, title);
+    }
+
     saveRow(menu, idx, row, state, cb, user_data, false);
+
     LOG_TRACE("menu.addItem: added index=%u", (unsigned)idx);
 }
 

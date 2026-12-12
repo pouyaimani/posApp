@@ -11,6 +11,62 @@
 #include "len.h"
 #include "settings/settings.h"
 #include "network/network.h"
+#include "font/font_padding.h"
+
+size_t ui_text_makePixelPadding(char* out, size_t outSize, uint32_t pixels) {
+    static const char* const glyphs[] = {
+        FONT_PAD_1PX, FONT_PAD_2PX, FONT_PAD_4PX, FONT_PAD_8PX, FONT_PAD_16PX};
+
+    if (out == NULL || outSize == 0U) {
+        return 0U;
+    }
+
+    size_t offset = 0U;
+
+    for (int i = 4; i >= 0; --i) {
+
+        const uint32_t width = 1U << i;
+
+        while (pixels >= width) {
+
+            if (outSize - offset < 4U) {
+                out[offset] = '\0';
+                return offset;
+            }
+
+            memcpy(out + offset, glyphs[i], 3U);
+
+            offset += 3U;
+            pixels -= width;
+        }
+    }
+
+    out[offset] = '\0';
+
+    return offset;
+}
+
+size_t ui_text_getPixelPadding(char* out, size_t outSize, const char* text,
+                               const lv_font_t* font, int32_t targetWidth) {
+    if (out == NULL || outSize == 0U) {
+        return 0U;
+    }
+
+    out[0] = '\0';
+
+    if (text == NULL || font == NULL) {
+        return 0U;
+    }
+
+    const int32_t width = lv_text_get_width(text, strlen(text), font, 0);
+
+    if (width >= targetWidth) {
+        return 0U;
+    }
+
+    return ui_text_makePixelPadding(out, outSize,
+                                    (uint32_t)(targetWidth - width));
+}
 
 /**
  * @brief Copy only numeric characters from source string.

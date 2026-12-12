@@ -17,6 +17,8 @@
 
 #if MY_FONT_16
 
+#include "font_padding.h"
+
 /*-----------------
  *    BITMAPS
  *----------------*/
@@ -24025,7 +24027,7 @@ lv_font_t my_font_16 = {
     .dsc = &font_dsc, /*The custom font data. Will be accessed by
                          `get_glyph_bitmap/dsc` */
 #if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
-    .fallback = &my_font_16,
+    .fallback = &FONT_PADDING,
 #endif
     .user_data = NULL,
 };
