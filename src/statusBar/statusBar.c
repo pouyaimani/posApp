@@ -83,7 +83,8 @@ void dtScroll(lv_obj_t* label1, lv_obj_t* label2) {
 static void updateDate() {
     DEFINE_STRING(dt, 24);
     DEFINE_STRING(day, 24);
-    formatDateTimeStr(dt, day, sizeof(dt));
+    formatJalDateStr(dt, day, sizeof(dt));
+    // formatDateTimeStr(dt, day, sizeof(dt));
     setTextIfChanged(ldate, dt);
     setTextIfChanged(lday, day);
 }

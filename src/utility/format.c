@@ -271,7 +271,7 @@ void extractDatetimeInt(const char* buf, uint32_t* date, uint32_t* time) {
     *time  = toInt(tmp);
 }
 
-void formatJalDateTimeStr(char* date, char* day, size_t out_size) {
+void formatJalDateStr(char* date, char* day, size_t out_size) {
     DateTime* dt = OOP_CALL(sys(), getDateTime);
 
     int yy, mm, dd;
