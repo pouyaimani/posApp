@@ -23,7 +23,7 @@ static void uiFadeShowCompleted(lv_anim_t* anim) {
 
     lv_obj_remove_local_style_prop(obj, LV_STYLE_OPA, LV_PART_MAIN);
 
-    LOG_TRACE("animFade: show completed obj=%p", (void*)obj);
+    LOG_UI("animFade: show completed obj=%p", (void*)obj);
 }
 
 /**
@@ -39,7 +39,7 @@ static void uiFadeHideCompleted(lv_anim_t* anim) {
 
     lv_obj_remove_local_style_prop(obj, LV_STYLE_OPA, LV_PART_MAIN);
 
-    LOG_TRACE("animFade: hide completed obj=%p", (void*)obj);
+    LOG_UI("animFade: hide completed obj=%p", (void*)obj);
 }
 
 /**

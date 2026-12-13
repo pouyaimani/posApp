@@ -66,7 +66,7 @@ static int8_t receiptSectionTerminalInfo(Receipt* rec) {
 
 static int8_t receiptSectionBankName(Receipt* rec, const char* pan) {
     RETURN_VALUE_IF_NULL(pan, ;, ERR_NOK);
-    LOG_TRACE("Receipt: extracting bank name from PAN");
+    LOG_REC("Receipt: extracting bank name from PAN");
     DEFINE_STRING(bin, LEN_MAX_BIN + 1);
     extractBin(pan, bin, sizeof(bin), LEN_MAX_BIN);
     DEFINE_STRING(maskedPan, LEN_MAX_PAN + 1);
@@ -181,7 +181,7 @@ static int8_t receiptSectionAmount(Receipt* rec, const uint64_t* amount) {
     DEFINE_STRING(amountStr, 36);
     DEFINE_STRING(amountSep, 24);
     DEFINE_STRING(txt, 128);
-    LOG_TRACE("Digital receipt: amount = %llu", *amount);
+    LOG_REC("Digital receipt: amount = %llu", *amount);
     snprintf(amountStr, sizeof(amountStr), "%llu", *amount);
     amountSeparator(amountStr, amountSep, sizeof(amountSep));
     memset(amountStr, 0, sizeof(amountStr));
@@ -295,7 +295,7 @@ static int8_t buildPurchaseReceipt(Receipt* rec, ReceiptData* data) {
     if (data->txn.core.respCode != RESP_CODE_SUCESS) {
         receiptSectionFailure(rec, data->txn.core.respCode);
     } else {
-        LOG_TRACE("Digital receipt: amount = %llu", txn->core.amount);
+        LOG_REC("Digital receipt: amount = %llu", txn->core.amount);
         RETURN_VALUE_IF_NOT(
             receiptSectionAmount(rec, &txn->core.amount), ERR_OK, ;, ERR_NOK);
     }
@@ -315,7 +315,7 @@ static int8_t buildKahrobaPurchaseReceipt(Receipt* rec, ReceiptData* data) {
     if (data->txn.core.respCode != RESP_CODE_SUCESS) {
         receiptSectionFailure(rec, data->txn.core.respCode);
     } else {
-        LOG_TRACE("Digital receipt: amount = %llu", txn->core.amount);
+        LOG_REC("Digital receipt: amount = %llu", txn->core.amount);
         RETURN_VALUE_IF_NOT(
             receiptSectionAmount(rec, &txn->core.amount), ERR_OK, ;, ERR_NOK);
     }
@@ -1024,9 +1024,9 @@ static void DigRecfillCommon(TxnData* data) {
     DEFINE_STRING(timeStr, 24);
     dateToJalaliStr(idate, dateStr, sizeof(dateStr));
     timeToStr(itime, timeStr, sizeof(timeStr));
-    LOG_TRACE("packed dt = %llu, date = %lu, time = %lu, date str "
-              "= %s, time str = %s",
-              data->dateTime, idate, itime, dateStr, timeStr);
+    LOG_REC("packed dt = %llu, date = %lu, time = %lu, date str "
+            "= %s, time str = %s",
+            data->dateTime, idate, itime, dateStr, timeStr);
 
     bool success = (data->core.respCode == 0);
 
@@ -1144,15 +1144,15 @@ Result_t showDigitalRec(TxnData* data) {
         res.err = ERR_DSC_INVALID_ARG;
         return res;
     }
-    LOG_TRACE("DigitalRec: before initialization; data=%p, pan buffer=%p",
-              (void*)data, (void*)data->core.pan);
+    LOG_REC("DigitalRec: before initialization; data=%p, pan buffer=%p",
+            (void*)data, (void*)data->core.pan);
 
     CALL_ONCE(createDigitalRec(););
 
-    LOG_TRACE("DigitalRec: after initialization; data=%p, pan buffer=%p",
-              (void*)data, (void*)data->core.pan);
+    LOG_REC("DigitalRec: after initialization; data=%p, pan buffer=%p",
+            (void*)data, (void*)data->core.pan);
 
-    LOG_TRACE("amount = %llu", data->core.amount);
+    LOG_REC("amount = %llu", data->core.amount);
     DigRecfillCommon(data);
     DigitalReceiptBuilder builder = NULL;
     switch (data->core.txnType) {

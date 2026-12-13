@@ -115,11 +115,11 @@ static bool loadSavedWifiPassword(const WifiApInfo_t* ap, char* password,
     WifiPmResult result = wifiPwdMgr()->lookup(&pmAp, password, capacity);
 
     if (result == WIFI_PM_OK) {
-        LOG_TRACE("WiFi: saved password found");
+        LOG_NETMGR("WiFi: saved password found");
         return true;
     }
 
-    LOG_TRACE("WiFi: no saved password, result=%d", (int)result);
+    LOG_NETMGR("WiFi: no saved password, result=%d", (int)result);
 
     return false;
 }
@@ -173,7 +173,7 @@ STATE_DEF_ENTER(WifiEnterPass) {
 
             inmgr()->set(INPUT_TYPE_KEYPAD, savedPwd);
 
-            LOG_TRACE("WiFi: saved password loaded into input");
+            LOG_NETMGR("WiFi: saved password loaded into input");
 
         } else {
             LOG_WARN("WiFi: saved password exceeds input limit");
@@ -181,7 +181,7 @@ STATE_DEF_ENTER(WifiEnterPass) {
 
     } else if (result == WIFI_PM_ERR_NOT_FOUND) {
 
-        LOG_TRACE("WiFi: no saved password for selected AP");
+        LOG_NETMGR("WiFi: no saved password for selected AP");
 
     } else {
 
@@ -272,14 +272,14 @@ STATE_DEF_ENTER(WifiScan) {
      */
     wifi()->onUserSelection = true;
 
-    LOG_TRACE("Manual WiFi: selection requested");
+    LOG_NETMGR("Manual WiFi: selection requested");
 
     if (ac->isReady() && !ac->canHandoff()) {
 
         manualWifiWaiting = true;
 
-        LOG_TRACE("Manual WiFi: waiting for auto, stage=%d",
-                  (int)ac->getStage());
+        LOG_NETMGR("Manual WiFi: waiting for auto, stage=%d",
+                   (int)ac->getStage());
 
         /*
          * Stop after the current HAL operation completes.
@@ -292,7 +292,7 @@ STATE_DEF_ENTER(WifiScan) {
         return;
     }
 
-    LOG_TRACE("Manual WiFi: HAL available");
+    LOG_NETMGR("Manual WiFi: HAL available");
 
     startManualWifiScan(state);
 }
@@ -326,26 +326,26 @@ STATE_DEF_HANDLE(WifiScan, KeypadEvent) {
 }
 
 STATE_DEF_HANDLE(WifiScan, WifiEvent) {
-    LOG_TRACE("Manual WiFi: event type=%d, waiting=%d, AP count=%u",
-              (int)ev->type, (int)manualWifiWaiting,
-              (unsigned)wifi()->apList.size);
+    LOG_NETMGR("Manual WiFi: event type=%d, waiting=%d, AP count=%u",
+               (int)ev->type, (int)manualWifiWaiting,
+               (unsigned)wifi()->apList.size);
 
     if (ev->type == WIFI_EV_SCAN) {
-        LOG_TRACE("Manual WiFi: scan event status=%d", (int)ev->scanStatus);
+        LOG_NETMGR("Manual WiFi: scan event status=%d", (int)ev->scanStatus);
     }
 
     if (manualWifiWaiting) {
         WifiAutoConnector* ac = wifiAutoConnector();
 
         if (!ac->canHandoff()) {
-            LOG_TRACE("Manual WiFi: still waiting, auto stage=%d",
-                      (int)ac->getStage());
+            LOG_NETMGR("Manual WiFi: still waiting, auto stage=%d",
+                       (int)ac->getStage());
             return;
         }
 
         manualWifiWaiting = false;
-        LOG_TRACE("Manual WiFi: auto operation completed, event type=%d",
-                  (int)ev->type);
+        LOG_NETMGR("Manual WiFi: auto operation completed, event type=%d",
+                   (int)ev->type);
 
         if (ev->type == WIFI_EV_SCAN) {
             /*
@@ -353,30 +353,30 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
              * Its AP list is already in wifi()->apList.
              * Let the scan-result handler below inspect that list.
              */
-            LOG_TRACE("Manual WiFi: reusing auto scan, status=%d, AP count=%u",
-                      (int)ev->scanStatus, (unsigned)wifi()->apList.size);
+            LOG_NETMGR("Manual WiFi: reusing auto scan, status=%d, AP count=%u",
+                       (int)ev->scanStatus, (unsigned)wifi()->apList.size);
         } else {
             /*
              * The automatic disconnect/connect completed.
              * We still need a scan result to populate the manual menu.
              */
-            LOG_TRACE("Manual WiFi: handoff after non-scan event, "
-                      "starting manual scan");
+            LOG_NETMGR("Manual WiFi: handoff after non-scan event, "
+                       "starting manual scan");
             startManualWifiScan(state);
             return;
         }
     }
 
     if (ev->type != WIFI_EV_SCAN) {
-        LOG_TRACE("Manual WiFi: ignoring non-scan event type=%d",
-                  (int)ev->type);
+        LOG_NETMGR("Manual WiFi: ignoring non-scan event type=%d",
+                   (int)ev->type);
         return;
     }
 
     if (ev->scanStatus == WIFI_SCAN_SUCCEED) {
         uint16_t count = wifi()->apList.size;
 
-        LOG_TRACE("Manual WiFi: scan succeeded, AP count=%u", (unsigned)count);
+        LOG_NETMGR("Manual WiFi: scan succeeded, AP count=%u", (unsigned)count);
 
         if (count == 0u) {
             LOG_WARN("Manual WiFi: scan succeeded but AP list is empty");
@@ -407,12 +407,14 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
             normalizeSsid(wifi()->apList.list[i].essid,
                           sizeof(wifi()->apList.list[i].essid), safeSsid,
                           sizeof(safeSsid));
-            LOG_TRACE("Manual WiFi: adding AP menu item index=%u", (unsigned)i);
+            LOG_NETMGR("Manual WiFi: adding AP menu item index=%u",
+                       (unsigned)i);
             ui_menu_addItem(wifiMenu, safeSsid, LV_TEXT_ALIGN_RIGHT,
                             wifiEnterPass, NULL, NULL);
         }
 
-        LOG_TRACE("Manual WiFi: displaying AP menu, count=%u", (unsigned)count);
+        LOG_NETMGR("Manual WiFi: displaying AP menu, count=%u",
+                   (unsigned)count);
 
         HIDE_INFO();
         ui_menu_show(wifiMenu);
@@ -422,8 +424,8 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                        phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
     } else {
-        LOG_TRACE("Manual WiFi: scan event is not terminal, status=%d",
-                  (int)ev->scanStatus);
+        LOG_NETMGR("Manual WiFi: scan event is not terminal, status=%d",
+                   (int)ev->scanStatus);
     }
 }
 
@@ -526,7 +528,7 @@ STATE_DEF_EXIT(CellularLogin) {
 
     cellularUiActive = false;
 
-    LOG_TRACE("CellularLogin: exiting");
+    LOG_NETMGR("CellularLogin: exiting");
 }
 
 STATE_DEF_HANDLE(CellularLogin, KeypadEvent) {
@@ -551,7 +553,7 @@ static void showSimSlotMenu(uint16_t idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
 
-    LOG_TRACE("Connections: opening SIM selection menu");
+    LOG_NETMGR("Connections: opening SIM selection menu");
 
     // Result_t res = network()->init(NET_ROUTE_CELLULAR);
 
@@ -675,7 +677,7 @@ static bool createUi(void) {
 
     NetRoute_t route = OOP_CALL(net, getRoute);
 
-    LOG_TRACE("Connections: configured route=%d", (int)route);
+    LOG_NETMGR("Connections: configured route=%d", (int)route);
 
     if (sys()->module.wifi) {
 
@@ -726,8 +728,8 @@ static bool createUi(void) {
 
         ui_menu_set_item_detail(menu, chosenIdx, phraseGetDef(phrase), color);
 
-        LOG_TRACE("Connections: selected index=%d, connected=%d", chosenIdx,
-                  (int)connected);
+        LOG_NETMGR("Connections: selected index=%d, connected=%d", chosenIdx,
+                   (int)connected);
     } else {
 
         LOG_WARN("Connections: configured route is unavailable");
@@ -738,7 +740,7 @@ static bool createUi(void) {
 
 STATE_DEF_ENTER(Connectios) {
 
-    LOG_TRACE("Connections: entering");
+    LOG_NETMGR("Connections: entering");
 
     wifi()->onUserSelection = false;
 

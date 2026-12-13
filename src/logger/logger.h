@@ -173,6 +173,14 @@ Logger* logger();
 #define LOGGER_ENABLE_CELL    0
 #define LOGGER_ENABLE_WIFI    0
 #define LOGGER_ENABLE_NETMGR  0
+#define LOGGER_ENABLE_PRINTER 0
+#define LOGGER_ENABLE_NET     0
+#define LOGGER_ENABLE_UTIL    0
+#define LOGGER_ENABLE_INFMGR  0
+#define LOGGER_ENABLE_REC     0
+#define LOGGER_ENABLE_UI      0
+#define LOGGER_ENABLE_NTH     0
+#define LOGGER_ENABLE_SPWD    0
 
 #if LOGGER_ENABLE_PED
 #define LOG_PED(...) LOG_TRACE(__VA_ARGS__)
@@ -268,6 +276,54 @@ Logger* logger();
 #define LOG_NETMGR(...) LOG_TRACE(__VA_ARGS__)
 #else
 #define LOG_NETMGR(...) ;
+#endif
+
+#if LOGGER_ENABLE_PRINTER
+#define LOG_PRNT(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_PRNT(...) ;
+#endif
+
+#if LOGGER_ENABLE_NET
+#define LOG_NET(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_NET(...) ;
+#endif
+
+#if LOGGER_ENABLE_UTIL
+#define LOG_UTIL(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_UTIL(...) ;
+#endif
+
+#if LOGGER_ENABLE_INFMGR
+#define LOG_INFMGR(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_INFMGR(...) ;
+#endif
+
+#if LOGGER_ENABLE_REC
+#define LOG_REC(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_REC(...) ;
+#endif
+
+#if LOGGER_ENABLE_UI
+#define LOG_UI(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_UI(...) ;
+#endif
+
+#if LOGGER_ENABLE_NTH
+#define LOG_NTH(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_NTH(...) ;
+#endif
+
+#if LOGGER_ENABLE_SPWD
+#define LOG_SPWD(...) LOG_TRACE(__VA_ARGS__)
+#else
+#define LOG_SPWD(...) ;
 #endif
 
 #endif

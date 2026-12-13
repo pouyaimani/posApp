@@ -62,11 +62,11 @@ static NetError_t setRoute(Network* self, NetRoute_t route) {
         return NET_ERR_INPUT_ERR;
     }
 
-    LOG_TRACE("Network: sdkNetSetRoute BEGIN, route=%d", (int)sdkRoute);
+    LOG_NET("Network: sdkNetSetRoute BEGIN, route=%d", (int)sdkRoute);
 
     int ret = sdkNetSetRoute(sdkRoute);
 
-    LOG_TRACE("Network: sdkNetSetRoute END, ret=%d", ret);
+    LOG_NET("Network: sdkNetSetRoute END, ret=%d", ret);
 
     return ret == SDK_NET_OK ? NET_ERR_OK : NET_ERR_INPUT_ERR;
 }
@@ -111,9 +111,9 @@ static int32_t create(Network* self, SocketAddr_t* addr, SocketType_t type) {
             addr->ip, addr->port);
         return -1;
     }
-    LOG_TRACE("T3Rtos: creating socket ...");
+    LOG_NET("T3Rtos: creating socket ...");
     int32_t fd = sdkNetCreateSocket(&sadrr, sdkst);
-    LOG_TRACE("T3Rtos: fd = %d", fd);
+    LOG_NET("T3Rtos: fd = %d", fd);
     return fd;
 }
 
@@ -141,11 +141,11 @@ static SocketStatus_t getStatus(Network* self, int32_t id) {
 
 static NetError_t close(Network* self, int32_t id) {
     VAR_UNUSED(self);
-    LOG_TRACE("T3Rtos: closing socket = <%d>", id);
+    LOG_NET("T3Rtos: closing socket = <%d>", id);
     int            ret = sdkNetCloseSocket(id);
     SocketStatus_t st  = getStatus(self, id);
 
-    LOG_TRACE("socket close ret=%d, status after close=%d", ret, st);
+    LOG_NET("socket close ret=%d, status after close=%d", ret, st);
     return ret == SDK_NET_OK ? NET_ERR_OK : NET_ERR_INPUT_ERR;
 }
 

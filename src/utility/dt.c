@@ -186,41 +186,41 @@ bool timeValidate(const char* in) {
  * Returns true on success, false on invalid input.
  */
 bool getDateTimeBcd(uint8_t date_bcd[3], uint8_t time_bcd[3]) {
-    LOG_TRACE("txnEmvGetDateTimeBcd: start");
+    LOG_UTIL("txnEmvGetDateTimeBcd: start");
 
     if (!date_bcd || !time_bcd) {
-        LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - NULL output buffer");
+        LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - NULL output buffer");
         return false;
     }
 
     DateTime* dt = OOP_CALL(sys(), getDateTime);
 
     if (!dt) {
-        LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - RTC returned NULL");
+        LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - RTC returned NULL");
         return false;
     }
 
     /* Validate string termination: YYMMDD / HHMMSS. */
     if (dt->date[6] != '\0' || dt->time[6] != '\0') {
-        LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - invalid RTC string length");
+        LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - invalid RTC string length");
         return false;
     }
 
-    LOG_TRACE("txnEmvGetDateTimeBcd: RTC date=%s time=%s", dt->date, dt->time);
+    LOG_UTIL("txnEmvGetDateTimeBcd: RTC date=%s time=%s", dt->date, dt->time);
 
     /* Validate all characters are decimal digits. */
     for (size_t i = 0u; i < 6u; ++i) {
         if (dt->date[i] < '0' || dt->date[i] > '9') {
-            LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - "
-                      "invalid date digit index=%u value=0x%02X",
-                      (unsigned int)i, (unsigned int)(uint8_t)dt->date[i]);
+            LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - "
+                     "invalid date digit index=%u value=0x%02X",
+                     (unsigned int)i, (unsigned int)(uint8_t)dt->date[i]);
             return false;
         }
 
         if (dt->time[i] < '0' || dt->time[i] > '9') {
-            LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - "
-                      "invalid time digit index=%u value=0x%02X",
-                      (unsigned int)i, (unsigned int)(uint8_t)dt->time[i]);
+            LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - "
+                     "invalid time digit index=%u value=0x%02X",
+                     (unsigned int)i, (unsigned int)(uint8_t)dt->time[i]);
             return false;
         }
     }
@@ -246,10 +246,10 @@ bool getDateTimeBcd(uint8_t date_bcd[3], uint8_t time_bcd[3]) {
     if (month < 1u || month > 12u || day < 1u || day > 31u || hour > 23u ||
         minute > 59u || second > 59u) {
 
-        LOG_TRACE("txnEmvGetDateTimeBcd: ERROR - "
-                  "invalid date/time range "
-                  "month=%u day=%u hour=%u minute=%u second=%u",
-                  month, day, hour, minute, second);
+        LOG_UTIL("txnEmvGetDateTimeBcd: ERROR - "
+                 "invalid date/time range "
+                 "month=%u day=%u hour=%u minute=%u second=%u",
+                 month, day, hour, minute, second);
         return false;
     }
 
@@ -270,12 +270,12 @@ bool getDateTimeBcd(uint8_t date_bcd[3], uint8_t time_bcd[3]) {
     memcpy(date_bcd, date, sizeof(date));
     memcpy(time_bcd, time, sizeof(time));
 
-    LOG_TRACE("txnEmvGetDateTimeBcd: BCD date=%02X%02X%02X "
-              "time=%02X%02X%02X",
-              (unsigned int)date_bcd[0], (unsigned int)date_bcd[1],
-              (unsigned int)date_bcd[2], (unsigned int)time_bcd[0],
-              (unsigned int)time_bcd[1], (unsigned int)time_bcd[2]);
+    LOG_UTIL("txnEmvGetDateTimeBcd: BCD date=%02X%02X%02X "
+             "time=%02X%02X%02X",
+             (unsigned int)date_bcd[0], (unsigned int)date_bcd[1],
+             (unsigned int)date_bcd[2], (unsigned int)time_bcd[0],
+             (unsigned int)time_bcd[1], (unsigned int)time_bcd[2]);
 
-    LOG_TRACE("txnEmvGetDateTimeBcd: success");
+    LOG_UTIL("txnEmvGetDateTimeBcd: success");
     return true;
 }

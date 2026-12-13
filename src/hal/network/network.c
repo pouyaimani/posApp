@@ -68,7 +68,7 @@ static Result_t applyRoute(NetRoute_t route) {
 
     Result_t res = {.err = ERR_DSC_OK};
 
-    LOG_TRACE("Network: applying route=%d", (int)route);
+    LOG_NET("Network: applying route=%d", (int)route);
 
     /*
      * sdkNetSetRoute() may internally modify
@@ -119,7 +119,7 @@ static Result_t setRoute(NetRoute_t route) {
 
     if (currentRoute == route) {
 
-        LOG_TRACE("Network: route already configured");
+        LOG_NET("Network: route already configured");
 
         return res;
     }
@@ -143,7 +143,7 @@ static void finishInit(Result_t res) {
 
         initStatus = NET_INIT_SUCCESS;
 
-        LOG_TRACE("Network: initialization completed");
+        LOG_NET("Network: initialization completed");
 
     } else {
 
@@ -171,7 +171,7 @@ static void checkInitResult(void) {
 
     case CELL_OPEN_SUCCESS:
 
-        LOG_TRACE("Network: cellular module opened");
+        LOG_NET("Network: cellular module opened");
 
         break;
 
@@ -234,7 +234,7 @@ static Result_t initCellular(void) {
 
     getEventloop()->registerChecker(checkInitResult);
 
-    LOG_TRACE("Network: waiting for cellular initialization");
+    LOG_NET("Network: waiting for cellular initialization");
 
     return res;
 }
@@ -272,7 +272,7 @@ static Result_t initWifi(void) {
         return res;
     }
 
-    LOG_TRACE("Network: WiFi initialized");
+    LOG_NET("Network: WiFi initialized");
 
     return res;
 }
@@ -310,7 +310,7 @@ static Result_t startInit(NetRoute_t route) {
     initResult = res;
     initStatus = NET_INIT_PENDING;
 
-    LOG_TRACE("Network: initialization started, route=%d", (int)route);
+    LOG_NET("Network: initialization started, route=%d", (int)route);
 
     /*
      * Configure the route first, following the

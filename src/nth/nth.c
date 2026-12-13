@@ -139,7 +139,7 @@ void nth_init() {
 }
 
 NthTransaction* nth_allocTransaction(void) {
-    NTH_LOG("nth: allocating transaction ...");
+    LOG_NTH("nth: allocating transaction ...");
     for (size_t i = 0; i < NT_MAX_TRANSACTIONS; i++) {
 
         NthTransaction* tx = &g_transactions[i];
@@ -159,11 +159,11 @@ NthTransaction* nth_allocTransaction(void) {
             tx->rxBuffer.capacity = sizeof(tx->ioStorage);
 
             tx->timeoutMs = NT_DEFAULT_TIMEOUT_MS;
-            NTH_LOG("nth: allocating transaction succeed.");
+            LOG_NTH("nth: allocating transaction succeed.");
             return tx;
         }
     }
-    NTH_LOG("nth: allocating transaction failed.");
+    LOG_NTH("nth: allocating transaction failed.");
     return NULL;
 }
 
@@ -174,7 +174,7 @@ void nth_disconnect(NthTransaction* tx) {
 
     if (tx->socketFd >= 0) {
 
-        NTH_LOG("NTH: closing socket = %d", tx->socketFd);
+        LOG_NTH("NTH: closing socket = %d", tx->socketFd);
 
         g_transport->close(tx->socketFd);
     }
@@ -192,7 +192,7 @@ void nth_disconnect(NthTransaction* tx) {
 
 void nth_releaseTransaction(NthTransaction* tx) {
     RETURN_IF_NULL(tx, ;);
-    NTH_LOG("nth: releasing transaction ...");
+    LOG_NTH("nth: releasing transaction ...");
     nth_disconnect(tx);
     tx->active = false;
     memset(tx, 0, sizeof(*tx));
@@ -202,7 +202,7 @@ static void nth_closeSocketOnly(NthTransaction* tx) {
     RETURN_IF_NULL(tx, ;);
 
     if (tx->socketFd >= 0) {
-        NTH_LOG("nth: closing connection socket = %d", tx->socketFd);
+        LOG_NTH("nth: closing connection socket = %d", tx->socketFd);
 
         g_transport->close(tx->socketFd);
     }
@@ -230,14 +230,14 @@ static void nth_scheduleConnectRetry(NthTransaction* tx, NthResult finalError) {
 
         tx->state = NTH_TX_CONNECTING;
 
-        NTH_LOG("nth: connect attempt %d/%d failed; retry %d in %d ms",
+        LOG_NTH("nth: connect attempt %d/%d failed; retry %d in %d ms",
                 tx->connectAttempt, NTH_CONNECT_MAX_ATTEMPTS,
                 tx->connectAttempt + 1, NTH_CONNECT_RETRY_DELAY_MS);
 
         return;
     }
 
-    NTH_LOG("nth: connect failed after %d attempts", tx->connectAttempt);
+    LOG_NTH("nth: connect failed after %d attempts", tx->connectAttempt);
 
     nth_fail(tx, finalError);
 }
@@ -251,12 +251,12 @@ static NthResult nth_startConnectAttempt(NthTransaction* tx) {
 
     tx->startTick = nth_getTick();
 
-    NTH_LOG("nth: connect attempt %d/%d to %s:%d", tx->connectAttempt,
+    LOG_NTH("nth: connect attempt %d/%d to %s:%d", tx->connectAttempt,
             NTH_CONNECT_MAX_ATTEMPTS, tx->connectHost, tx->connectPort);
 
     tx->socketFd = g_transport->connect(tx->connectHost, tx->connectPort);
 
-    NTH_LOG("nth: connect returned socket = %d", tx->socketFd);
+    LOG_NTH("nth: connect returned socket = %d", tx->socketFd);
 
     if (tx->socketFd < 0) {
 
@@ -285,7 +285,7 @@ static void nth_complete(NthTransaction* tx) {
     tx->prevState = tx->state;
     tx->state     = NTH_TX_COMPLETED;
 
-    NTH_LOG("nth: transaction completed, socket = %d", tx->socketFd);
+    LOG_NTH("nth: transaction completed, socket = %d", tx->socketFd);
 
     /*
      * Transaction is complete. We don't need the
@@ -355,7 +355,7 @@ NthResult nth_send(NthTransaction* tx, ByteArray* ba) {
     tx->startTick = nth_getTick();
 
     if (ba->len > tx->txBuffer.capacity) {
-        NTH_LOG("NTH: buffer overfllow.data len = %d, buffer capacity = %d",
+        LOG_NTH("NTH: buffer overfllow.data len = %d, buffer capacity = %d",
                 ba->len, tx->txBuffer.capacity);
         nth_fail(tx, NTH_ERR_OVERFLOW);
         return NTH_ERR_OVERFLOW;
@@ -376,7 +376,7 @@ NthResult nth_setTx(NthTransaction* tx, ByteArray* ba) {
     RETURN_VALUE_IF_NULL(ba->data, ;, NTH_ERR_INVALID_ARG);
 
     if (ba->len > tx->txBuffer.capacity) {
-        NTH_LOG("NTH: buffer overfllow.data len = %d, buffer capacity = %d",
+        LOG_NTH("NTH: buffer overfllow.data len = %d, buffer capacity = %d",
                 ba->len, tx->txBuffer.capacity);
         nth_fail(tx, NTH_ERR_OVERFLOW);
         return NTH_ERR_OVERFLOW;
@@ -432,7 +432,7 @@ static void nth_handleConnecting(NthTransaction* tx) {
         if ((int32_t)(now - tx->connectRetryTick) < 0)
             return;
 
-        NTH_LOG("nth: starting retry attempt %d", tx->connectAttempt + 1);
+        LOG_NTH("nth: starting retry attempt %d", tx->connectAttempt + 1);
 
         nth_startConnectAttempt(tx);
 
@@ -453,14 +453,14 @@ static void nth_handleConnecting(NthTransaction* tx) {
 
     if (ret > 0) {
 
-        NTH_LOG("nth: socket connected on attempt %d", tx->connectAttempt);
+        LOG_NTH("nth: socket connected on attempt %d", tx->connectAttempt);
 
         tx->connectRetryPending = false;
 
         tx->state = NTH_TX_READY;
 
         if (tx->onConnect) {
-            NTH_LOG("nth: calling connect callback.");
+            LOG_NTH("nth: calling connect callback.");
 
             tx->onConnect(tx, tx->userData);
         }
@@ -470,7 +470,7 @@ static void nth_handleConnecting(NthTransaction* tx) {
 
     if (ret < 0) {
 
-        NTH_LOG("nth: socket connect poll failed on attempt %d",
+        LOG_NTH("nth: socket connect poll failed on attempt %d",
                 tx->connectAttempt);
 
         nth_scheduleConnectRetry(tx, NTH_ERR_CONNECT);
@@ -497,15 +497,15 @@ static void nth_handleSending(NthTransaction* tx) {
     if (ret == 0) {
         return;
     }
-    NTH_LOG("nth: tx->socketFd = %d, tx->txOffset = %d, remian %d",
+    LOG_NTH("nth: tx->socketFd = %d, tx->txOffset = %d, remian %d",
             tx->socketFd, tx->txOffset, remain);
     if (ret < 0) {
-        NTH_LOG("nth: sending data failed. sent data len = %d", ret);
+        LOG_NTH("nth: sending data failed. sent data len = %d", ret);
         nth_fail(tx, NTH_ERR_SEND);
         return;
     }
 
-    NTH_LOG("nth: send %d bytes succeed.", ret);
+    LOG_NTH("nth: send %d bytes succeed.", ret);
 
     tx->txOffset += ret;
 
@@ -514,12 +514,12 @@ static void nth_handleSending(NthTransaction* tx) {
         tx->state     = NTH_TX_RECEIVING;
         tx->startTick = nth_getTick();
         if (tx->onSent) {
-            NTH_LOG("nth: calling send callback.");
+            LOG_NTH("nth: calling send callback.");
             tx->onSent(tx, tx->userData);
         }
         // nth_emitSendEvent(tx);
         nth_resetTx(tx);
-        NTH_LOG("nth: sending data succeed.");
+        LOG_NTH("nth: sending data succeed.");
     }
 }
 
@@ -533,7 +533,7 @@ static void nth_handleReceiving(NthTransaction* tx) {
     RETURN_IF_NULL(tx, ;);
 
     if (tx->streamRx && tx->onChunk == NULL) {
-        NTH_LOG("nth: streaming receive requires onChunk");
+        LOG_NTH("nth: streaming receive requires onChunk");
         nth_fail(tx, NTH_ERR_INTERNAL);
         return;
     }
@@ -567,7 +567,7 @@ static void nth_handleReceiving(NthTransaction* tx) {
     ioStatus = g_transport->recv(tx->socketFd, tx->rxBuffer.data + tx->rxOffset,
                                  remain, &received);
 
-    // LOG_TRACE("net receive io status = %d", ioStatus);
+    // LOG_NTH("net receive io status = %d", ioStatus);
 
     switch (ioStatus) {
 
@@ -580,24 +580,24 @@ static void nth_handleReceiving(NthTransaction* tx) {
         if ((uint32_t)(now - lastLogTick) >= 5000U) {
             lastLogTick = now;
 
-            LOG_TRACE("NTH waiting: fd=%d now=%lu start=%lu "
-                      "elapsed=%lu timeout=%lu",
-                      tx->socketFd, (unsigned long)now,
-                      (unsigned long)tx->startTick, (unsigned long)elapsed,
-                      (unsigned long)tx->timeoutMs);
+            LOG_NTH("NTH waiting: fd=%d now=%lu start=%lu "
+                    "elapsed=%lu timeout=%lu",
+                    tx->socketFd, (unsigned long)now,
+                    (unsigned long)tx->startTick, (unsigned long)elapsed,
+                    (unsigned long)tx->timeoutMs);
         }
 
         return;
     }
 
     case NTH_IO_ERROR:
-        NTH_LOG("nth: receiving data failed.");
+        LOG_NTH("nth: receiving data failed.");
         nth_fail(tx, NTH_ERR_RECEIVE);
         return;
 
     case NTH_IO_CLOSED:
 
-        NTH_LOG("nth: peer closed connection.");
+        LOG_NTH("nth: peer closed connection.");
 
         tx->peerClosed = true;
         if (tx->isComplete == NULL) {
@@ -607,7 +607,7 @@ static void nth_handleReceiving(NthTransaction* tx) {
 
         decision = tx->isComplete(tx, tx->userData);
 
-        NTH_LOG("nth: tx->isComplete() -> decisioin = %d", decision);
+        LOG_NTH("nth: tx->isComplete() -> decisioin = %d", decision);
 
         /*
          * No additional bytes can arrive after EOF.
@@ -628,7 +628,7 @@ static void nth_handleReceiving(NthTransaction* tx) {
         return;
     }
 
-    LOG_TRACE("net receive: received data len = %lu", received);
+    LOG_NTH("net receive: received data len = %lu", received);
 
     RETURN_IF(received, 0, nth_fail(tx, NTH_ERR_PROTOCOL););
 
@@ -730,7 +730,7 @@ static void nth_checkTimeout(NthTransaction* tx) {
     if (tx->state == NTH_TX_CONNECTING &&
         tx->connectAttempt < NTH_CONNECT_MAX_ATTEMPTS) {
 
-        NTH_LOG("nth: connect attempt %d timed out", tx->connectAttempt);
+        LOG_NTH("nth: connect attempt %d timed out", tx->connectAttempt);
 
         nth_scheduleConnectRetry(tx, NTH_ERR_TIMEOUT);
 
@@ -740,7 +740,7 @@ static void nth_checkTimeout(NthTransaction* tx) {
     /*
      * Final timeout.
      */
-    NTH_LOG("nth: timeout occurred.");
+    LOG_NTH("nth: timeout occurred.");
 
     tx->connectRetryPending = false;
 
@@ -755,13 +755,13 @@ static void nth_checkTimeout(NthTransaction* tx) {
     tx->lastError = NTH_ERR_TIMEOUT;
 
     if (tx->onTimeout) {
-        NTH_LOG("nth: calling timeout callback.");
+        LOG_NTH("nth: calling timeout callback.");
         tx->onTimeout(tx, tx->userData);
     }
 }
 
 static void nth_fail(NthTransaction* tx, NthResult error) {
-    NTH_LOG("nth: transaction failed.");
+    LOG_NTH("nth: transaction failed.");
     if (!tx)
         return;
     nth_disconnect(tx);
@@ -770,7 +770,7 @@ static void nth_fail(NthTransaction* tx, NthResult error) {
     tx->lastError = error;
 
     if (tx->onFailure) {
-        NTH_LOG("nth: calling on failure callback.");
+        LOG_NTH("nth: calling on failure callback.");
         tx->onFailure(tx, tx->userData);
     }
 }
@@ -786,15 +786,15 @@ void nth_tick(void) {
         switch (tx->state) {
 
         case NTH_TX_IDLE:
-            // NTH_LOG("nth: state idle.");
+            // LOG_NTH("nth: state idle.");
             break;
 
         case NTH_TX_READY:
-            // NTH_LOG("nth: state ready.");
+            // LOG_NTH("nth: state ready.");
             break;
 
         case NTH_TX_COMPLETED:
-            // NTH_LOG("nth: state completed.");
+            // LOG_NTH("nth: state completed.");
             break;
 
         case NTH_TX_CONNECTING:
@@ -827,8 +827,7 @@ static bool isNetworkInUse(void) {
         if (!tx->active)
             continue;
 
-        if (tx->socketFd >= 0 ||
-            tx->state == NTH_TX_CONNECTING ||
+        if (tx->socketFd >= 0 || tx->state == NTH_TX_CONNECTING ||
             tx->connectRetryPending) {
 
             return true;

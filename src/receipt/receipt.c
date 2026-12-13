@@ -102,9 +102,9 @@ static Result_t flushReceipt(Receipt* rec) {
 static bool flushIfNeeded(Receipt* r, uint16_t next_h) {
     RETURN_VALUE_IF_NULL(r, ;, ERR_BAD_PARAMETER);
     if (next_h > r->maxHeight) {
-        LOG_TRACE("Receipt: height of object is greater than maximum. max "
-                  "height = %d, object height = %d",
-                  r->maxHeight, next_h);
+        LOG_REC("Receipt: height of object is greater than maximum. max "
+                "height = %d, object height = %d",
+                r->maxHeight, next_h);
         return false;
     }
     if (r->height + next_h > r->maxHeight) {
@@ -407,7 +407,7 @@ static int8_t addImage(Receipt* r, int count, const RecColumn_t* cols) {
         if (!img) {
             continue;
         }
-        LOG_TRACE("column %d image height = %d", i, img->header.h);
+        LOG_REC("column %d image height = %d", i, img->header.h);
         if (img->header.h > maxHeight) {
             maxHeight = img->header.h;
         }
@@ -806,9 +806,9 @@ static void allocBuffer() {
 
     uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
 
-    LOG_TRACE("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
-              "%d, MAX_HEIGHT = %lu, buffer size = %lu",
-              stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
+    LOG_REC("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
+            "%d, MAX_HEIGHT = %lu, buffer size = %lu",
+            stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
 
     gBuferSize = nextPowerOfTwo(bufSize);
     gRecBuf    = MEM_ALLOC(gBuferSize);

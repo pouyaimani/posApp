@@ -55,7 +55,7 @@ STATE_DEF_HANDLE(InfoMgr, KeypadEvent) {
         hideDigitalRec();
     }
     if (__infomgr.finishCtx.done) {
-        LOG_TRACE("InfoMgr: calling done callback.");
+        LOG_INFMGR("InfoMgr: calling done callback.");
         __infomgr.finishCtx.done(res, __infomgr.finishCtx.userData);
     }
 }
@@ -70,7 +70,7 @@ STATE_DEF_HANDLE(InfoMgr, TimeOutEvent) {
         hideDigitalRec();
     }
     if (__infomgr.finishCtx.done) {
-        LOG_TRACE("InfoMgr: calling done callback.");
+        LOG_INFMGR("InfoMgr: calling done callback.");
         __infomgr.finishCtx.done(INFO_RES_TIMEOUT,
                                  __infomgr.finishCtx.userData);
     }
@@ -103,13 +103,13 @@ static void runDigitalReceipt(InfoFinishCtx* ctx, TxnData* txnData) {
         return;
     }
 
-    LOG_TRACE("InfoMgr: data=%p, pan buffer=%p", (void*)txnData,
-              (void*)txnData->core.pan);
+    LOG_INFMGR("InfoMgr: data=%p, pan buffer=%p", (void*)txnData,
+               (void*)txnData->core.pan);
 
     __infomgr.finishCtx = *ctx;
     __infomgr.mode      = INFO_MODE_DIGITAL_REC;
 
-    LOG_TRACE("TXN amount = %llu", txnData->core.amount);
+    LOG_INFMGR("TXN amount = %llu", txnData->core.amount);
 
     showDigitalRec(txnData);
 

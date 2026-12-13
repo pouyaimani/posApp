@@ -283,13 +283,13 @@ static NetMgrScanResult_t startWifiScan(void) {
 
         if (sys()->module.gprs) {
 
-            LOG_TRACE("NetworkMgr: cellular busy=%d, open status=%d",
-                      (int)cellular()->isBusy(),
-                      (int)cellular()->getOpenStatus());
+            LOG_NETMGR("NetworkMgr: cellular busy=%d, open status=%d",
+                       (int)cellular()->isBusy(),
+                       (int)cellular()->getOpenStatus());
         }
 
-        LOG_TRACE("NetworkMgr: network initializing=%d, manager busy=%d",
-                  (int)net->isInitializing(), (int)isBusy());
+        LOG_NETMGR("NetworkMgr: network initializing=%d, manager busy=%d",
+                   (int)net->isInitializing(), (int)isBusy());
 
         Result_t res = net->startInit(NET_ROUTE_WIFI);
 
@@ -652,10 +652,10 @@ static void startCellularInit(void) {
 
     SimStatus_t simStatus = OOP_CALL(cel, getSimStatus, requestedSlot);
 
-    LOG_TRACE("NetworkMgr: pre-init SIM check, "
-              "slot=%d, status=%d, elapsed=%lu ms",
-              (int)requestedSlot, (int)simStatus,
-              (unsigned long)(GET_TICK() - tick));
+    LOG_NETMGR("NetworkMgr: pre-init SIM check, "
+               "slot=%d, status=%d, elapsed=%lu ms",
+               (int)requestedSlot, (int)simStatus,
+               (unsigned long)(GET_TICK() - tick));
 
     /* Initialize the network. */
 
@@ -703,8 +703,8 @@ static bool tryAlternativeSim(void) {
 
     requestedSlot = requestedSlot == SIM_SLOT_1 ? SIM_SLOT_2 : SIM_SLOT_1;
 
-    LOG_TRACE("NetworkMgr: SIM fallback, slot=%d -> %d, reason=%d",
-              (int)previousSlot, (int)requestedSlot, (int)reason);
+    LOG_NETMGR("NetworkMgr: SIM fallback, slot=%d -> %d, reason=%d",
+               (int)previousSlot, (int)requestedSlot, (int)reason);
 
     startCellularInit();
 
@@ -761,10 +761,10 @@ static void checkCellularConnection(void) {
 
             if (cel->getOpenStatus() == CELL_OPEN_TIMEOUT) {
 
-                LOG_TRACE("NetworkMgr: cellular open reason=%d",
-                          (int)cel->getOpenReason());
+                LOG_NETMGR("NetworkMgr: cellular open reason=%d",
+                           (int)cel->getOpenReason());
 
-                LOG_TRACE("NetworkMgr: closing cellular after timeout");
+                LOG_NETMGR("NetworkMgr: closing cellular after timeout");
 
                 CellErr_t err = cel->closeModule();
 
@@ -775,11 +775,11 @@ static void checkCellularConnection(void) {
 
                 } else {
 
-                    LOG_TRACE("NetworkMgr: cellular cleanup successful");
+                    LOG_NETMGR("NetworkMgr: cellular cleanup successful");
                 }
 
-                LOG_TRACE("NetworkMgr: cellular busy=%d, open status=%d",
-                          (int)cel->isBusy(), (int)cel->getOpenStatus());
+                LOG_NETMGR("NetworkMgr: cellular busy=%d, open status=%d",
+                           (int)cel->isBusy(), (int)cel->getOpenStatus());
             }
 
             finishCellularConnection(NET_MGR_CONN_FAILED, NULL);
@@ -1052,8 +1052,8 @@ static bool startSimInspectionAttempt(void) {
         return false;
     }
 
-    LOG_TRACE("NetworkMgr: SIM inspection started, slot=%d",
-              (int)requestedSlot);
+    LOG_NETMGR("NetworkMgr: SIM inspection started, slot=%d",
+               (int)requestedSlot);
 
     return true;
 }
@@ -1080,8 +1080,8 @@ static void finishSimInspection(NetMgrSimResult_t result) {
 
         settings()->save();
 
-        LOG_TRACE("NetworkMgr: preferred SIM updated, slot=%d",
-                  (int)requestedSlot);
+        LOG_NETMGR("NetworkMgr: preferred SIM updated, slot=%d",
+                   (int)requestedSlot);
     }
 
     NetMgrSimDoneCb cb = simDoneCb;
@@ -1093,7 +1093,7 @@ static void finishSimInspection(NetMgrSimResult_t result) {
 
     stage = NET_MGR_IDLE;
 
-    LOG_TRACE("NetworkMgr: SIM inspection finished, result=%d", (int)result);
+    LOG_NETMGR("NetworkMgr: SIM inspection finished, result=%d", (int)result);
 
     if (cb != NULL)
         cb(result);
@@ -1114,10 +1114,10 @@ static void handleUnknownSimInspection(void) {
 
     requestedSlot = requestedSlot == SIM_SLOT_1 ? SIM_SLOT_2 : SIM_SLOT_1;
 
-    LOG_TRACE("NetworkMgr: SIM inspection fallback, "
-              "slot=%d -> %d, reason=%d",
-              (int)previousSlot, (int)requestedSlot,
-              (int)cellular()->getOpenReason());
+    LOG_NETMGR("NetworkMgr: SIM inspection fallback, "
+               "slot=%d -> %d, reason=%d",
+               (int)previousSlot, (int)requestedSlot,
+               (int)cellular()->getOpenReason());
 
     if (!startSimInspectionAttempt()) {
 
@@ -1173,8 +1173,8 @@ static void checkSimInspection(void) {
 
     cel->cacheSimInspection(activeSlot, true);
 
-    LOG_TRACE("NetworkMgr: SIM inspection successful, slot=%d",
-              (int)activeSlot);
+    LOG_NETMGR("NetworkMgr: SIM inspection successful, slot=%d",
+               (int)activeSlot);
 
     finishSimInspection(NET_MGR_SIM_DETECTED);
 }

@@ -48,9 +48,9 @@ static bool readSerialNumber(uint64_t* serialNumber) {
 
     removeNonDigits(suffix, digits, sizeof(digits));
 
-    LOG_TRACE("PasswordPna: serial=[%s]", serial);
-    LOG_TRACE("PasswordPna: suffix=[%s]", suffix);
-    LOG_TRACE("PasswordPna: digits=[%s]", digits);
+    LOG_SPWD("PasswordPna: serial=[%s]", serial);
+    LOG_SPWD("PasswordPna: suffix=[%s]", suffix);
+    LOG_SPWD("PasswordPna: digits=[%s]", digits);
 
     uint64_t value = 0U;
 
@@ -81,7 +81,7 @@ static bool readGregorianDate(uint32_t* date) {
         return false;
     }
 
-    LOG_TRACE("PasswordPna: RTC date=[%.6s]", dt->date);
+    LOG_SPWD("PasswordPna: RTC date=[%.6s]", dt->date);
 
     if (dt->date[6] != '\0') {
         LOG_ERROR("PasswordPna: invalid RTC date length");
@@ -99,7 +99,7 @@ static bool readGregorianDate(uint32_t* date) {
         dateString[i + 2U] = dt->date[i];
     }
 
-    LOG_TRACE("PasswordPna: Gregorian date=[%s]", dateString);
+    LOG_SPWD("PasswordPna: Gregorian date=[%s]", dateString);
 
     if (!dateValidate(dateString)) {
         LOG_ERROR("PasswordPna: date validation failed");
@@ -197,12 +197,12 @@ static PasswordResult_t verify(void* context, const PasswordRequest* request) {
         return PASSWORD_RESULT_UNAVAILABLE;
     }
 
-    LOG_TRACE("PasswordPna: date=%lu", date);
+    LOG_SPWD("PasswordPna: date=%lu", date);
 
     bool verified =
         verifyManagerPassword(serialNumber, date, request->password);
 
-    LOG_TRACE("PasswordPna: verified=%d", (int)verified);
+    LOG_SPWD("PasswordPna: verified=%d", (int)verified);
 
     return verified ? PASSWORD_RESULT_SUCCESS : PASSWORD_RESULT_DENIED;
 }

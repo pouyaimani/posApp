@@ -541,10 +541,10 @@ void padLeft(const char* unpadded, int unpadlength, int len, char* padded,
  */
 int getBillType(const char* billId) {
     size_t len = strlen(billId);
-    LOG_TRACE("getBillType: billId = %s", billId);
+    LOG_UTIL("getBillType: billId = %s", billId);
     DEFINE_STRING(digit, 4);
     digit[0] = billId[len - 2];
-    LOG_TRACE("getBillType: bill type digit = %s", digit);
+    LOG_UTIL("getBillType: bill type digit = %s", digit);
     uint8_t type;
     STRING_TO_U8(&digit, &type);
     return type;
@@ -558,7 +558,7 @@ int getBillType(const char* billId) {
  * @return Localized organization name string.
  */
 const char* getBillOrgName(BillType_t id) {
-    LOG_TRACE("getBillOrgName: bill id = %d", id);
+    LOG_UTIL("getBillOrgName: bill id = %d", id);
     Phrases_t phrase = PHRASE_BILL_INVALID;
     switch (id) {
     //  Public Services | Pasargad Life Insurance

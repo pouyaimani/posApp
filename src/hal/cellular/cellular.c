@@ -288,10 +288,10 @@ static void checkOpenResult(void) {
 
                 simDetected = true;
 
-                LOG_TRACE("Cellular: SIM detected, "
-                          "slot=%d, elapsed=%u",
-                          (int)preparedSlot,
-                          (unsigned)(simProbeTick - openTick));
+                LOG_CELL("Cellular: SIM detected, "
+                         "slot=%d, elapsed=%u",
+                         (int)preparedSlot,
+                         (unsigned)(simProbeTick - openTick));
 
             } else if (detectTimeout) {
 

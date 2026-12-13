@@ -252,7 +252,7 @@ void ui_menu_addItem(Menu* menu, const char* text, lv_text_align_t txtAlign,
 
     saveRow(menu, idx, row, state, cb, user_data, false);
 
-    LOG_TRACE("menu.addItem: added index=%u", (unsigned)idx);
+    LOG_UI("menu.addItem: added index=%u", (unsigned)idx);
 }
 
 void ui_menu_add_on_off_item(Menu* menu, const char* text, bool toggle,
@@ -278,8 +278,8 @@ void ui_menu_add_on_off_item(Menu* menu, const char* text, bool toggle,
                                 toggle ? lv_palette_main(LV_PALETTE_GREEN)
                                        : lv_palette_main(LV_PALETTE_RED),
                                 0);
-    LOG_TRACE("menu.addOnOffItem: added index=%u enabled=%d row=%p icon=%p",
-              (unsigned)idx, (int)toggle, (void*)row, (void*)icon);
+    LOG_UI("menu.addOnOffItem: added index=%u enabled=%d row=%p icon=%p",
+           (unsigned)idx, (int)toggle, (void*)row, (void*)icon);
 }
 
 static void showSelector(Menu* menu) {
@@ -326,8 +326,8 @@ void ui_menu_handleItem(Menu* menu, Key_t key) {
     if (menu->item[menu->idx] != NULL) {
         lv_obj_scroll_to_view(menu->item[menu->idx], MENU_SCROLL_ANIM);
     }
-    LOG_TRACE("menu.handleItem: index=%u -> %u", (unsigned)previous,
-              (unsigned)menu->idx);
+    LOG_UI("menu.handleItem: index=%u -> %u", (unsigned)previous,
+           (unsigned)menu->idx);
 }
 
 #define MENU_SHOW_ANIM_MS 40
@@ -347,7 +347,7 @@ void ui_menu_show(Menu* menu) {
     lv_obj_fade_in(menu->main, MENU_SHOW_ANIM_MS, 0);
     // ui_show_animated(menu->main);
 
-    LOG_TRACE("menu.show: fade-in started");
+    LOG_UI("menu.show: fade-in started");
 }
 
 void ui_menu_hide(Menu* menu) {
@@ -389,7 +389,7 @@ void ui_menu_toggle(Menu* menu, int idx) {
                                      : lv_palette_main(LV_PALETTE_RED),
                                 0);
     menu->toggle[idx] = next;
-    LOG_TRACE("menu.toggle: index=%d enabled=%d", idx, (int)next);
+    LOG_UI("menu.toggle: index=%d enabled=%d", idx, (int)next);
 }
 
 int8_t ui_menu_create(Menu* menu, lv_obj_t* parent, const char* title) {
@@ -465,8 +465,8 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent, const char* title) {
     lv_obj_add_flag(menu->checker, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_add_flag(menu->main, LV_OBJ_FLAG_HIDDEN);
-    LOG_TRACE("menu.create: initialized menu=%p main=%p", (void*)menu,
-              (void*)menu->main);
+    LOG_UI("menu.create: initialized menu=%p main=%p", (void*)menu,
+           (void*)menu->main);
     return ERR_OK;
 
 allocation_error:
@@ -504,7 +504,7 @@ void ui_menu_destroy(Menu* menu) {
         menu->toggle[i]     = false;
         menu->detail[i]     = NULL;
     }
-    LOG_TRACE("menu.destroy: completed menu=%p", (void*)menu);
+    LOG_UI("menu.destroy: completed menu=%p", (void*)menu);
 }
 
 void ui_menu_on_off(Menu* menu, lv_obj_t* parent, MenuItemCallback_t cb,

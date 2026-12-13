@@ -14,11 +14,11 @@
  */
 void kahrobaTraceField55(const KahrobaField55Writer* writer) {
     if (!writer || !writer->data || writer->length > writer->capacity) {
-        LOG_TRACE("Kahroba: invalid Field55 writer");
+        EMV_LOG("Kahroba: invalid Field55 writer");
         return;
     }
 
-    LOG_TRACE("Kahroba: Field55 length=%lu", (unsigned long)writer->length);
+    EMV_LOG("Kahroba: Field55 length=%lu", (unsigned long)writer->length);
 
     for (size_t i = 0u; i < writer->length; i += 16u) {
         char   line[16u * 3u + 1u] = {0};
@@ -35,8 +35,7 @@ void kahrobaTraceField55(const KahrobaField55Writer* writer) {
             pos += (size_t)n;
         }
 
-        LOG_TRACE("Kahroba: Field55 offset=%lu data=%s", (unsigned long)i,
-                  line);
+        EMV_LOG("Kahroba: Field55 offset=%lu data=%s", (unsigned long)i, line);
     }
 }
 

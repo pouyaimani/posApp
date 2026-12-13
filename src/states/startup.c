@@ -97,7 +97,7 @@ static void initWifiPwdMgr(void) {
     WifiPwdMgr* mgr = wifiPwdMgr();
 
     if (mgr->isReady()) {
-        LOG_TRACE("WifiPwdMgr already initialized");
+        LOG_NETMGR("WifiPwdMgr already initialized");
         return;
     }
 
@@ -108,8 +108,8 @@ static void initWifiPwdMgr(void) {
         return;
     }
 
-    LOG_TRACE("WifiPwdMgr initialized successfully");
-    LOG_TRACE("WifiPwdMgr stored networks: %u", (unsigned)mgr->count());
+    LOG_NETMGR("WifiPwdMgr initialized successfully");
+    LOG_NETMGR("WifiPwdMgr stored networks: %u", (unsigned)mgr->count());
 }
 
 static bool initWifiAutoConnector(void) {
@@ -117,7 +117,7 @@ static bool initWifiAutoConnector(void) {
 
     /* Prevent repeated initialization. */
     if (mgr->isReady()) {
-        LOG_TRACE("WifiAutoConnector already initialized");
+        LOG_NETMGR("WifiAutoConnector already initialized");
         return true;
     }
 
@@ -136,8 +136,8 @@ static bool initWifiAutoConnector(void) {
         return false;
     }
 
-    LOG_TRACE("WifiAutoConnector initialized successfully");
-    LOG_TRACE("WifiAutoConnector stage=%d", (int)mgr->getStage());
+    LOG_NETMGR("WifiAutoConnector initialized successfully");
+    LOG_NETMGR("WifiAutoConnector stage=%d", (int)mgr->getStage());
 
     return true;
 }
@@ -154,7 +154,7 @@ static void finishStartup(void) {
 
     if (route == NET_ROUTE_WIFI && sys()->module.wifi) {
 
-        LOG_TRACE("Startup: initializing WiFi route");
+        LOG_NETMGR("Startup: initializing WiFi route");
 
         Result_t res = network()->startInit(route);
 
@@ -166,13 +166,13 @@ static void finishStartup(void) {
 
         } else {
 
-            LOG_TRACE("Startup: WiFi initialized");
+            LOG_NETMGR("Startup: WiFi initialized");
         }
     }
 
-    LOG_TRACE("Startup: preferred route=%d, actual route=%d",
-              (int)settings()->terminal.netRoute,
-              (int)OOP_CALL(network(), getRoute));
+    LOG_NETMGR("Startup: preferred route=%d, actual route=%d",
+               (int)settings()->terminal.netRoute,
+               (int)OOP_CALL(network(), getRoute));
 
     HIDE_INFO();
 
@@ -282,7 +282,6 @@ STATE_DEF_EXIT(Startup) {}
 STATE_DEF_HANDLE(Startup, TimeOutEvent) {}
 
 OOP_CTOR(Startup, State* parent, const char* name) {
-    LOG_TRACE("Constructing Startup ...");
     OOP_CALL_CTOR(State, self, parent, name);
     self->base.vtable.enter         = STATE_ENTER(Startup);
     self->base.vtable.exit          = STATE_EXIT(Startup);

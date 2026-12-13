@@ -197,7 +197,7 @@ static Result_t txnInsert(TxnData* txn) {
     Result_t res = {.err = ERR_DSC_OK};
     RETURN_VALUE_IF_NULL(txn, res.err = ERR_DSC_INVALID_ARG, res);
     RETURN_VALUE_IF_NULL(state, res.err = ERR_DSC_INVALID_ARG, res);
-    LOG_TRACE("Txn Record insert: time stamp = %llu", txn->dateTime);
+    LOG_REC("Txn Record insert: time stamp = %llu", txn->dateTime);
     uint32_t date, time;
     unpackDateTime(&txn->dateTime, &date, &time);
     uint8_t rec[TXN_RECORD_SIZE];
@@ -324,8 +324,8 @@ static Result_t queryClose(QueryOperator* qo) {
 static Result_t queryWhere(QueryOperator* qo, int column, int comparison,
                            void* value) {
     uint32_t* val = (uint32_t*)value;
-    LOG_TRACE("Query where: column = %d, comparison = %d, value = %lu", column,
-              comparison, *val);
+    LOG_REC("Query where: column = %d, comparison = %d, value = %lu", column,
+            comparison, *val);
     Result_t res = {.err = ERR_DSC_OK};
     RETURN_VALUE_IF_NULL(qo, res.err = ERR_DSC_INVALID_ARG, res);
     RETURN_VALUE_IF_NULL(value, res.err = ERR_DSC_INVALID_ARG, res);
@@ -341,7 +341,7 @@ static Result_t queryWhere(QueryOperator* qo, int column, int comparison,
 //     RETURN_VALUE_IF_NULL(qo, res.err = ERR_DSC_INVALID_ARG, res);
 //     embedDBOperator* orderByOp = createOrderByOperator(
 //         state, qo->op, column, -1, getColumnComparator(column));
-//     LOG_TRACE("orderByOp = %p", (void*)orderByOp);
+//     LOG_REC("orderByOp = %p", (void*)orderByOp);
 //     RETURN_VALUE_IF_NULL(orderByOp, res.err = ERR_DSC_MEMORY, res);
 //     qo->op = orderByOp;
 //     return res;
@@ -566,8 +566,8 @@ static Result_t txnSelect(QueryOperator* qo, TxnHandler handler,
     RETURN_VALUE_IF_NULL(handler, res.err = ERR_DSC_INVALID_ARG, res);
 
     (qo->op)->init(qo->op);
-    LOG_TRACE("Txn select: limit mode = %d, limit count = %lu", qo->limit.mode,
-              qo->limit.count);
+    LOG_REC("Txn select: limit mode = %d, limit count = %lu", qo->limit.mode,
+            qo->limit.count);
 
     if (qo->limit.mode == QUERY_LIMIT_NO) {
         bool found = selectAllTransactions(qo, handler, userData);
@@ -596,11 +596,11 @@ static TxnType activeTxns[] = {
 
 static bool handleAggData(const TxnData* txn, void* userData) {
     AggDataSummary* summary = (AggDataSummary*)userData;
-    LOG_TRACE("aggregate: summary->txnCount = %lu", summary->txnCount);
+    LOG_REC("aggregate: summary->txnCount = %lu", summary->txnCount);
     for (size_t i = 0; i < summary->txnCount; i++) {
-        LOG_TRACE("aggregate: txn type = %d, txn count = %llu, txn sum = %llu",
-                  summary->data[i].txn, summary->data[i].count,
-                  summary->data[i].sum);
+        LOG_REC("aggregate: txn type = %d, txn count = %llu, txn sum = %llu",
+                summary->data[i].txn, summary->data[i].count,
+                summary->data[i].sum);
         if (summary->data[i].txn == txn->core.txnType) {
             summary->data[i].count++;
             summary->data[i].sum += txn->core.amount;
@@ -659,9 +659,9 @@ static Result_t getFileSize(uint32_t* size) {
     uint32_t recordFileSize = OOP_CALL(file(), size, &rec);
     uint32_t indexFileSize  = OOP_CALL(file(), size, &idx);
     *size                   = recordFileSize + indexFileSize;
-    LOG_TRACE("Txn record: records file size = %lu", recordFileSize);
-    LOG_TRACE("Txn record: indexs file size = %lu", indexFileSize);
-    LOG_TRACE("Txn record: total size = %lu", *size);
+    LOG_REC("Txn record: records file size = %lu", recordFileSize);
+    LOG_REC("Txn record: indexs file size = %lu", indexFileSize);
+    LOG_REC("Txn record: total size = %lu", *size);
     Result_t res = {.err = ERR_DSC_OK};
     return res;
 }
@@ -736,7 +736,7 @@ static Result_t init(TxnRecord* self) {
     };
 
     uint8_t columnNum = (sizeof(colSizes) / sizeof(colSizes[0]));
-    LOG_TRACE("Schema: culomn size = %d,", columnNum);
+    LOG_REC("Schema: culomn size = %d,", columnNum);
 
     size_t schemaRecordSize =
         sizeof(((TxnData*)0)->status) + sizeof(((TxnData*)0)->core.txnType) +
@@ -747,8 +747,8 @@ static Result_t init(TxnRecord* self) {
         sizeof(((TxnData*)0)->core.stan) +
         sizeof(((TxnData*)0)->core.respCode) + sizeof(((TxnData*)0)->extention);
 
-    LOG_TRACE("TxnDbRecord size = %zu, schema data size = %zu", TXN_RECORD_SIZE,
-              schemaRecordSize);
+    LOG_REC("TxnDbRecord size = %zu, schema data size = %zu", TXN_RECORD_SIZE,
+            schemaRecordSize);
 
     schema = embedDBCreateSchema(columnNum, colSizes, colSignedness, colTypes);
     if (!schema) {

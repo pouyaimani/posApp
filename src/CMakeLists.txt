@@ -115,6 +115,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/embedDB
     ${CMAKE_CURRENT_SOURCE_DIR}/helpers
     ${CMAKE_CURRENT_SOURCE_DIR}/txnMgr
+    ${CMAKE_CURRENT_SOURCE_DIR}/logger
     ${CMAKE_SOURCE_DIR}/assets
 )
 

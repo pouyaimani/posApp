@@ -482,7 +482,7 @@ static SimStatus_t getSimStatus(Cellular* self, SimCardSlot slot) {
 
     int ret = sdkCellularIoctl(SDK_CELLULAR_CTL_CHECKSIM, id, 0);
 
-    LOG_TRACE("T3 Cellular: CHECKSIM raw result=%d", ret);
+    LOG_CELL("T3 Cellular: CHECKSIM raw result=%d", ret);
 
     switch (ret) {
 
@@ -580,11 +580,11 @@ static CellErr_t selectSim(Cellular* self, SimCardSlot slot) {
         return CELL_ERR_OTHER;
     }
 
-    LOG_TRACE("T3 Cellular: selecting SIM, ioctlArg=%d", (int)simId);
+    LOG_CELL("T3 Cellular: selecting SIM, ioctlArg=%d", (int)simId);
 
     int ret = sdkCellularIoctl(SDK_CELLULAR_CHANGE_SIM_CARD_ID, simId, 0);
 
-    LOG_TRACE("T3 Cellular: SIM selection returned %d", ret);
+    LOG_CELL("T3 Cellular: SIM selection returned %d", ret);
 
     if (ret == SDK_CELLULAR_OK)
         return CELL_ERR_OK;

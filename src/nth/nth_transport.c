@@ -10,17 +10,17 @@
 
 static int sys_sock_connect(const char* host, uint16_t port) {
     RETURN_VALUE_IF_NULL(host, ;, ERR_NULL_PARAMETER);
-    LOG_TRACE("opening new socket...");
+    LOG_NTH("opening new socket...");
     SocketAddr_t addr;
     addr.family = NET_AF_INET;
     snprintf(addr.ip, sizeof(addr.ip), "%s", host);
     addr.port         = port;
     SocketType_t type = NET_STREAM;
-    NTH_LOG("host ip = %s", addr.ip);
-    NTH_LOG("host port = %d", addr.port);
+    LOG_NTH("host ip = %s", addr.ip);
+    LOG_NTH("host port = %d", addr.port);
     int fd = OOP_CALL(network(), create, &addr, type);
 
-    LOG_TRACE("new socket result fd=%d", fd);
+    LOG_NTH("new socket result fd=%d", fd);
     return fd;
 }
 
@@ -73,7 +73,7 @@ static NthIoStatus sys_sock_recv(int fd, void* buf, size_t capacity,
 static int sys_sock_poll(int fd, uint32_t timeoutMs) {
     SocketStatus_t st = OOP_CALL(network(), getStatus, fd);
     if (st != NET_STATUS_CONNECTING) {
-        NTH_LOG("socket connect status = %d", st);
+        LOG_NTH("socket connect status = %d", st);
         return st == NET_STATUS_CONNECTED ? 1 : -1;
     }
     return 0;
@@ -86,7 +86,7 @@ static int sys_sock_poll(int fd, uint32_t timeoutMs) {
 //         ret = OOP_CALL(network(), close, fd);
 //         st  = OOP_CALL(network(), getStatus, fd);
 //     }
-//     NTH_LOG("socket connect status = %d", st);
+//     LOG_NTH("socket connect status = %d", st);
 //     return ret;
 // }
 
