@@ -24,14 +24,4 @@
 
 #define NTH_GET_TICK() GET_TICK()
 
-#define NTH_USE_LOG 1
-
-#ifdef NTH_USE_LOG
-#define NTH_LOG(...) LOG_TRACE(__VA_ARGS__)
-#else
-#define NTH_LOG(log)                                                           \
-    do {                                                                       \
-    } while (0)
-#endif
-
 #endif

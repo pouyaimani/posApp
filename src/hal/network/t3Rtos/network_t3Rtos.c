@@ -5,7 +5,7 @@
 #include "sdkNet.h"
 #include "sys/sys.h"
 #include "logger.h"
-
+#include "ddi_common.h"
 static Result_t init(Network* self, NetRoute_t route) {
 
     VAR_UNUSED(self);

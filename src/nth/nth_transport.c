@@ -101,7 +101,7 @@ static int sys_sock_close(int fd) {
 
     OOP_CALL(network(), close, fd);
     // assure socket is closed completely.. t3 wont work without this delay
-    OOP_CALL(sys(), sleep, 400);
+    // OOP_CALL(sys(), sleep, 400);
     return 0;
 }
 
