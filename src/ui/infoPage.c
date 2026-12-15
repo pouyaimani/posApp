@@ -22,12 +22,16 @@ static void createInfoPage() {
     LV_SET_SIZE(__infoPage.title, lv_pct(90), LV_SIZE_CONTENT);
     LV_ALIGN(__infoPage.title, LV_ALIGN_CENTER, 0, 0);
 
+    lv_obj_set_style_base_dir(__infoPage.title, LV_BASE_DIR_RTL, LV_PART_MAIN);
+
     __infoPage.body = lv_label_create(__infoPage.parent);
     LV_SET_TEXT_FONT(__infoPage.body, FONT_16);
     LV_SET_TEXT_COLOR(__infoPage.body, COLOR_BLACK);
     LV_SET_TEXT_ALIGN(__infoPage.body, LV_TEXT_ALIGN_CENTER);
     LV_SET_SIZE(__infoPage.body, lv_pct(90), LV_SIZE_CONTENT);
-    LV_ALIGN(__infoPage.body, LV_ALIGN_CENTER, 0, 30);
+    LV_ALIGN(__infoPage.body, LV_ALIGN_CENTER, 0, 50);
+
+    lv_obj_set_style_base_dir(__infoPage.body, LV_BASE_DIR_RTL, LV_PART_MAIN);
 
     __infoPage.img = NULL;
 

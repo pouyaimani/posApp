@@ -21,6 +21,7 @@
 #include "ped/ped.h"
 #include "txnMgr/txnMgr.h"
 #include "txnMgr/txnDef.h"
+#include "pinMgr/pinGuard.h"
 
 static enum {
     ITEM_MAIN = 0,
@@ -278,6 +279,7 @@ static void onMerchantPassReset() {
     snprintf(settings()->terminal.merchantPin, LEN_MERCHANT_PIN + 1, "%s",
              MERCHANT_DEFAULT_PIN);
     settings()->save();
+    pinGuard()->reset(PIN_GUARD_MERCHANT);
     infoMgr()->run(INFO_SUCCESS, &(InfoFinishCtx){.done = back2supervisor},
                    phraseGetDef(PHRASE_SUC_DONME), "");
 }

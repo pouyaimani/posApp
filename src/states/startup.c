@@ -24,6 +24,7 @@
 #include "networkMgr/networkMgr.h"
 #include "ui/infoPage.h"
 #include "phrases/phrases.h"
+#include "pinMgr/pinMgr.h"
 
 static lv_obj_t* startUpPage;
 static lv_obj_t* label;
@@ -235,6 +236,8 @@ STATE_DEF_ENTER(Startup) {
     core->registerCallback(getEventloop()->runCycle);
     core->registerCallback(getTimerHanlder()->runCycle);
     core->registerCallback(nth()->tick);
+
+    pinMgr()->init();
 
     initWifiPwdMgr();
 

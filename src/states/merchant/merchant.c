@@ -137,20 +137,35 @@ static void changePin() {
 
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
+    infoMgrsetCommon(getState(STATE_ID_SUPPORTER),
+                     getState(STATE_ID_SUPPORTER));
     switch (result) {
     case PIN_MGR_VALID:
         goToMerchantMenu();
         break;
 
     case PIN_MGR_INVALID:
-        infoMgrsetCommon(getState(STATE_ID_SUPPORTER),
-                         getState(STATE_ID_SUPPORTER));
+        uint8_t attempts = pinGuard()->getRemainingAttempts(PIN_GUARD_MERCHANT);
+        DEFINE_STRING(txt, 64);
+        snprintf(txt, sizeof(txt), "بار دیگر فرصت دارید %d", attempts);
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
+                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), txt);
+        break;
+    case PIN_MGR_LOCKED:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_LOCKED),
+                       phraseGetDef(PHRASE_RESET_PIN_MSG));
+        break;
+
+    case PIN_MGR_GUARD_ERROR:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_GUARD_ERR),
+                       phraseGetDef(PHRASE_CALL_SUPPORTER));
         break;
 
     case PIN_MGR_CANCELED:
     case PIN_MGR_TIMEOUT:
+
     default:
         SM_GOTO(STATE_IDLE);
         break;
@@ -164,7 +179,8 @@ STATE_DEF_ENTER(Merchant) {
 
 void enterMerchantPin() {
     inCfgEnterPin.title = phraseGetDef(PHRASE_PASS_ENTRY);
-    pinMgr()->runVerified(&inCfgEnterPin, verifyPin, NULL, onPinDone, NULL);
+    pinMgr()->runVerified(&inCfgEnterPin, PIN_GUARD_MERCHANT, verifyPin, NULL,
+                          onPinDone, NULL);
 }
 
 /******************** Merchant data sub state **********************/

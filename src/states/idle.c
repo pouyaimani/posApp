@@ -111,6 +111,7 @@ static void reprint() {
 
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
+    infoMgrsetCommon(getState(STATE_ID_IDLE), getState(STATE_ID_IDLE));
     Key_t* key = (Key_t*)userData;
     switch (result) {
     case PIN_MGR_VALID:
@@ -122,9 +123,22 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
         break;
 
     case PIN_MGR_INVALID:
-        infoMgrsetCommon(getState(STATE_ID_IDLE), getState(STATE_ID_IDLE));
+        uint8_t attempts = pinGuard()->getRemainingAttempts(PIN_GUARD_MERCHANT);
+        DEFINE_STRING(txt, 64);
+        snprintf(txt, sizeof(txt), "%d فرصت باقی مانده", attempts);
         infoMgr()->run(INFO_ERROR, &infoFinishCtx,
-                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), "");
+                       phraseGetDef(PHRASE_INCORRECT_PASSWORD), txt);
+        break;
+    case PIN_MGR_LOCKED:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_LOCKED),
+                       phraseGetDef(PHRASE_RESET_PIN_MSG));
+        break;
+
+    case PIN_MGR_GUARD_ERROR:
+        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+                       phraseGetDef(PHRASE_PIN_GUARD_ERR),
+                       phraseGetDef(PHRASE_CALL_SUPPORTER));
         break;
 
     case PIN_MGR_CANCELED:
@@ -159,7 +173,7 @@ static void getMerchantPin(Key_t k) {
                                       .minLen = LEN_MAX_PASSWORD,
                                       .timeout = BACK_IDLE_TMO,
                                       .tocb    = back2idle},
-                          verifyPin, NULL, onPinDone, &key);
+                          PIN_GUARD_MERCHANT, verifyPin, NULL, onPinDone, &key);
 }
 
 static void goToSettings() {
@@ -187,11 +201,50 @@ static void checkPrinter() {
               (int)check.status, (long)check.detail);
 }
 
+static void test1Printer() {
+    Receipt rec = {0};
+
+    if (createReceipt(&rec) == ERR_OK) {
+
+        OOP_CALL(printer(), setGray, PRNT_GRAY_LVL_LOW);
+
+        PrinterErr_t err = receiptTestLines(&rec);
+
+        LOG_REC("Printer test result = %d", err);
+
+        OOP_CALL(&rec, destroy);
+    }
+}
+static void test2Printer() {
+    Receipt rec = {0};
+
+    if (createReceipt(&rec) == ERR_OK) {
+
+        OOP_CALL(printer(), setGray, PRNT_GRAY_LVL_HIGH);
+
+        PrinterErr_t err = receiptTestLines(&rec);
+
+        LOG_REC("Printer test result = %d", err);
+
+        OOP_CALL(&rec, destroy);
+    }
+}
+
+static void test3Printer() {
+    OOP_CALL(printer(), open);
+
+    OOP_CALL(printer(), setGray, PRNT_GRAY_LVL_MEDIUM);
+
+    OOP_CALL(printer(), rawPrint);
+
+    OOP_CALL(printer(), close);
+}
+
 static const KeyHandler keyHandler[] = {
     {KEY_0, showKahrobaMenu},
-    {KEY_1, checkPrinter},
-    {KEY_2, NULL},
-    {KEY_3, NULL},
+    {KEY_1, test1Printer},
+    {KEY_2, test2Printer},
+    {KEY_3, test3Printer},
     {KEY_4, handleMute},
     {KEY_5, NULL},
     {KEY_6, NULL},

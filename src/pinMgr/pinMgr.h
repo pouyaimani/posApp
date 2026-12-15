@@ -6,6 +6,7 @@
 
 #include "inputMgr/inputMgr.h"
 #include "phrases/phrases.h"
+#include "pinGuard.h"
 
 /* Application/admin keypad PINs only. Never use for EMV cardholder PINs. */
 #define PIN_MGR_MAX_LEN 16U
@@ -18,16 +19,40 @@
 #define PIN_MGR_LENGTH_ERROR_TEXT phraseGetDef(PHRASE_SHORT_PIN_ERR)
 #endif
 
+/**
+ * Format string displayed in the input information label
+ * when persistent PIN attempt protection is enabled.
+ *
+ * Must be a string literal containing one %u specifier
+ * for the number of remaining attempts.
+ */
+#ifndef PIN_MGR_ATTEMPTS_INFO_FMT
+#define PIN_MGR_ATTEMPTS_INFO_FMT "%u فرصت باقی مانده"
+#endif
+
 typedef enum {
-    PIN_MGR_FINISHED, /* Raw run(): entered PIN available during done(). */
-    PIN_MGR_CANCELED, /* User canceled or input-provider startup failed. */
-    PIN_MGR_TIMEOUT,  /* A step timed out. */
-    PIN_MGR_ERROR,    /* Malformed input or a failed intermediate start. */
-    PIN_MGR_VALID,    /* runVerified(): original PIN accepted. */
-    PIN_MGR_INVALID,  /* runVerified()/changePin(): original PIN rejected. */
-    PIN_MGR_CHANGED,  /* changePin(): new PIN was committed successfully. */
-    PIN_MGR_MISMATCH, /* changePin(): new/confirmation PINs differ. */
-    PIN_MGR_UPDATE_FAILED /* changePin(): storage callback rejected new PIN. */
+    /* Raw run(): entered PIN available during done(). */
+    PIN_MGR_FINISHED,
+    /* User canceled or input-provider startup failed. */
+    PIN_MGR_CANCELED,
+    /* A step timed out. */
+    PIN_MGR_TIMEOUT,
+    /* Malformed input or a failed intermediate start. */
+    PIN_MGR_ERROR,
+    /* runVerified(): original PIN accepted. */
+    PIN_MGR_VALID,
+    /* runVerified()/changePin(): original PIN rejected. */
+    PIN_MGR_INVALID,
+    /* changePin(): new PIN was committed successfully. */
+    PIN_MGR_CHANGED,
+    /* changePin(): new/confirmation PINs differ. */
+    PIN_MGR_MISMATCH,
+    /* changePin(): storage callback rejected new PIN. */
+    PIN_MGR_UPDATE_FAILED,
+    /* PIN verification is prohibited by the guard. */
+    PIN_MGR_LOCKED,
+    /* Failed to persist or update the PIN guard state. */
+    PIN_MGR_GUARD_ERROR
 } PinMgrResult;
 
 /**
@@ -68,16 +93,41 @@ typedef struct {
 } PinMgrChangeCfg;
 
 typedef struct {
+
+    Error_t (*init)(void);
+
     /** Collect an application PIN, without verifying it.
      * Short submissions show a length error and retry this input step.
      */
     bool (*run)(const InputCfg* cfg, PinMgrDone done, void* userData);
 
-    /** Verify one entered PIN; completion reports VALID or INVALID.
-     * Too-short submissions are retried without invoking the verifier.
+    /**
+     * Collect and verify an application PIN with optional
+     * persistent attempt protection.
+     *
+     * A protected attempt is consumed before verification.
+     * Successful verification resets the attempt counter.
+     *
+     * Too-short submissions, cancellations and timeouts
+     * do not consume verification attempts.
+     *
+     * If the guard is locked, completion is invoked
+     * synchronously without opening the input screen.
+     *
+     * @param cfg       PIN input configuration.
+     * @param guardId   Protection group, or PIN_GUARD_NONE
+     *                  to disable attempt protection.
+     * @param verify    Application PIN verification callback.
+     * @param verifyData User data passed to the verifier.
+     * @param done      Workflow completion callback.
+     * @param userData  User data passed to completion.
+     *
+     * @return true if the workflow is accepted,
+     *         false if the request is rejected.
      */
-    bool (*runVerified)(const InputCfg* cfg, PinMgrVerify verify,
-                        void* verifyData, PinMgrDone done, void* userData);
+    bool (*runVerified)(const InputCfg* cfg, PinGuardId guardId,
+                        PinMgrVerify verify, void* verifyData, PinMgrDone done,
+                        void* userData);
 
     /**
      * Verify current PIN -> enter new PIN -> confirm new PIN -> commit.

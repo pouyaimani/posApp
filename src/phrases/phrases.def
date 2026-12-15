@@ -262,6 +262,14 @@ X(PHRASE_CHECKING_SIM_2                     ,   "در حال بررسی سیم �
 )
 X(PHRASE_WIFI_INIT                     ,   "در حال راه اندازی وایفای"                                       ,   "wage"
 )
+X(PHRASE_PIN_LOCKED                     ,   "رمز قفل شده است"                                   ,   "incorrect password"
+)
+X(PHRASE_RESET_PIN_MSG                     ,   "جهت بازنشانی رمز به منو سرپرست مراجعه کنید"                                   ,   "incorrect password"
+)
+X(PHRASE_PIN_GUARD_ERR                     ,   "خطای محافظ رمز"                                   ,   "incorrect password"
+)
+X(PHRASE_CALL_SUPPORTER                     ,   "با پشتیبانی تماس حاصل فرمایید"                                   ,   "incorrect password"
+)
 /**********************************************************************
  *
  *                              NFC

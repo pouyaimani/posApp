@@ -125,7 +125,7 @@ static size_t format_log_line(char* buf, size_t buf_size, const char* file,
     buf[used]   = '\0';
     return used;
 }
-static char buf[LOG_BUFFER_SIZE];
+static char* buf;
 
 static void logger_log(const char* file, int logLevel, int line,
                        const char* fmt, ...) {
@@ -134,10 +134,10 @@ static void logger_log(const char* file, int logLevel, int line,
         return;
     }
 
-        va_list ap;
+    va_list ap;
     va_start(ap, fmt);
     size_t len =
-        format_log_line(buf, sizeof(buf), file, logLevel, line, fmt, ap);
+        format_log_line(buf, LOG_BUFFER_SIZE, file, logLevel, line, fmt, ap);
     va_end(ap);
 
     if (len != 0)
@@ -145,6 +145,7 @@ static void logger_log(const char* file, int logLevel, int line,
 }
 
 OOP_CTOR(Logger) {
+    buf        = MEM_ALLOC(LOG_BUFFER_SIZE);
     self->init = initLogger;
     self->log  = logger_log;
 }
