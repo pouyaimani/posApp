@@ -25,6 +25,8 @@ static bool disconnectCheckerRegistered = false;
 
 static bool recoveryRequired = false;
 
+static bool scanNotifyEnabled = false;
+
 static void checkWifiScanResult(void);
 static void checkWifiConnectResult(void);
 static void checkWifiDisconnectResult(void);
@@ -73,29 +75,48 @@ static void stopDisconnectChecker(void) {
 static WifiApList_t* getApList(void) { return &__wifi->apList; }
 
 static void checkWifiScanResult(void) {
+
     WifiScanSt_t st = OOP_CALL(__wifi, hgetScanStatus);
 
     if (st == WIFI_SCAN_UNDER_PROCESS)
         return;
 
+    /*
+     * At this point, the HAL must have released
+     * all scan-related resources.
+     */
+
+    LOG_WIFI("Wifi: scan completed, status=%d, AP count=%u", (int)st,
+             (unsigned)__wifi->apList.size);
+
+    if (!scanNotifyEnabled) {
+
+        stopScanChecker();
+
+        return;
+    }
+
     WifiEvent* ev = (WifiEvent*)createEvent(SM_EVENT_WIFI);
 
     if (ev == NULL) {
+
         LOG_ERROR("Wifi: cannot create scan event");
+
+        /*
+         * Retry event creation on the next cycle.
+         * HAL resources have already been released.
+         */
+
         return;
     }
 
     ev->type       = WIFI_EV_SCAN;
     ev->scanStatus = st;
+    ev->generation = eventGeneration;
 
-    LOG_WIFI("Wifi: scan completed, status=%d, AP count=%u", (int)st,
-             (unsigned)__wifi->apList.size);
-
-    /* Critical: unregister BEFORE dispatch. */
+    scanNotifyEnabled = false;
 
     stopScanChecker();
-
-    ev->generation = eventGeneration;
 
     DISPATCH_EVENT(ev);
 }
@@ -160,12 +181,28 @@ static void checkWifiDisconnectResult(void) {
     DISPATCH_EVENT(ev);
 }
 
-static WifiErr_t startScan(void) {
+static WifiErr_t startScanInternal(bool notify) {
 
     if (isBusy())
         return WIFI_ERR_NOK;
 
-    LOG_WIFI("Wifi: start scanning ...");
+    LOG_WIFI("Wifi: starting scan, notify=%d", (int)notify);
+
+    /*
+     * Register the checker before starting the HAL operation.
+     * Do not allocate resources unless we can monitor them.
+     */
+    EvLoopErr_t loopErr = getEventloop()->registerChecker(checkWifiScanResult);
+
+    if (loopErr != EV_LOOP_OK) {
+
+        LOG_ERROR("Wifi: cannot register scan checker");
+
+        return WIFI_ERR_NOK;
+    }
+
+    scanCheckerRegistered = true;
+    scanNotifyEnabled     = notify;
 
     WifiErr_t err = OOP_CALL(__wifi, hstartScan);
 
@@ -173,23 +210,19 @@ static WifiErr_t startScan(void) {
 
         LOG_ERROR("Wifi: start scan failed, err=%d", (int)err);
 
+        stopScanChecker();
+
+        scanNotifyEnabled = false;
+
         return err;
     }
-
-    scanCheckerRegistered = true;
-
-    getEventloop()->registerChecker(checkWifiScanResult);
 
     return WIFI_ERR_OK;
 }
 
-static WifiErr_t scanInBg(void) {
+static WifiErr_t startScan(void) { return startScanInternal(true); }
 
-    if (isBusy())
-        return WIFI_ERR_NOK;
-
-    return OOP_CALL(__wifi, hstartScan);
-}
+static WifiErr_t scanInBg(void) { return startScanInternal(false); }
 
 static WifiErr_t connect(WifiApInfo_t* apinfo, char* password) {
 

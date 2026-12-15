@@ -139,16 +139,26 @@ static WifiErr_t open(Wifi* wifi) {
 
 static WifiErr_t init(Wifi* wifi) { return open(wifi); }
 
-static WifiErr_t close(Wifi* wifi) {
-    VAR_UNUSED(wifi);
-    return translateSdkErr(sdkWifiClose());
-}
-
 static void releaseScanBuffer(void) {
     if (apinfo != NULL) {
         MEM_FREE(apinfo);
         apinfo = NULL;
     }
+}
+
+static WifiErr_t close(Wifi* wifi) {
+    WifiErr_t err = translateSdkErr(sdkWifiClose());
+
+    if (err != WIFI_ERR_OK) {
+        return err;
+    }
+
+    releaseScanBuffer();
+
+    wifi->scanSt      = WIFI_SCAN_FAILED;
+    wifi->apList.size = 0u;
+
+    return WIFI_ERR_OK;
 }
 
 static WifiErr_t startScan(Wifi* wifi) {

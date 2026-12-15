@@ -15,7 +15,9 @@
 #include "timer.h"
 #include "nth/nth.h"
 
-#define WIFI_DRAIN_TIMEOUT_MS 15000U
+#define WIFI_DRAIN_TIMEOUT_MS      15000U
+#define WIFI_SCAN_TIMEOUT_MS       30000U
+#define WIFI_SCAN_DRAIN_TIMEOUT_MS 15000U
 
 static NetworkMgr* __networkMgr;
 
@@ -33,6 +35,8 @@ typedef enum {
     NET_MGR_DRAIN_WIFI_CONNECT,
     NET_MGR_RECOVER_WIFI,
     NET_MGR_WIFI_RECOVERY_FAILED,
+    NET_MGR_WAIT_WIFI_SCAN,
+    NET_MGR_DRAIN_WIFI_SCAN,
 
 } NetMgrStage_t;
 
@@ -233,6 +237,14 @@ static void saveCellularSettings(void) {
 
 static bool isBusy(void) { return stage != NET_MGR_IDLE; }
 
+static void finishWifiScan(void) {
+    stopWifiChecker();
+
+    stage = NET_MGR_IDLE;
+
+    LOG_NETMGR("NetworkMgr: WiFi scan finished");
+}
+
 static NetMgrConnResult_t finishConnection(NetMgrConnResult_t result) {
 
     stopWifiChecker();
@@ -259,7 +271,15 @@ static NetMgrScanResult_t startWifiScan(void) {
 
     if (isBusy() || network()->isInitializing()) {
 
-        LOG_WARN("NetworkMgr: scan rejected, manager busy");
+        LOG_WARN("NetworkMgr: scan rejected, "
+                 "stage=%d, "
+                 "networkInitializing=%d, "
+                 "wifiBusy=%d, "
+                 "scanStatus=%d, "
+                 "checkerRegistered=%d",
+                 (int)stage, (int)network()->isInitializing(),
+                 (int)wifi()->isBusy(), (int)wifi()->scanSt,
+                 (int)wifiCheckerRegistered);
 
         return NET_MGR_SCAN_FAILED;
     }
@@ -312,16 +332,19 @@ static NetMgrScanResult_t startWifiScan(void) {
 
     /* Always request a fresh scan. */
 
+    stage = NET_MGR_WAIT_WIFI_SCAN;
+
     WifiErr_t err = wf->startScan();
 
     if (err != WIFI_ERR_OK) {
-
         LOG_ERROR("NetworkMgr: WiFi scan failed, err=%d", (int)err);
+
+        stage = NET_MGR_IDLE;
 
         return NET_MGR_SCAN_FAILED;
     }
 
-    LOG_NETMGR("NetworkMgr: fresh WiFi scan requested");
+    startWifiChecker();
 
     return NET_MGR_SCAN_PENDING;
 }
@@ -542,6 +565,40 @@ static NetMgrConnResult_t handleWifiEvent(const WifiEvent* ev) {
         }
 
         return NET_MGR_CONN_IGNORED;
+    case NET_MGR_WAIT_WIFI_SCAN:
+
+        if (ev->type != WIFI_EV_SCAN)
+            return NET_MGR_CONN_IGNORED;
+
+        if (ev->scanStatus == WIFI_SCAN_UNDER_PROCESS)
+            return NET_MGR_CONN_IGNORED;
+
+        LOG_NETMGR("NetworkMgr: WiFi scan completed, status=%d",
+                   (int)ev->scanStatus);
+
+        finishWifiScan();
+
+        /*
+         * Allow the UI state to receive the scan result.
+         */
+        return NET_MGR_CONN_IGNORED;
+
+    case NET_MGR_DRAIN_WIFI_SCAN:
+
+        if (ev->type != WIFI_EV_SCAN)
+            return NET_MGR_CONN_IGNORED;
+
+        if (ev->scanStatus == WIFI_SCAN_UNDER_PROCESS)
+            return NET_MGR_CONN_IGNORED;
+
+        LOG_NETMGR("NetworkMgr: delayed WiFi scan result received");
+
+        finishWifiScan();
+
+        /*
+         * Consume the delayed event.
+         */
+        return NET_MGR_CONN_PENDING;
 
     default:
 
@@ -1282,6 +1339,14 @@ static void checkWifiTimeout(void) {
         timeout = 0U;
         break;
 
+    case NET_MGR_WAIT_WIFI_SCAN:
+        timeout = WIFI_SCAN_TIMEOUT_MS;
+        break;
+
+    case NET_MGR_DRAIN_WIFI_SCAN:
+        timeout = WIFI_SCAN_DRAIN_TIMEOUT_MS;
+        break;
+
     default:
         stopWifiChecker();
         return;
@@ -1345,6 +1410,23 @@ static void checkWifiTimeout(void) {
 
         break;
     }
+
+    case NET_MGR_WAIT_WIFI_SCAN:
+
+        LOG_ERROR("NetworkMgr: WiFi scan timeout");
+
+        stage             = NET_MGR_DRAIN_WIFI_SCAN;
+        wifiOperationTick = GET_TICK();
+
+        break;
+
+    case NET_MGR_DRAIN_WIFI_SCAN:
+
+        LOG_WARN("NetworkMgr: WiFi scan drain timeout");
+
+        stage = NET_MGR_RECOVER_WIFI;
+
+        break;
 
     default:
         break;

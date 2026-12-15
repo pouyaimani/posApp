@@ -218,6 +218,10 @@ void decodeMerchantDesc(char* buffer, TxnData* txn) {
     uint16_t ltvInfoSize = 15 * sizeof(LtvStructInfo);
 
     LtvStructInfo* tags = MEM_ALLOC(ltvInfoSize);
+    if (tags == NULL) {
+        LOG_ERROR(" allocating memory failed");
+        return;
+    }
     memset(tags, 0, ltvInfoSize);
 
     int count = unpackLtv(buffer, tags);

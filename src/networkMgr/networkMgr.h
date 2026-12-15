@@ -12,7 +12,7 @@ typedef enum {
     NET_MGR_SCAN_PENDING = 0,
     NET_MGR_SCAN_READY,
     NET_MGR_SCAN_INIT_FAILED,
-    NET_MGR_SCAN_FAILED
+    NET_MGR_SCAN_FAILED,
 } NetMgrScanResult_t;
 
 typedef enum {
