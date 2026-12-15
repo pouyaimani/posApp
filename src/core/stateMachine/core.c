@@ -18,14 +18,26 @@ static void init(State* initial) {
 }
 
 static void raiseEvent(Event* ev) {
-    STM_LOG("SM: Event is going to raise.");
-    RETURN_IF_NULL(ev, ;);
-    if (!ev->target) {
-        STM_LOG("SM: Event target is null, setting it to current state.");
+    if (!ev)
+        return;
+
+    if (!ev->target)
         ev->target = __core.current;
+
+    if (!ev->target) {
+        LOG_ERROR("SM: Event has no target.");
+        eventRelease(ev);
+        return;
     }
+
+    if (__core.qsize >= sizeof(__core.queue) / sizeof(__core.queue[0])) {
+
+        LOG_ERROR("SM: Event queue is full.");
+        eventRelease(ev);
+        return;
+    }
+
     __core.queue[__core.qsize++] = ev;
-    STM_LOG("SM: raising event fnished.");
 }
 
 static void goTo(State* next) {
@@ -44,7 +56,7 @@ static void freeQ() {
     for (size_t i = 0; i < __core.qsize;) {
         Event* ev = __core.queue[i];
         if (ev->target == __core.current) {
-            OOP_CALL(sys(), freeMemory, ev);
+            eventRelease(ev);
             __core.queue[i] = __core.queue[--__core.qsize];
         } else {
             i++;
@@ -99,7 +111,7 @@ static void runCycle() {
 
             if (ev->target == s) {
                 OOP_CALL(ev, dispatchTo, s);
-                OOP_CALL(sys(), freeMemory, ev);
+                eventRelease(ev);
                 __core.queue[i] = __core.queue[--__core.qsize];
             } else {
                 ++i;
@@ -121,7 +133,7 @@ static void runCycle() {
                 TimeOutEvent* ev = createEvent(SM_EVENT_TIME_OUT);
                 RETURN_IF_NULL(ev, ;);
                 OOP_CALL((Event*)ev, dispatchTo, s);
-                OOP_CALL(sys(), freeMemory, ev);
+                eventRelease(ev);
             }
         }
 

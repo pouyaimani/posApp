@@ -27,8 +27,10 @@ OOP_CLASS(Event) {
 OOP_CTOR(Event);
 
 /* Registry API */
-bool   eventRegister(EventId id, EventFactoryFn factory);
+bool eventRegister(EventId id, EventFactoryFn factory);
+/* Event lifecycle */
 Event* createEvent(EventId id);
+void   eventRelease(Event* ev);
 
 /* Base event initialization */
 void eventInit(void);

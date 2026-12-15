@@ -1,13 +1,17 @@
 #ifndef EVENT_FACTORY_H
 #define EVENT_FACTORY_H
 
-#include "eventAll.h"
-#include "sys/sys.h"
+#include "eventPool.h"
 
 #define EVENT_DEFINE_FACTORY(Type)                                             \
     static Event* Type##_factory(void) {                                       \
-        Type* ev = MEM_ALLOC(sizeof(Type));                                    \
-        RETURN_VALUE_IF_NULL(ev, ;, NULL);                                     \
+        EventPoolSlot* slot = eventPoolAcquire();                              \
+        if (!slot)                                                             \
+            return NULL;                                                       \
+                                                                               \
+        Type* ev = &slot->Type;                                                \
+                                                                               \
+        *ev = (Type){0};                                                       \
                                                                                \
         OOP_CALL_CTOR(Event, (Event*)ev);                                      \
         OOP_CALL_CTOR(Type, ev);                                               \

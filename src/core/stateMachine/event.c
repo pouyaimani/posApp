@@ -60,13 +60,20 @@ bool eventRegister(EventId id, EventFactoryFn factory) {
 /* ================= Factory ================= */
 
 Event* createEvent(EventId id) {
-    for (uint16_t i = 0; i < registryCount; i++) {
+    for (uint16_t i = 0; i < registryCount; ++i) {
+
         if (registry[i].id == id) {
-            return registry[i].factory();
+
+            Event* ev = registry[i].factory();
+
+            if (ev)
+                ev->id = id;
+
+            return ev;
         }
     }
 
-    STM_LOG("Event not registered: %s%u", LOG_COLOR_RED, (unsigned)id);
+    LOG_ERROR("SM: Event not registered: %u", (unsigned)id);
 
     return NULL;
 }
