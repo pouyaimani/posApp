@@ -176,7 +176,9 @@ void nth_disconnect(NthTransaction* tx) {
 
         LOG_NTH("NTH: closing socket = %d", tx->socketFd);
 
-        g_transport->close(tx->socketFd);
+        if (g_transport->close(tx->socketFd) != 0) {
+            LOG_ERROR("nth: closing socket failed");
+        }
     }
 
     tx->socketFd = NTH_SOCKET_CLOSE;
@@ -204,7 +206,9 @@ static void nth_closeSocketOnly(NthTransaction* tx) {
     if (tx->socketFd >= 0) {
         LOG_NTH("nth: closing connection socket = %d", tx->socketFd);
 
-        g_transport->close(tx->socketFd);
+        if (g_transport->close(tx->socketFd) != 0) {
+            LOG_ERROR("nth: closing socket failed");
+        }
     }
 
     tx->socketFd = NTH_SOCKET_CLOSE;

@@ -6,6 +6,10 @@
 #include "sys/sys.h"
 #include "logger.h"
 #include "ddi_common.h"
+
+// Attention(1): for trendit t3 it's not ok to call getStatus after closing
+// socket
+
 static Result_t init(Network* self, NetRoute_t route) {
 
     VAR_UNUSED(self);
@@ -142,10 +146,12 @@ static SocketStatus_t getStatus(Network* self, int32_t id) {
 static NetError_t close(Network* self, int32_t id) {
     VAR_UNUSED(self);
     LOG_NET("T3Rtos: closing socket = <%d>", id);
-    int            ret = sdkNetCloseSocket(id);
-    SocketStatus_t st  = getStatus(self, id);
+    int ret = sdkNetCloseSocket(id);
 
-    LOG_NET("socket close ret=%d, status after close=%d", ret, st);
+    // SocketStatus_t st  = getStatus(self, id);
+    // LOG_NET("socket close ret=%d, status after close=%d", ret, st);
+
+    LOG_NET("socket close ret=%d", ret);
     return ret == SDK_NET_OK ? NET_ERR_OK : NET_ERR_INPUT_ERR;
 }
 

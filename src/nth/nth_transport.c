@@ -8,6 +8,8 @@
 
 #define ZERO_TIME_OUT 30000
 
+#define SOCKET_CLOSE_ATTEMPTS 3
+
 static int sys_sock_connect(const char* host, uint16_t port) {
     RETURN_VALUE_IF_NULL(host, ;, ERR_NULL_PARAMETER);
     LOG_NTH("opening new socket...");
@@ -94,15 +96,20 @@ static int sys_sock_close(int fd) {
     if (fd < 0)
         return -1;
 
-    SocketStatus_t st = OOP_CALL(network(), getStatus, fd);
+    // SocketStatus_t st = OOP_CALL(network(), getStatus, fd);
 
-    if (st == NET_STATUS_DISCONNECTED)
-        return 0;
+    // if (st == NET_STATUS_DISCONNECTED)
+    //     return 0;
+    for (size_t i = 0; i < SOCKET_CLOSE_ATTEMPTS; i++) {
+        NetError_t err = OOP_CALL(network(), close, fd);
+        if (err == NET_ERR_OK) {
+            return 0;
+        }
+        OOP_CALL(sys(), sleep, 400);
+    }
 
-    OOP_CALL(network(), close, fd);
     // assure socket is closed completely.. t3 wont work without this delay
-    // OOP_CALL(sys(), sleep, 400);
-    return 0;
+    return -1;
 }
 
 NthTransport sysTransport = {.connect = sys_sock_connect,
