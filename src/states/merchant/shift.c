@@ -350,8 +350,9 @@ static void createUi() {
 }
 
 STATE_DEF_ENTER(Shift) {
+    shiftItemMenu = MEM_ALLOC(sizeof(*shiftItemMenu));
     createUi();
-    menuMgr()->run(shiftItemMenu, state->parent, &menuCfgBack2idleOBC);
+    menuMgr()->run(shiftItemMenu, state->parent, &menuCfgBack2idleOBM);
 }
 
 OOP_CTOR(Shift, State* parent, const char* name) {
@@ -400,6 +401,5 @@ OOP_CTOR(Shift, State* parent, const char* name) {
     handleReports->vtable.exit  = STATE_EXIT(HandleReports);
     handleReports->vtable.handleKeypad =
         STATE_HANDLE(HandleReports, KeypadEvent);
-    shiftItemMenu = MEM_ALLOC(sizeof(*shiftItemMenu));
-    EnMenu        = MEM_ALLOC(sizeof(*EnMenu));
+    EnMenu = MEM_ALLOC(sizeof(*EnMenu));
 }

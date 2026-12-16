@@ -138,6 +138,8 @@ static void onSupervisor(uint16_t idx, void* userData) {
 }
 
 STATE_DEF_ENTER(Supporter) {
+    menu = MEM_ALLOC(sizeof(*menu));
+
     ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_MENU));
     ui_menu_addItem(menu, phraseGetDef(PHRASE_CUSTOMER), LV_TEXT_ALIGN_RIGHT,
                     NULL, onCustomer, NULL);
@@ -147,7 +149,7 @@ STATE_DEF_ENTER(Supporter) {
                     NULL, onSupervisor, NULL);
     ui_menu_addItem(menu, phraseGetDef(PHRASE_TURN_OFF), LV_TEXT_ALIGN_RIGHT,
                     NULL, onPoweroff, NULL);
-    menuMgr()->run(menu, STATE_IDLE, &menuCfgBack2idleOBC);
+    menuMgr()->run(menu, STATE_IDLE, &menuCfgBack2idleOBM);
 }
 
 STATE_DEF_HANDLE(Supporter, TimeOutEvent) { SM_GOTO(STATE_IDLE); }
@@ -168,6 +170,4 @@ OOP_CTOR(Supporter, State* parent, const char* name) {
     self->substate.customer   = NULL;
     self->substate.merchant   = merchant;
     self->substate.supervisor = supervisor;
-
-    menu = MEM_ALLOC(sizeof(*menu));
 }
