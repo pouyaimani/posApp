@@ -37,6 +37,7 @@ OOP_VTABLE(Printer) {
     OOP_IMETHOD(PrinterStatus_t, Printer, getStatus);
     OOP_IMETHOD(PrinterErr_t, Printer, printBmp, uint8_t*, uint16_t, uint16_t,
                 PrintBg);
+    OOP_IMETHOD(PrinterErr_t, Printer, rawPrint);
 };
 
 OOP_CLASS(Printer) {

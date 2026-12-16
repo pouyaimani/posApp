@@ -86,6 +86,14 @@ static PrinterErr_t drvInit(Printer* dev) {
  *                      Device open / close
  ******************************************************************/
 
+static PrinterErr_t tryOpening() {
+    s32 ret = ddi_thmprn_open();
+    return translateDdiErr(ret);
+}
+
+#define PRINTER_OPEN_MAX_ATTEMPTS 3U
+#define PRINTER_OPEN_RETRY_MS     50U
+
 static PrinterErr_t open(Printer* dev) {
     (void)dev;
 
@@ -96,23 +104,39 @@ static PrinterErr_t open(Printer* dev) {
         return PRNT_ERR_OK;
     }
 
-    LOG_PRNT("Printer T3Rtos: calling ddi_thmprn_open");
+    PrinterErr_t err = PRNT_ERR_NOK;
 
-    s32          ret = ddi_thmprn_open();
-    PrinterErr_t err = translateDdiErr(ret);
+    for (uint8_t attempt = 1; attempt <= PRINTER_OPEN_MAX_ATTEMPTS; attempt++) {
 
-    if (err != PRNT_ERR_OK) {
+        LOG_PRNT("Printer T3Rtos: opening device, attempt=%u/%u",
+                 (unsigned int)attempt,
+                 (unsigned int)PRINTER_OPEN_MAX_ATTEMPTS);
+
+        s32 ret = ddi_thmprn_open();
+
+        err = translateDdiErr(ret);
+
+        if (err == PRNT_ERR_OK) {
+            isOpen = true;
+
+            LOG_PRNT("Printer T3Rtos: device opened successfully");
+
+            return PRNT_ERR_OK;
+        }
+
         LOG_PRNT("Printer T3Rtos: open failed; ddi=%ld, err=%d", (long)ret,
                  (int)err);
 
-        return err;
+        ddi_thmprn_close();
+
+        if (attempt < PRINTER_OPEN_MAX_ATTEMPTS) {
+            sdkSysSleep(PRINTER_OPEN_RETRY_MS);
+        }
     }
 
-    isOpen = true;
+    LOG_PRNT("Printer T3Rtos: all open attempts failed, err=%d", (int)err);
 
-    LOG_PRNT("Printer T3Rtos: device opened successfully");
-
-    return PRNT_ERR_OK;
+    return err;
 }
 
 static PrinterErr_t close(Printer* dev) {
@@ -296,6 +320,37 @@ static PrinterErr_t waitDone(Printer* dev, uint32_t timeoutMs) {
     }
 }
 
+static PrinterErr_t testRawPrinter(Printer* dev) {
+#define TEST_WIDTH  384
+#define TEST_HEIGHT 160
+#define TEST_STRIDE (TEST_WIDTH / 8)
+
+    uint8_t* bitmap = MEM_ALLOC(TEST_STRIDE * TEST_HEIGHT);
+    if (!bitmap) {
+        return PRNT_ERR_NOK;
+    }
+
+    // Assumes native printer polarity:
+    // 0 = white paper, 1 = black dot.
+    memset(bitmap, 0x00, TEST_STRIDE * TEST_HEIGHT);
+
+    for (int y = 10; y < TEST_HEIGHT - 10; y += 10) {
+        memset(bitmap + y * TEST_STRIDE, 0xFF, TEST_STRIDE);
+    }
+
+    // Direct SDK call.
+    s32 ret = ddi_thmprn_print_image(0, TEST_WIDTH, TEST_HEIGHT, bitmap);
+
+    PrinterErr_t err = translateDdiErr(ret);
+
+    if (err != PRNT_ERR_OK)
+        return err;
+
+    err = waitDone(dev, 10000U);
+    MEM_FREE(bitmap);
+    return err;
+}
+
 /******************************************************************
  *                      Gray level management
  ******************************************************************/
@@ -436,16 +491,16 @@ static PrinterErr_t printBmp(Printer* dev, uint8_t* bmp, uint16_t width,
 
     uint32_t tick = GET_TICK();
 
-    // if (bg == PRINT_BG_WHITE) {
-    //     LOG_PRNT("Printer T3Rtos: inverting bitmap; size=%lu bytes",
-    //              (unsigned long)size);
+    if (bg == PRINT_BG_WHITE) {
+        LOG_PRNT("Printer T3Rtos: inverting bitmap; size=%lu bytes",
+                 (unsigned long)size);
 
-    //     for (size_t i = 0; i < size; i++) {
-    //         bmp[i] = (uint8_t)~bmp[i];
-    //     }
+        for (size_t i = 0; i < size; i++) {
+            bmp[i] = (uint8_t)~bmp[i];
+        }
 
-    //     LOG_PRNT("Printer T3Rtos: bitmap inversion completed");
-    // }
+        LOG_PRNT("Printer T3Rtos: bitmap inversion completed");
+    }
 
     LOG_DEBUG("T3Rtos Printer: recoloring elapsed time = %lu (ms) - tick = %lu "
               "GET_TICK() = %lu",
@@ -513,6 +568,7 @@ OOP_CTOR(PrinterT3Rtos) {
     self->base.vtable.setGray   = setGray;
     self->base.vtable.getGray   = getGray;
     self->base.vtable.printBmp  = printBmp;
+    self->base.vtable.rawPrint  = testRawPrinter;
 
     self->grayLevel = PRNT_GRAY_LVL_LOW;
 

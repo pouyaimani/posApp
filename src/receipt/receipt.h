@@ -50,6 +50,8 @@ OOP_CLASS(Receipt) {
     bool          lastWasTable;
 };
 
+PrinterErr_t receiptTestLines(Receipt* r);
+
 int8_t createReceipt(Receipt* receipt);
 
 #define RECEIPT_CREATE_ERROR() LOG_ERROR("Receipt: error in creating receipt.")

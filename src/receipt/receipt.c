@@ -301,8 +301,12 @@ static int8_t addTable(Receipt* r, RecFont_t font, int count,
 
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
-    line.color = lv_color_black();
-    line.width = 1;
+    line.color       = lv_color_black();
+    line.width       = 1;
+    line.dash_width  = 4;
+    line.dash_gap    = 2;
+    line.round_start = 0;
+    line.round_end   = 0;
 
     /*
      * Top border only when beginning a table.
@@ -542,8 +546,12 @@ static int8_t addTextWithBorder(Receipt* r, RecFont_t font, int count,
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
 
-    line.color = lv_color_black();
-    line.width = 1;
+    line.color       = lv_color_black();
+    line.width       = 1;
+    line.dash_width  = 4;
+    line.dash_gap    = 2;
+    line.round_start = 0;
+    line.round_end   = 0;
 
     int row_y1 = r->height;
     int row_y2 = r->height + max_h - 1;
@@ -745,8 +753,12 @@ static int8_t addLineHorizontal(Receipt* r, uint16_t thickness,
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
 
-    line.color = lv_color_black();
-    line.width = thickness;
+    line.color       = lv_color_white();
+    line.width       = thickness;
+    line.dash_width  = 4;
+    line.dash_gap    = 2;
+    line.round_start = 0;
+    line.round_end   = 0;
 
     int y = r->height + paddingTop;
 
@@ -780,6 +792,100 @@ static int8_t addFooter(Receipt* r) {
     RecColumn_t row1[] = {{ICON_EOP, LV_ALIGN_CENTER, 1}};
 
     return addImage(r, 1, row1);
+}
+
+PrinterErr_t receiptTestLines(Receipt* r) {
+    if (!r || !r->canvas || !r->bitmap)
+        return PRNT_ERR_INPUT;
+
+    const uint16_t height = 180;
+    const uint32_t stride = r->draw_buf.header.stride;
+
+    if (r->maxHeight < height || r->width != 384 || stride != 48)
+        return PRNT_ERR_INPUT;
+
+    // Reset canvas using your original color configuration.
+    lv_canvas_fill_bg(r->canvas, lv_color_black(), LV_OPA_COVER);
+
+    r->height       = 0;
+    r->lastWasTable = false;
+
+    // Detect actual bitmap polarity instead of assuming it.
+    uint8_t bg = r->bitmap[0];
+
+    if (bg != 0x00 && bg != 0xFF)
+        return PRNT_ERR_NOK;
+
+    uint8_t fg = (uint8_t)~bg;
+
+    LOG_REC("TEST: bg=%02X, fg=%02X, stride=%lu", bg, fg,
+            (unsigned long)stride);
+
+    /* TEST A: Solid lines (100%) */
+    for (int y = 10; y <= 30; y += 10) {
+        memset(r->bitmap + y * stride, fg, stride);
+    }
+
+    /* TEST B: 75% density */
+    for (int y = 50; y <= 70; y += 10) {
+        memset(r->bitmap + y * stride, bg ^ 0xEE, stride);
+    }
+
+    /* TEST C: 50% density */
+    for (int y = 90; y <= 110; y += 10) {
+        memset(r->bitmap + y * stride, bg ^ 0xAA, stride);
+    }
+
+    /* TEST D: Interleaved two-row lines */
+    for (int y = 130; y <= 150; y += 10) {
+        memset(r->bitmap + y * stride, bg ^ 0xAA, stride);
+
+        memset(r->bitmap + (y + 1) * stride, bg ^ 0x55, stride);
+    }
+
+    r->height = height;
+
+    lv_draw_buf_flush_cache(&r->draw_buf, NULL);
+
+    /*
+     * Inspect each line and its neighboring rows.
+     * Count pixels different from the background.
+     */
+    for (int y = 10; y <= 170; y += 20) {
+        for (int dy = -1; dy <= 1; dy++) {
+
+            int row  = y + dy;
+            int dots = 0;
+
+            for (uint32_t x = 0; x < stride; x++) {
+                uint8_t value = r->bitmap[row * stride + x] ^ bg;
+
+                while (value) {
+                    dots += value & 1U;
+                    value >>= 1;
+                }
+            }
+
+            LOG_REC("TEST: row=%d, dots=%d", row, dots);
+        }
+    }
+
+    // Use the original printer interface.
+    Printer* p = printer();
+
+    PrinterErr_t err = p->print(r->bitmap, r->width, r->height, PRINT_BG_WHITE);
+
+    if (err != PRNT_ERR_OK)
+        return err;
+
+    // Do not clear the bitmap during printing.
+    err = OOP_CALL(p, waitDone, 10000U);
+
+    if (err == PRNT_ERR_OK) {
+        r->height = 0;
+    }
+
+    return err;
 }
 
 static void destroyReceipt(Receipt* r) {
