@@ -12,7 +12,7 @@
 #define COLOR_TEXT_ACCENT 0x652D90
 
 /* Purple theme based on #370053 */
-#define UI_COLOR_BG           0xfef4e4 /* #fef4e4 */
+#define UI_COLOR_BG           0xfffefb /* #fffefb */
 #define UI_COLOR_ACCENT       0xa447e7 /* #140420 */
 #define UI_COLOR_LIGHT_ACCENT 0xAD83CA /* #e1caf2 */
 #define UI_COLOR_CARD         0xFFFFFF /* #FFFFFF */
