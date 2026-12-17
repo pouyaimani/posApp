@@ -51,14 +51,6 @@ static const Phrases_t printItemTxt[REPRINT_END] = {
     PHRASE_TXN_VOUCHER,     PHRASE_TXN_TOPUP,    PHRASE_BASED_ON_TRACE,
     PHRASE_BASED_ON_REF_NUM};
 
-static State*    mainMenu;
-static SubState* subReports[REP_ITEM_ALL];
-static SubState* extractData;
-static SubState* getStartDate;
-static SubState* getStartTime;
-static SubState* getEndDate;
-static SubState* getEndTime;
-
 static ReportsItem_t    selectedReport;
 static ReportMgrRequest request;
 static TxnQueryDsc      inputValues; /* Buffers for keypad text only. */
@@ -68,6 +60,12 @@ static TxnQueryDsc      inputValues; /* Buffers for keypad text only. */
 static Menu* reportsMenu;
 static Menu* printMenu;
 
+static void extractData();
+static void getStartDate();
+static void getStartTime();
+static void getEndDate();
+static void getEndTime();
+
 static void resetRequest(ReportMgrOperation operation) {
     memset(&request, 0, sizeof(request));
     memset(&inputValues, 0, sizeof(inputValues));
@@ -75,24 +73,19 @@ static void resetRequest(ReportMgrOperation operation) {
     request.txnType   = TXN_ALL;
 }
 
-static SubState* newSubState(State* parent, const char* name) {
-    SubState* sub = (SubState*)MEM_ALLOC(sizeof(*sub));
-    if (sub != NULL) {
-        OOP_CALL_CTOR(State, sub, parent, name);
-    } else {
-        LOG_ERROR("reportsUI: can't allocate substate %s", name);
-    }
-    return sub;
+void infoErrDone(InfoResult result, void* userData) {
+    CallBackNoArg_t cb = userData;
+    cb();
 }
 
-static void showInputError(SubState* retry, bool isDate) {
-    infoMgrsetCommon(retry, retry);
+static void showInputError(CallBackNoArg_t* retry, bool isDate) {
     infoMgr()->run(
-        INFO_ERROR, &infoFinishCtx,
+        INFO_ERROR, &(InfoFinishCtx){.done = infoErrDone, .userData = retry},
         phraseGetDef(isDate ? PHRASE_INVALID_DATE : PHRASE_INVALID_TIME), "");
 }
 
-void showReportResultError(const ReportMgrResult* result, State* prev) {
+void showReportResultError(const ReportMgrResult* result,
+                           CallBackNoArg_t*       prev) {
     Phrases_t   phrase;
     const char* detail = "";
     switch (result->status) {
@@ -114,30 +107,9 @@ void showReportResultError(const ReportMgrResult* result, State* prev) {
     LOG_ERROR("reportsUI: status=%d, backend=%d, printer=%d, records=%llu",
               (int)result->status, (int)result->cause,
               (int)result->printerStatus, (unsigned long long)result->records);
-    infoMgrsetCommon(prev, prev);
-    infoMgr()->run(INFO_ERROR, &infoFinishCtx, phraseGetDef(phrase), detail);
-}
-
-static void runReportInput(InputMode mode, const char* title, char* output,
-                           size_t outputSize, uint16_t max, SubState* next,
-                           CallBack_t cb, void* userData, const char* def) {
-    memset(&inFinishCtx, 0, sizeof(inFinishCtx));
-    inFinishCtx.onFinish = next;
-    inFinishCtx.onCancel = mainMenu;
-    inFinishCtx.cb       = cb;
-    inFinishCtx.userData = userData;
-
-    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
-                             .mode           = mode,
-                             .title          = title,
-                             .info           = "",
-                             .maxLen         = max,
-                             .timeout        = BACK_IDLE_TMO,
-                             .tocb           = back2idle,
-                             .statusBarTitle = title},
-                 inputCompleteCbOnFinish, &inFinishCtx);
-    inmgr()->set(INPUT_TYPE_KEYPAD, def);
-    inmgr()->commit(output, NULL, outputSize);
+    infoMgr()->run(INFO_ERROR,
+                   &(InfoFinishCtx){.done = infoErrDone, .userData = prev},
+                   phraseGetDef(phrase), detail);
 }
 
 /** Bounded unsigned decimal parser; rejects overflow and unterminated data. */
@@ -203,6 +175,19 @@ static ReportMgrStatus prepareRequest(void) {
 
 /* ------------------------------ Reprint UI ------------------------------ */
 
+void onTraceRefInDone(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        if (jalaliDateStrToGregorianUint(inputValues.startDate,
+                                         &request.period.fdate) != 0) {
+            showInputError(getStartDate, true);
+        } else {
+            extractData();
+        }
+    } else {
+        onReports();
+    }
+}
+
 static void setReprintItem(int idx, void* userData) {
     (void)userData;
     if (idx < 0 || idx >= (int)REPRINT_END) {
@@ -234,7 +219,7 @@ static void setReprintItem(int idx, void* userData) {
         default:
             return; /* Trace/ref options not displayed in detail menu. */
         }
-        SM_GOTO(getStartDate);
+        getStartDate();
         return;
     }
 
@@ -266,23 +251,39 @@ static void setReprintItem(int idx, void* userData) {
         break;
     case REPRINT_TRACE:
         request.operation = REPORT_MGR_REPRINT_TRACE;
-        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_TRACE),
-                       inputValues.trace, sizeof(inputValues.trace),
-                       LEN_MAX_TRACE_IN, extractData, NULL, NULL, "");
+        inmgr()->run(
+            &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                        .mode           = INMD_ENTER_NUMBERS,
+                        .title          = phraseGetDef(PHRASE_ENTER_TRACE),
+                        .info           = "",
+                        .maxLen         = LEN_MAX_TRACE_IN,
+                        .timeout        = BACK_IDLE_TMO,
+                        .tocb           = back2idle,
+                        .statusBarTitle = phraseGetDef(PHRASE_ENTER_TRACE)},
+            onTraceRefInDone, NULL);
+        inmgr()->commit(inputValues.trace, NULL, sizeof(inputValues.trace));
         return;
     case REPRINT_REF:
         request.operation = REPORT_MGR_REPRINT_REF;
-        runReportInput(INMD_ENTER_NUMBERS, phraseGetDef(PHRASE_ENTER_REF_NUM),
-                       inputValues.refNum, sizeof(inputValues.refNum),
-                       LEN_MAX_REF_NUM_IN, extractData, NULL, NULL, "");
+        inmgr()->run(
+            &(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                        .mode           = INMD_ENTER_NUMBERS,
+                        .title          = phraseGetDef(PHRASE_ENTER_REF_NUM),
+                        .info           = "",
+                        .maxLen         = LEN_MAX_REF_NUM_IN,
+                        .timeout        = BACK_IDLE_TMO,
+                        .tocb           = back2idle,
+                        .statusBarTitle = phraseGetDef(PHRASE_ENTER_REF_NUM)},
+            onTraceRefInDone, NULL);
+        inmgr()->commit(inputValues.refNum, NULL, sizeof(inputValues.refNum));
         return;
     default:
         return;
     }
-    SM_GOTO(extractData);
+    extractData();
 }
 
-static bool startPrintMenu(State* parent, uint8_t count) {
+static bool startPrintMenu(uint8_t count) {
     printMenu = (Menu*)MEM_ALLOC(sizeof(*printMenu));
     if (printMenu == NULL) {
         LOG_ERROR("reportsUI: can't allocate print menu");
@@ -294,87 +295,73 @@ static bool startPrintMenu(State* parent, uint8_t count) {
         ui_menu_addItem(printMenu, phraseGetDef(printItemTxt[i]),
                         LV_TEXT_ALIGN_RIGHT, NULL, setReprintItem, NULL);
     }
-    menuMgr()->run(printMenu, parent, &menuCfgBack2idleOBM);
+    menuMgr()->run(printMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onReports,
+                       .userData  = NULL,
+                       .ownsMenu  = true,
+                   });
     return true;
 }
 
-STATE_DEF_ENTER(RePrint) {
+static void rePrint() {
     resetRequest(REPORT_MGR_REPRINT_LATEST);
-    if (!startPrintMenu(state->parent, REPRINT_END)) {
-        SM_GOTO(mainMenu);
+    if (!startPrintMenu(REPRINT_END)) {
+        onReports();
     }
 }
 
-static void RePrint(State* parent) {
-    SubState* sub                = newSubState(parent, "reprint");
-    subReports[REP_ITEM_REPRINT] = sub;
-    if (sub != NULL) {
-        sub->vtable.enter = STATE_ENTER(RePrint);
-    }
-}
-
-/* ------------------------------- Reports UI ----------------------------- */
-
-STATE_DEF_ENTER(DailyReport) {
+static void dailyReport() {
     resetRequest(REPORT_MGR_DAILY);
-    SM_GOTO(extractData);
+    extractData();
 }
 
-static void DailyReport(State* parent) {
-    SubState* sub              = newSubState(parent, "daily report");
-    subReports[REP_ITEM_DAILY] = sub;
-    if (sub != NULL) {
-        sub->vtable.enter = STATE_ENTER(DailyReport);
-    }
-}
-
-STATE_DEF_ENTER(SummaryReport) {
+static void summaryReport() {
     resetRequest(REPORT_MGR_SUMMARY);
-    SM_GOTO(getStartDate);
+    getStartDate();
 }
 
-static void SummaryReport(State* parent) {
-    SubState* sub                = newSubState(parent, "summary report");
-    subReports[REP_ITEM_SUMMARY] = sub;
-    if (sub != NULL) {
-        sub->vtable.enter = STATE_ENTER(SummaryReport);
-    }
-}
-
-STATE_DEF_ENTER(DetailsReport) {
+static void detailsReport() {
     resetRequest(REPORT_MGR_DETAILED);
-    if (!startPrintMenu(state->parent, REPRINT_TRACE)) {
-        SM_GOTO(mainMenu);
-    }
-}
-
-static void DetailsReport(State* parent) {
-    SubState* sub                = newSubState(parent, "detailed report");
-    subReports[REP_ITEM_DETAILS] = sub;
-    if (sub != NULL) {
-        sub->vtable.enter = STATE_ENTER(DetailsReport);
+    if (!startPrintMenu(REPRINT_TRACE)) {
+        onReports();
     }
 }
 
 /* ---------------------- Jalali date/time input UI ----------------------- */
 
-static void validateStartDate(void* userData) {
-    (void)userData;
-    if (jalaliDateStrToGregorianUint(inputValues.startDate,
-                                     &request.period.fdate) != 0) {
-        showInputError(getStartDate, true);
+void onStartDateDone(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        if (jalaliDateStrToGregorianUint(inputValues.startDate,
+                                         &request.period.fdate) != 0) {
+            showInputError(getStartDate, true);
+        } else {
+            getStartTime();
+        }
+    } else {
+        onReports();
     }
 }
 
-STATE_DEF_ENTER(GetStartDate) {
+static void getStartDate() {
     uint32_t date, time;
     getDateTimeUint(&date, &time);
     DEFINE_STRING(datestr, 32);
     dateToRawStr(date, datestr, sizeof(datestr));
-    runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_FROM_DATE),
-                   inputValues.startDate, sizeof(inputValues.startDate),
-                   LEN_MAX_DATE_IN, getStartTime, validateStartDate, NULL,
-                   datestr);
+
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_DATE,
+                             .title          = phraseGetDef(PHRASE_FROM_DATE),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_DATE_IN,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_FROM_DATE)},
+                 onStartDateDone, NULL);
+    inmgr()->set(INPUT_TYPE_KEYPAD, datestr);
+    inmgr()->commit(inputValues.startDate, NULL, sizeof(inputValues.startDate));
 }
 
 static void validateStartTime(void* userData) {
@@ -384,29 +371,79 @@ static void validateStartTime(void* userData) {
     }
 }
 
-STATE_DEF_ENTER(GetStartTime) {
-    runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_FROM_TIME),
-                   inputValues.startTime, sizeof(inputValues.startTime),
-                   LEN_MAX_TIME_IN, getEndDate, validateStartTime, NULL,
-                   "000000");
-}
-
-static void validateEndDate(void* userData) {
-    (void)userData;
-    if (jalaliDateStrToGregorianUint(inputValues.endDate,
-                                     &request.period.tdate) != 0) {
-        showInputError(getEndDate, true);
+void onStartTimeDone(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        if (timeStrToUint(inputValues.startTime, &request.period.ftime) != 0) {
+            showInputError(getStartTime, false);
+        } else {
+            getEndDate();
+        }
+    } else {
+        onReports();
     }
 }
 
-STATE_DEF_ENTER(GetEndDate) {
+static void getStartTime() {
+    // runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_FROM_TIME),
+    //                inputValues.startTime, sizeof(inputValues.startTime),
+    //                LEN_MAX_TIME_IN, getEndDate, validateStartTime, NULL,
+    //                "000000");
+
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_TIME,
+                             .title          = phraseGetDef(PHRASE_FROM_TIME),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_TIME_IN,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_FROM_TIME)},
+                 onStartTimeDone, NULL);
+    inmgr()->set(INPUT_TYPE_KEYPAD, "000000");
+    inmgr()->commit(inputValues.startTime, NULL, sizeof(inputValues.startTime));
+}
+
+// static void validateEndDate(void* userData) {
+//     (void)userData;
+//     if (jalaliDateStrToGregorianUint(inputValues.endDate,
+//                                      &request.period.tdate) != 0) {
+//         showInputError(getEndDate, true);
+//     }
+// }
+
+void onEndDateDone(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        if (jalaliDateStrToGregorianUint(inputValues.endDate,
+                                         &request.period.tdate) != 0) {
+            showInputError(getEndDate, true);
+        } else {
+            getEndTime();
+        }
+    } else {
+        onReports();
+    }
+}
+
+static void getEndDate() {
     uint32_t date, time;
     getDateTimeUint(&date, &time);
     DEFINE_STRING(datestr, 32);
     dateToRawStr(date, datestr, sizeof(datestr));
-    runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_TO_DATE),
-                   inputValues.endDate, sizeof(inputValues.endDate),
-                   LEN_MAX_DATE_IN, getEndTime, validateEndDate, NULL, datestr);
+    // runReportInput(INMD_ENTER_DATE, phraseGetDef(PHRASE_TO_DATE),
+    //                inputValues.endDate, sizeof(inputValues.endDate),
+    //                LEN_MAX_DATE_IN, getEndTime, validateEndDate, NULL,
+    //                datestr);
+
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_DATE,
+                             .title          = phraseGetDef(PHRASE_TO_DATE),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_DATE_IN,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_TO_DATE)},
+                 onEndDateDone, NULL);
+    inmgr()->set(INPUT_TYPE_KEYPAD, datestr);
+    inmgr()->commit(inputValues.endDate, NULL, sizeof(inputValues.endDate));
 }
 
 static void validateEndTime(void* userData) {
@@ -416,24 +453,48 @@ static void validateEndTime(void* userData) {
     }
 }
 
-STATE_DEF_ENTER(GetEndTime) {
+void onEndTimeDone(InputResult result, void* userData) {
+    if (result == INPUT_RES_FINISHED) {
+        if (timeStrToUint(inputValues.endTime, &request.period.ttime) != 0) {
+            showInputError(getEndTime, false);
+        } else {
+            extractData();
+        }
+    } else {
+        onReports();
+    }
+}
+
+static void getEndTime() {
     uint32_t date, time;
     getDateTimeUint(&date, &time);
     DEFINE_STRING(timestr, 32);
     timeToRawStr(time, timestr, sizeof(timestr));
-    runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_TO_TIME),
-                   inputValues.endTime, sizeof(inputValues.endTime),
-                   LEN_MAX_TIME_IN, extractData, validateEndTime, NULL,
-                   timestr);
+    // runReportInput(INMD_ENTER_TIME, phraseGetDef(PHRASE_TO_TIME),
+    //                inputValues.endTime, sizeof(inputValues.endTime),
+    //                LEN_MAX_TIME_IN, extractData, validateEndTime, NULL,
+    //                timestr);
+
+    inmgr()->run(&(InputCfg){.type           = INPUT_TYPE_KEYPAD,
+                             .mode           = INMD_ENTER_TIME,
+                             .title          = phraseGetDef(PHRASE_TO_TIME),
+                             .info           = "",
+                             .maxLen         = LEN_MAX_TIME_IN,
+                             .timeout        = BACK_IDLE_TMO,
+                             .tocb           = back2idle,
+                             .statusBarTitle = phraseGetDef(PHRASE_TO_TIME)},
+                 onEndTimeDone, NULL);
+    inmgr()->set(INPUT_TYPE_KEYPAD, timestr);
+    inmgr()->commit(inputValues.endTime, NULL, sizeof(inputValues.endTime));
 }
 
 /* ----------------------------- Execute UI ------------------------------- */
 
-STATE_DEF_ENTER(ExtractData) {
+static void extractData() {
     const ReportMgrStatus validation = prepareRequest();
     if (validation != REPORT_MGR_OK) {
         const ReportMgrResult error = {.status = validation};
-        showReportResultError(&error, mainMenu);
+        showReportResultError(&error, onReports);
         return;
     }
 
@@ -445,29 +506,38 @@ STATE_DEF_ENTER(ExtractData) {
     infoPage()->hide();
 
     if (result.status != REPORT_MGR_OK) {
-        showReportResultError(&result, mainMenu);
+        showReportResultError(&result, onReports);
         return;
     }
-    SM_GOTO(mainMenu);
-}
-
-static void ExtractData(State* parent) {
-    extractData = newSubState(parent, "extract data");
-    if (extractData != NULL) {
-        extractData->vtable.enter = STATE_ENTER(ExtractData);
-    }
+    onReports();
 }
 
 /* ----------------------------- Root Reports ----------------------------- */
-
 static void setReportItem(int idx, void* userData) {
     (void)userData;
     if (idx >= 0 && idx < (int)REP_ITEM_ALL) {
         selectedReport = (ReportsItem_t)idx;
     }
+    switch (idx) {
+    case REP_ITEM_REPRINT:
+        rePrint();
+        break;
+    case REP_ITEM_DAILY:
+        dailyReport();
+        break;
+    case REP_ITEM_SUMMARY:
+        summaryReport();
+        break;
+    case REP_ITEM_DETAILS:
+        detailsReport();
+        break;
+
+    default:
+        break;
+    }
 }
 
-STATE_DEF_ENTER(Reports) {
+void onReports() {
     reportsMenu = (Menu*)MEM_ALLOC(sizeof(*reportsMenu));
     if (reportsMenu == NULL) {
         LOG_ERROR("reportsUI: can't allocate reports menu");
@@ -476,37 +546,16 @@ STATE_DEF_ENTER(Reports) {
     ui_menu_create(reportsMenu, disp()->screen,
                    phraseGetDef(PHRASE_MENU_REPORTS));
     for (uint8_t i = 0; i < REP_ITEM_ALL; ++i) {
-        if (subReports[i] != NULL) {
-            ui_menu_addItem(reportsMenu, phraseGetDef(reportsItemTxt[i]),
-                            LV_TEXT_ALIGN_RIGHT, subReports[i], setReportItem,
-                            (void*)(uintptr_t)i);
-        }
+        ui_menu_addItem(reportsMenu, phraseGetDef(reportsItemTxt[i]),
+                        LV_TEXT_ALIGN_RIGHT, NULL, setReportItem,
+                        (void*)(uintptr_t)i);
     }
-    menuMgr()->run(reportsMenu, state->parent, &menuCfgBack2idleOBM);
-}
-
-OOP_CTOR(Reports, State* parent, const char* name) {
-    OOP_CALL_CTOR(State, self, parent, name);
-    mainMenu                = self;
-    self->base.vtable.enter = STATE_ENTER(Reports);
-
-    RePrint(self);
-    DailyReport(self);
-    SummaryReport(self);
-    DetailsReport(self);
-    ExtractData(self);
-
-    /* Make date/time inputs children of Reports, just like extractData. */
-    getStartDate = newSubState(self, "get start date");
-    getStartTime = newSubState(self, "get start time");
-    getEndDate   = newSubState(self, "get end date");
-    getEndTime   = newSubState(self, "get end time");
-    if (getStartDate != NULL)
-        getStartDate->vtable.enter = STATE_ENTER(GetStartDate);
-    if (getStartTime != NULL)
-        getStartTime->vtable.enter = STATE_ENTER(GetStartTime);
-    if (getEndDate != NULL)
-        getEndDate->vtable.enter = STATE_ENTER(GetEndDate);
-    if (getEndTime != NULL)
-        getEndTime->vtable.enter = STATE_ENTER(GetEndTime);
+    menuMgr()->run(reportsMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onMerchant,
+                       .userData  = NULL,
+                       .ownsMenu  = true,
+                   });
 }

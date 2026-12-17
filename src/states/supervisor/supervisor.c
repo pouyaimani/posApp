@@ -39,6 +39,7 @@ static char port[5];
 static char nii[5];
 
 static void onSupervisorMenu();
+void        onSupporter();
 
 void back2supervisor(InfoResult result, void* userData) { onSupervisorMenu(); }
 
@@ -311,15 +312,14 @@ static void onSupervisorMenu() {
     ui_menu_addItem(menu, phraseGetDef(PHRASE_DEFAULT_SETTINGS),
                     LV_TEXT_ALIGN_RIGHT, NULL, onDefaultSettings, NULL);
 
-    menuMgr()->run(menu, getState(STATE_ID_SUPPORTER), &menuCfgBack2idleOBM);
+    menuMgr()->run(menu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onSupporter,
+                       .userData  = NULL,
+                       .ownsMenu  = true,
+                   });
 }
 
-STATE_DEF_ENTER(Supervisor) { onSupervisorMenu(); }
-
-OOP_CTOR(Supervisor, State* parent, const char* name) {
-    OOP_CALL_CTOR(State, self, parent, name);
-    self->base.vtable.enter = STATE_ENTER(Supervisor);
-
-    previousState = parent;
-    OOP_CALL_CTOR(Upgrade, &upgradeApp, self, "");
-}
+void onSupervisor() { onSupervisorMenu(); }

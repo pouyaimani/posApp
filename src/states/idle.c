@@ -77,7 +77,7 @@ static void showDevInfo(void* arg) {
 
 static void go2Supporter(void* arg) {
     VAR_UNUSED(arg);
-    SM_GOTO(getState(STATE_ID_SUPPORTER));
+    onSupporter();
 }
 
 void showKahrobaMenu(void* arg);
@@ -116,7 +116,7 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
     switch (result) {
     case PIN_MGR_VALID:
         if (*key == KEY_UP) {
-            SM_GOTO(getState(STATE_ID_SETTINGS));
+            onSettings();
         } else if (*key == KEY_DOWN) {
             reprint();
         }
@@ -178,7 +178,7 @@ static void getMerchantPin(Key_t k) {
 
 static void goToSettings() {
     statusBar()->setInfo(phraseGetDef(PHRASE_SETTINGS));
-    OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, getState(STATE_ID_IDLE));
+    // OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, getState(STATE_ID_IDLE));
     getMerchantPin(KEY_UP);
 }
 
@@ -187,9 +187,9 @@ static void goToLatestPrint() {
     getMerchantPin(KEY_DOWN);
 }
 
-void onPoweroff(int idx, void* userData);
+void onPoweroffCb(int idx, void* userData);
 
-static void poweroff() { onPoweroff(0, NULL); }
+static void poweroff() { onPoweroffCb(0, NULL); }
 
 static void checkPrinter() {
     /*
@@ -347,7 +347,7 @@ static void menuEventCb(lv_event_t* e) {
     lv_event_code_t code = lv_event_get_code(e);
 
     if (code == LV_EVENT_CLICKED) {
-        SM_GOTO(getState(STATE_ID_SUPPORTER));
+        onSupporter();
     }
 }
 
@@ -357,6 +357,20 @@ static void setTextIfChanged(lv_obj_t* label, const char* txt) {
     }
 
     LV_SET_TEXT(label, txt);
+}
+
+static void show() {
+    LV_SHOW(menuIcon.container);
+    merchantFooterSetVisible(&merchantFooter, true);
+    LV_SHOW(mainIcon);
+    swipeHintShow(&swipe);
+}
+
+static void hide() {
+    LV_HIDE(menuIcon.container);
+    merchantFooterSetVisible(&merchantFooter, false);
+    LV_HIDE(mainIcon);
+    swipeHintHide(&swipe);
 }
 
 STATE_DEF_ENTER(Idle) {
@@ -372,12 +386,8 @@ STATE_DEF_ENTER(Idle) {
                      settings()->terminal.isCfgDone
                          ? settings()->terminal.merchantName
                          : phraseGetDef(PHRASE_DEV_IS_NOT_CONFIGURED));
-    LV_SHOW(menuIcon.container);
-    merchantFooterSetVisible(&merchantFooter, true);
-    LV_SHOW(mainIcon);
     statusBar()->enDateTimeMode();
-    shifts();
-    swipeHintShow(&swipe);
+    show();
 
     idleActive = true;
     netAutoConnect(NULL);
@@ -387,10 +397,7 @@ STATE_DEF_EXIT(Idle) {
     idleActive = false;
 
     getEventloop()->unregisterChecker(magreader()->ioRead);
-    LV_HIDE(menuIcon.container);
-    merchantFooterSetVisible(&merchantFooter, false);
-    LV_HIDE(mainIcon);
-    swipeHintHide(&swipe);
+    hide();
 }
 
 STATE_DEF_HANDLE(Idle, TimeOutEvent) {}
@@ -463,6 +470,7 @@ OOP_CTOR(Idle, State* parent, const char* name) {
     self->base.vtable.handleMag     = STATE_HANDLE(Idle, MagEvent);
 
     createUi();
+    hide();
 
     OOP_CALL(&self->base, enableTimer);
     OOP_CALL(&self->base, addTimer, hibernate,

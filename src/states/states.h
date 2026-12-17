@@ -17,15 +17,17 @@ typedef enum StateId_t {
     STATE_ID_INPUT,
     STATE_ID_CARD_HOLDER,
     STATE_ID_DIALOGUE,
-    STATE_ID_SUPPORTER,
     STATE_ID_DEV_INFO,
     STATE_ID_FIXED_AMOUNT,
     STATE_ID_MENU,
-    STATE_ID_SETTINGS
+    STATE_ID_CONNECTIONS,
+    STATE_ID_UPGRADE
 
 } StateId_t;
 
 State* getState(StateId_t id);
+
+State* getStartup();
 
 /*********************Startup*********************/
 
@@ -88,9 +90,6 @@ OOP_CLASS(FixedAmount) { OOP_EXTENDS(State); };
 
 OOP_CTOR(FixedAmount, State* parent, const char* name);
 
-// Helper functions
-
-#define STATE_SUPPORTER  getState(STATE_ID_SUPPORTER)
-#define GOTO_SUPPORTER() SM_GOTO(STATE_SUPPORTER)
+void createAllStates();
 
 #endif

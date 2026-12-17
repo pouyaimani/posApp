@@ -16,19 +16,23 @@ static char*  textBody;
 static Button confirmBut;
 static Button cancelBut;
 
-STATE_DEF_ENTER(Dialogue) {
+static void show() {
     LV_SHOW(title);
     LV_SHOW(body);
     LV_SHOW(ui_button_obj(&confirmBut));
     LV_SHOW(ui_button_obj(&cancelBut));
 }
 
-STATE_DEF_EXIT(Dialogue) {
+static void hide() {
     LV_HIDE(title);
     LV_HIDE(body);
     LV_HIDE(ui_button_obj(&confirmBut));
     LV_HIDE(ui_button_obj(&cancelBut));
 }
+
+STATE_DEF_ENTER(Dialogue) { show(); }
+
+STATE_DEF_EXIT(Dialogue) { hide(); }
 
 STATE_DEF_HANDLE(Dialogue, TimeOutEvent) {}
 
@@ -91,4 +95,5 @@ OOP_CTOR(Dialogue, State* parent, const char* name) {
     self->setTitle                  = setTitle;
     self->setBody                   = setBody;
     createUi();
+    hide();
 }

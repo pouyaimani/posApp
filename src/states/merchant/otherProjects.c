@@ -19,16 +19,14 @@ static TerminalSettings* termStorage;
 
 static Menu uiMenu;
 
-static State* otherProjectMain;
-
 static const Phrases_t dsc[4] = {PHRASE_FIXED_AMNT, PHRASE_AMNT_CEIL,
                                  PHRASE_DIRECT_SALE, PHRASE_EN_SERVICES};
 
-static Phrases_t fixedAmntPhrase[] = {
-    PHRASE_FIRST_AMNT,   PHRASE_SEC_AMNT,    PHRASE_THIRD_AMNT,
-    PHRASE_FOURTH_AMNT,  PHRASE_FIFTH_AMNT,  PHRASE_SIXTH_AMNT,
-    PHRASE_SEVENTH_AMNT, PHRASE_EIGHTH_AMNT, PHRASE_NINTH_AMNT,
-};
+static Phrases_t fixedAmntPhrase[] = {PHRASE_FIRST_AMNT,   PHRASE_SEC_AMNT,
+                                      PHRASE_THIRD_AMNT,   PHRASE_FOURTH_AMNT,
+                                      PHRASE_FIFTH_AMNT,   PHRASE_SIXTH_AMNT,
+                                      PHRASE_SEVENTH_AMNT, PHRASE_EIGHTH_AMNT,
+                                      PHRASE_NINTH_AMNT,   PHRASE_TENTH_AMNT};
 
 typedef enum {
     OTH_PROJ_FIXED_AMONT = 0,
@@ -44,11 +42,17 @@ static int listCnt = 0;
 
 static void enterFixedAmount();
 
+static void infoBackToMainCb(InfoResult result, void* userData) {
+    VAR_UNUSED(result);
+    VAR_UNUSED(userData);
+    onOtherProejects();
+}
+
 static void enterFixedAmountComplete(InputResult result, void* userData) {
     if (result == INPUT_RES_FINISHED) {
         enterFixedAmount();
     } else if (result == INPUT_RES_CANCELED) {
-        SM_GOTO(otherProjectMain);
+        onOtherProejects();
     }
 }
 
@@ -63,7 +67,7 @@ static void enterFixedAmount() {
         if (listCnt < 10) {
             phrase = fixedAmntPhrase[listCnt];
         } else {
-            SM_GOTO(otherProjectMain);
+            onOtherProejects();
             return;
         }
         inmgr()->run(
@@ -94,7 +98,7 @@ static void enterFixedAmount() {
             listCnt++;
         } else {
             snprintf(termStorage->amountList[10], 13, "%s", inmgr()->input);
-            SM_GOTO(otherProjectMain);
+            onOtherProejects();
         }
     } else if (termStorage->fixedAmountItem == FIXED_AMNT_VARIANT) {
         if (listCnt == 0) {
@@ -112,7 +116,7 @@ static void enterFixedAmount() {
             listCnt++;
         } else {
             snprintf(termStorage->amountList[11], 13, "%s", inmgr()->input);
-            SM_GOTO(otherProjectMain);
+            onOtherProejects();
         }
     }
 }
@@ -122,6 +126,8 @@ static fixedAmntCb(int idx, void* userData) {
     switch (idx) {
     case 0:
         termStorage->fixedAmountItem = FIXED_AMNT_DIS;
+        infoMgr()->run(INFO_SUCCESS, &(InfoFinishCtx){.done = infoBackToMainCb},
+                       phraseGetDef(PHRASE_DEACTIVATE_SUC), "");
         break;
     case 1:
         // setFixedItemToList
@@ -145,7 +151,6 @@ static fixedAmntCb(int idx, void* userData) {
 }
 
 static void fixedAmount() {
-    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_FIXED_AMNT));
     uiMenu.checkEnable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_DISABLE), LV_TEXT_ALIGN_RIGHT,
@@ -158,7 +163,14 @@ static void fixedAmount() {
                     LV_TEXT_ALIGN_RIGHT, NULL, fixedAmntCb, NULL);
     ui_menu_set_checked(&uiMenu, termStorage->fixedAmountItem);
     listCnt = 0;
-    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
+    menuMgr()->run(&uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onOtherProejects,
+                       .userData  = NULL,
+                       .ownsMenu  = false,
+                   });
 }
 
 /******************** max amount sub state **********************/
@@ -167,18 +179,17 @@ static void disMaxAmnt(int idx, void* userData) {
     VAR_UNUSED(idx);
     VAR_UNUSED(userData);
     termStorage->maxAmntEnable = false;
-    SM_GOTO(otherProjectMain);
+    onOtherProejects();
 }
 
 static void enterMaxAmountComplete(InputResult result, void* userData) {
     if (result == INPUT_RES_FINISHED) {
-        infoMgrsetCommon(otherProjectMain, otherProjectMain);
-        infoMgr()->run(INFO_SUCCESS, &infoFinishCtx,
+        infoMgr()->run(INFO_SUCCESS, &(InfoFinishCtx){.done = disMaxAmnt},
                        phraseGetDef(PHRASE_ACTIVATE_SUC), "");
         termStorage->maxAmntEnable = true;
         snprintf(termStorage->maxAmnt, 13, "%s", inmgr()->input);
     } else if (result == INPUT_RES_CANCELED) {
-        SM_GOTO(otherProjectMain);
+        onOtherProejects();
     }
 }
 
@@ -196,7 +207,6 @@ static void enterMaxAmnt() {
 }
 
 static void maxAmount() {
-    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_AMNT_CEIL));
     uiMenu.checkEnable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
@@ -208,7 +218,14 @@ static void maxAmount() {
     } else {
         ui_menu_set_checked(&uiMenu, 1);
     }
-    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
+    menuMgr()->run(&uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onOtherProejects,
+                       .userData  = NULL,
+                       .ownsMenu  = false,
+                   });
 }
 
 /******************** direct sale sub state **********************/
@@ -220,7 +237,6 @@ static void changeDirectSale(int idx, void* userData) {
 }
 
 static void directSale(DirectSale) {
-    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
     ui_menu_create(&uiMenu, disp()->screen, phraseGetDef(PHRASE_DIRECT_SALE));
     uiMenu.onlyCheckable = true;
     ui_menu_addItem(&uiMenu, phraseGetDef(PHRASE_ENABLE), LV_TEXT_ALIGN_RIGHT,
@@ -229,14 +245,21 @@ static void directSale(DirectSale) {
                     NULL, changeDirectSale, NULL);
     ui_menu_set_checked(&uiMenu, termStorage->directSaleEn ? 0 : 1);
 
-    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfgBack2idleOBC);
+    menuMgr()->run(&uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onOtherProejects,
+                       .userData  = NULL,
+                       .ownsMenu  = false,
+                   });
 }
 
 /******************** enable services sub state **********************/
 
 static void saveServiceStatus(void* arg) {
     settings()->save();
-    SM_GOTO(otherProjectMain);
+    onOtherProejects();
 }
 
 static void setServiceStat(int idx, void* userData) {
@@ -276,15 +299,26 @@ static void enableServices() {
         LOG_TRACE("enableServices: item=%u processed", (unsigned)i);
     }
 
-    menuMgr()->run(&uiMenu, otherProjectMain, &menuCfg);
+    menuMgr()->run(&uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onOtherProejects,
+                       .userData  = NULL,
+                       .ownsMenu  = false,
+                   });
 }
 
 /*********************** other project state **************************/
 
-static void saveSettings() { settings()->save(); }
+static void onExit(void* arg) {
+    settings()->save();
+    onMerchant();
+}
 
-STATE_DEF_ENTER(OtherProjects) {
-    RETURN_IF_NULL(&uiMenu, SM_GOTO(STATE_IDLE));
+void onOtherProejects() {
+    termStorage = &settings()->terminal;
+
     ui_menu_create(&uiMenu, disp()->screen,
                    phraseGetDef(PHRASE_SPECEFIC_PROJECT));
     ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_FIXED_AMONT]),
@@ -295,15 +329,12 @@ STATE_DEF_ENTER(OtherProjects) {
                     LV_TEXT_ALIGN_RIGHT, NULL, directSale, NULL);
     ui_menu_addItem(&uiMenu, phraseGetDef(dsc[OTH_PROJ_EN_SERVICES]),
                     LV_TEXT_ALIGN_RIGHT, NULL, enableServices, NULL);
-    MenuMgrCfg cfg = menuCfgBack2idleOBC;
-    cfg.onExit     = saveSettings;
-    menuMgr()->run(&uiMenu, state->parent, &cfg);
-}
-
-OOP_CTOR(OtherProjects, State* parent, const char* name) {
-    OOP_CALL_CTOR(State, self, parent, "Other Projects");
-    self->base.vtable.enter = STATE_ENTER(OtherProjects);
-
-    otherProjectMain = self;
-    termStorage      = &settings()->terminal;
+    menuMgr()->run(&uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onExit,
+                       .userData  = NULL,
+                       .ownsMenu  = false,
+                   });
 }

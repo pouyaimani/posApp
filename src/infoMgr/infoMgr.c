@@ -8,12 +8,14 @@
 #include "ui/devInfoPage.h"
 #include "receipt/receiptTemplates.h"
 #include "statusBar/statusBar.h"
+#include "display/display.h"
 
 #define INFO_TIMEOUT 5000
 
 static InfoMgr __infomgr;
 
-lv_obj_t* devInfoPage;
+static lv_obj_t* devInfoPage;
+static lv_obj_t* shiftMenu;
 
 InfoFinishCtx infoFinishCtx;
 
@@ -53,6 +55,8 @@ STATE_DEF_HANDLE(InfoMgr, KeypadEvent) {
         ui_dev_info_destroy(devInfoPage);
     } else if (__infomgr.mode == INFO_MODE_DIGITAL_REC) {
         hideDigitalRec();
+    } else if (__infomgr.mode == INFO_MODE_SHIFT) {
+        ui_shift_destroy(shiftMenu);
     }
     if (__infomgr.finishCtx.done) {
         LOG_INFMGR("InfoMgr: calling done callback.");
@@ -68,6 +72,8 @@ STATE_DEF_HANDLE(InfoMgr, TimeOutEvent) {
         ui_dev_info_destroy(devInfoPage);
     } else if (__infomgr.mode == INFO_MODE_DIGITAL_REC) {
         hideDigitalRec();
+    } else if (__infomgr.mode == INFO_MODE_SHIFT) {
+        ui_shift_destroy(shiftMenu);
     }
     if (__infomgr.finishCtx.done) {
         LOG_INFMGR("InfoMgr: calling done callback.");
@@ -112,7 +118,15 @@ static void runDigitalReceipt(InfoFinishCtx* ctx, TxnData* txnData) {
     LOG_INFMGR("TXN amount = %llu", txnData->core.amount);
 
     showDigitalRec(txnData);
+}
 
+static void runShift(InfoFinishCtx* ctx, ShiftInfoCtx_t shiftCtx) {
+    shiftMenu           = ui_shift_create(disp()->screen);
+    __infomgr.finishCtx = *ctx;
+    __infomgr.mode      = INFO_MODE_SHIFT;
+    ui_shift_show(shiftMenu, shiftCtx.shiftIdx, shiftCtx.startDate,
+                  shiftCtx.endDate, shiftCtx.startDateAlign,
+                  shiftCtx.endDateAlign);
     SM_GOTO(__infomgr.state);
 }
 
@@ -122,6 +136,7 @@ OOP_CTOR(InfoMgr) {
     self->run                         = run;
     self->runDevInfo                  = runDevInfo;
     self->runDigitalReceipt           = runDigitalReceipt;
+    self->runShift                    = runShift;
     self->state->vtable.handleKeypad  = STATE_HANDLE(InfoMgr, KeypadEvent);
     self->state->vtable.handleTimeout = STATE_HANDLE(InfoMgr, TimeOutEvent);
 }

@@ -26,9 +26,7 @@ typedef enum {
     SUBS_ALL
 } SubStates_t;
 
-static SubState* subStates[SUBS_ALL];
-
-State* stateSettings;
+static State* stateParent;
 
 static Menu* menu;
 
@@ -40,6 +38,16 @@ InputCfg inCfgEnterPin = {.type    = INPUT_TYPE_KEYPAD,
                           .timeout = BACK_IDLE_TMO,
                           .tocb    = back2idle};
 
+void        onShift();
+static void createMerchantMenuUi();
+void        onSupporter();
+
+static void infoDoneBack(InfoResult res, void* arg) {
+    (void)res;
+    CallBackNoArg_t cb = arg;
+    cb();
+}
+
 /******************** Merchant menu sub state **********************/
 
 static const Phrases_t dsc[SUBS_ALL] = {PHRASE_REPORT,
@@ -50,19 +58,6 @@ static const Phrases_t dsc[SUBS_ALL] = {PHRASE_REPORT,
                                         PHRASE_CONNECTION,
                                         PHRASE_MERCHANT_PIN_CHANGE};
 
-static void changePin();
-
-static void createMerchantMenuUi() {
-    menu = MEM_ALLOC(sizeof(*menu));
-    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_MERCHANT));
-    for (uint8_t i = 0; i < SUBS_CHANGE_MERCHANT_PIN; i++) {
-        ui_menu_addItem(menu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT,
-                        subStates[i], NULL, NULL);
-    }
-    ui_menu_addItem(menu, phraseGetDef(PHRASE_MERCHANT_PIN_CHANGE),
-                    LV_TEXT_ALIGN_RIGHT, NULL, changePin, NULL);
-}
-
 static bool validatePass(char* pass0, char* pass1, uint8_t len) {
     for (size_t i = 0; i < len; i++) {
         if (pass0[i] != pass1[i]) {
@@ -72,16 +67,11 @@ static bool validatePass(char* pass0, char* pass1, uint8_t len) {
     return true;
 }
 
-static void goToMerchantMenu() {
-    createMerchantMenuUi();
-    menuMgr()->run(menu, getState(STATE_ID_SUPPORTER), &menuCfgBack2idleOBM);
-}
-
 static bool verifyPin(const char* pin, uint16_t len, void* userData) {
     return validatePass(settings()->terminal.merchantPin, pin, len);
 }
 
-void updateDone(InfoResult result, void* userData) { goToMerchantMenu(); }
+void updateDone(InfoResult result, void* userData) { onMerchant(); }
 
 static bool updatePin(const char* pin, uint16_t len, void* userData) {
     snprintf(settings()->terminal.merchantPin, LEN_MERCHANT_PIN + 1, "%s", pin);
@@ -114,7 +104,7 @@ static void onChangeDone(PinMgrResult result, const char* pin, uint16_t len,
     case PIN_MGR_CANCELED:
     case PIN_MGR_TIMEOUT:
     default:
-        goToMerchantMenu();
+        onMerchant();
         break;
     }
 }
@@ -135,30 +125,30 @@ static void changePin() {
                         NULL);
 }
 
+static void infoDone(InfoResult res, void* arg) { onSupporter(); }
+
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
-    infoMgrsetCommon(getState(STATE_ID_SUPPORTER),
-                     getState(STATE_ID_SUPPORTER));
     switch (result) {
     case PIN_MGR_VALID:
-        goToMerchantMenu();
+        onMerchant();
         break;
 
     case PIN_MGR_INVALID:
         uint8_t attempts = pinGuard()->getRemainingAttempts(PIN_GUARD_MERCHANT);
         DEFINE_STRING(txt, 64);
         snprintf(txt, sizeof(txt), "بار دیگر فرصت دارید %d", attempts);
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+        infoMgr()->run(INFO_ERROR, &(InfoFinishCtx){.done = infoDone},
                        phraseGetDef(PHRASE_INCORRECT_PASSWORD), txt);
         break;
     case PIN_MGR_LOCKED:
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+        infoMgr()->run(INFO_ERROR, &(InfoFinishCtx){.done = infoDone},
                        phraseGetDef(PHRASE_PIN_LOCKED),
                        phraseGetDef(PHRASE_RESET_PIN_MSG));
         break;
 
     case PIN_MGR_GUARD_ERROR:
-        infoMgr()->run(INFO_ERROR, &infoFinishCtx,
+        infoMgr()->run(INFO_ERROR, &(InfoFinishCtx){.done = infoDone},
                        phraseGetDef(PHRASE_PIN_GUARD_ERR),
                        phraseGetDef(PHRASE_CALL_SUPPORTER));
         break;
@@ -172,11 +162,6 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
     }
 }
 
-STATE_DEF_ENTER(Merchant) {
-    goToMerchantMenu();
-    OOP_CALL(getState(STATE_ID_SETTINGS), setPrev, state);
-}
-
 void enterMerchantPin() {
     inCfgEnterPin.title = phraseGetDef(PHRASE_PASS_ENTRY);
     pinMgr()->runVerified(&inCfgEnterPin, PIN_GUARD_MERCHANT, verifyPin, NULL,
@@ -185,43 +170,57 @@ void enterMerchantPin() {
 
 /******************** Merchant data sub state **********************/
 
-STATE_DEF_ENTER(MerchantData) {
-    infoMgrsetCommon(state->parent, state->parent);
-    infoMgr()->runDevInfo(&infoFinishCtx);
+static void merchantData() {
+    infoMgr()->runDevInfo(
+        &(InfoFinishCtx){.done = infoDoneBack, .userData = onMerchant});
 }
 
-OOP_CTOR(MerchantData, State* parent, const char* name) {
-    OOP_CALL_CTOR(State, self, parent, "Merchant Data");
-    self->base.vtable.enter = STATE_ENTER(MerchantData);
+static void onMenuSelect(uint16_t idx, void* userData) {
+    switch (idx) {
+    case SUBS_REPORTS:
+        onReports();
+        break;
+    case SUBS_SHIFT:
+        onShift();
+        break;
+    case SUBS_MERCHANT_DATA:
+        merchantData();
+        break;
+    case SUBS_OTHER_PROJECTS:
+        onOtherProejects();
+        break;
+    case SUBS_SETTINGS:
+        onSettings();
+        break;
+    case SUBS_CONNECTIONS:
+        SM_GOTO(getState(STATE_ID_CONNECTIONS));
+        break;
+    case SUBS_CHANGE_MERCHANT_PIN:
+        changePin();
+        break;
+
+    default:
+        break;
+    }
 }
 
-/******************************************************************/
+static void createMerchantMenuUi() {
+    menu = MEM_ALLOC(sizeof(*menu));
+    ui_menu_create(menu, disp()->screen, phraseGetDef(PHRASE_MERCHANT));
+    for (uint8_t i = 0; i < SUBS_ALL; i++) {
+        ui_menu_addItem(menu, phraseGetDef(dsc[i]), LV_TEXT_ALIGN_RIGHT, NULL,
+                        onMenuSelect, NULL);
+    }
+}
 
-OOP_CTOR(Merchant, State* parent, const char* name) {
-    OOP_CALL_CTOR(State, self, parent, name);
-    self->base.vtable.enter     = STATE_ENTER(Merchant);
-    subStates[SUBS_CONNECTIONS] = (Connections*)MEM_ALLOC(sizeof(Connections));
-    OOP_CALL_CTOR(Connections, subStates[SUBS_CONNECTIONS], self,
-                  "connections");
-    subStates[SUBS_SETTINGS] = getState(STATE_ID_SETTINGS);
-    OOP_CALL_CTOR(Settings, subStates[SUBS_SETTINGS], self, "settings");
-    subStates[SUBS_REPORTS] = (Reports*)MEM_ALLOC(sizeof(Reports));
-    OOP_CALL_CTOR(Reports, subStates[SUBS_REPORTS], self, "reports");
-    subStates[SUBS_SHIFT] = (Shift*)MEM_ALLOC(sizeof(Shift));
-    OOP_CALL_CTOR(Shift, subStates[SUBS_SHIFT], self, "shift");
-    subStates[SUBS_OTHER_PROJECTS] =
-        (OtherProjects*)MEM_ALLOC(sizeof(OtherProjects));
-    OOP_CALL_CTOR(OtherProjects, subStates[SUBS_OTHER_PROJECTS], self,
-                  "other projects");
-    subStates[SUBS_MERCHANT_DATA] =
-        (MerchantData*)MEM_ALLOC(sizeof(MerchantData));
-    OOP_CALL_CTOR(MerchantData, subStates[SUBS_MERCHANT_DATA], self,
-                  "merchant data");
-
-    self->subState.connection           = subStates[SUBS_CONNECTIONS];
-    self->subState.settings             = subStates[SUBS_SETTINGS];
-    self->subState.reports              = subStates[SUBS_REPORTS];
-    self->subState.shifts               = subStates[SUBS_SHIFT];
-    self->subState.otherProjects        = subStates[SUBS_OTHER_PROJECTS];
-    subStates[SUBS_CHANGE_MERCHANT_PIN] = NULL;
+void onMerchant() {
+    createMerchantMenuUi();
+    menuMgr()->run(menu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = onSupporter,
+                       .userData  = NULL,
+                       .ownsMenu  = true,
+                   });
 }

@@ -176,6 +176,8 @@ X(PHRASE_CURRENT_PIN            ,   "رمز فعلی"                         , 
 )
 X(PHRASE_ACTIVATE_SUC           ,   "با موفقیت فعال شد"               ,   "activated successfuly"
 )
+X(PHRASE_DEACTIVATE_SUC           ,   "با موفقیت غیر فعال شد"              ,   "activated successfuly"
+)
 X(PHRASE_ENTER_SERV_IP          ,   "لطفا آدرس سرور را وارد کنید"     ,   "please enter server IP"
 )
 X(PHRASE_ENTER_SERV_PORT        ,   "لطفا درگاه سرور را وارد کنید"     ,   "please enter server port"

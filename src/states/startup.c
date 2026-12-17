@@ -230,6 +230,8 @@ STATE_DEF_ENTER(Startup) {
     disp()->init();
     nth()->init();
 
+    createAllStates();
+
     Core* core = smCore();
 
     core->registerCallback(disp()->update);
