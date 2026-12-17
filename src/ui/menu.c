@@ -439,6 +439,8 @@ int8_t ui_menu_create(Menu* menu, lv_obj_t* parent, const char* title) {
     lv_obj_set_style_pad_row(menu->main, MENU_ROW_GAP, 0);
     lv_obj_set_style_base_dir(menu->main, LV_BASE_DIR_RTL, 0);
 
+    lv_obj_set_style_bg_opa(menu->main, LV_OPA_0, 0);
+
     menu->selector = lv_obj_create(menu->main);
     if (menu->selector == NULL) {
         LOG_ERROR("menu.create: selector allocation failed");
