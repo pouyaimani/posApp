@@ -896,30 +896,10 @@ static void destroyReceipt(Receipt* r) {
         r->canvas = NULL;
     }
     r->lastWasTable = false;
-    // if (r->buf) {
-    //     MEM_FREE(r->buf);
-    //     r->buf = NULL;
-    // }
-}
-
-static bool     isMemInited = false;
-static uint32_t gBuferSize  = 0;
-
-static void allocBuffer() {
-    uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
-    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
-                           sizeof(lv_color32_t);
-
-    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
-
-    LOG_REC("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
-            "%d, MAX_HEIGHT = %lu, buffer size = %lu",
-            stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
-
-    gBuferSize = nextPowerOfTwo(bufSize);
-    gRecBuf    = MEM_ALLOC(gBuferSize);
-
-    isMemInited = gRecBuf ? true : false;
+    if (r->buf) {
+        MEM_FREE(r->buf);
+        r->buf = NULL;
+    }
 }
 
 OOP_CTOR(Receipt) {
@@ -943,24 +923,26 @@ OOP_CTOR(Receipt) {
     self->width        = PRINTER_WIDTH_PIX;
     self->lastWasTable = false;
 
-    if (!isMemInited) {
-        allocBuffer();
-    }
-
-    if (!isMemInited) {
-        LOG_ERROR("Receipt: error in allocating memory for buffer.");
-        self->canvas = NULL;
-        self->bitmap = NULL;
-        return;
-    }
-    self->buf = gRecBuf;
-    memset(self->buf, 0, gBuferSize);
-
     uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
     uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
                            sizeof(lv_color32_t);
 
     uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
+
+    LOG_REC("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
+            "%d, MAX_HEIGHT = %lu, buffer size = %lu",
+            stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
+
+    bufSize   = nextPowerOfTwo(bufSize);
+    self->buf = MEM_ALLOC(bufSize);
+
+    if (!self->buf) {
+        LOG_ERROR("Receipt: error in allocating memory for buffer.");
+        self->canvas = NULL;
+        self->bitmap = NULL;
+        return;
+    }
+    memset(self->buf, 0, bufSize);
 
     lv_draw_buf_init(&self->draw_buf, PRINTER_WIDTH_PIX, MAX_HEIGHT,
                      LV_COLOR_FORMAT_I1, stride, self->buf, bufSize);
