@@ -55,9 +55,9 @@ static int8_t receiptSectionTerminalInfo(Receipt* rec) {
     snprintf(terminal, sizeof(terminal), "%s:%s", phraseGetDef(PHRASE_TERMINAL),
              settings()->terminal.terminalId);
     DEFINE_STRING(code, 64);
-    snprintf(code, sizeof(code), "%s:%s", phraseGetDef(PHRASE_MERCHANT_INFO),
+    snprintf(code, sizeof(code), "%s:%s", phraseGetDef(PHRASE_MERCHANT),
              settings()->terminal.merchantId);
-    RecColumn_t row[] = {{code, LV_TEXT_ALIGN_LEFT, 1},
+    RecColumn_t row[] = {{code, LV_TEXT_ALIGN_LEFT, 2},
                          {terminal, LV_TEXT_ALIGN_RIGHT, 1}};
     RETURN_VALUE_IF_NOT(
         OOP_CALL(rec, addText, REC_FONT_REGULAR, 2, row), ERR_OK, ;, ERR_NOK);
