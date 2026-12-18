@@ -10,12 +10,31 @@ typedef struct {
 } FILE_INFO;
 
 void* setupFile(const char* filename) {
+    if (!filename)
+        return NULL;
+
     FILE_INFO* fileInfo = EMDB_MEM_ALLOC(sizeof(FILE_INFO));
-    int        nameLen  = strlen(filename);
-    fileInfo->filename  = EMDB_MEM_ALLOC(nameLen + 1);
-    memset(fileInfo->filename, 0, nameLen + 1);
-    memcpy(fileInfo->filename, filename, nameLen);
+
+    if (!fileInfo) {
+        LOG_ERROR("EmbedDB: FILE_INFO allocation failed");
+        return NULL;
+    }
+
+    size_t nameLen = strlen(filename);
+
+    fileInfo->filename = EMDB_MEM_ALLOC(nameLen + 1);
+
+    if (!fileInfo->filename) {
+        LOG_ERROR("EmbedDB: filename allocation failed");
+
+        EMDB_MEM_FREE(fileInfo);
+        return NULL;
+    }
+
+    memcpy(fileInfo->filename, filename, nameLen + 1);
+
     fileInfo->file = NULL;
+
     return fileInfo;
 }
 

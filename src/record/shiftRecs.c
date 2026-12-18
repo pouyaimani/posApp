@@ -136,6 +136,11 @@ static int8_t reset() {
 }
 
 static int8_t init() {
+    if (state != NULL) {
+        LOG_TRACE("TxnRecord: already initialized");
+        return ERR_OK;
+    }
+
     state = (embedDBState*)EMDB_MEM_ALLOC(sizeof(embedDBState));
     if (!state) {
         LOG_ERROR("Shifts: not enough memory for embedDB.");

@@ -20,7 +20,8 @@
 /**
  * @brief Number of pages allocated to the transaction database.
  */
-#define PAGE_NUMBER 50
+#define TXN_DB_PAGE_SIZE   PAGE_SIZE_1024
+#define TXN_DB_PAGE_NUMBER 200U
 
 /**
  * @brief Serialized size of a transaction record excluding its database key.
@@ -668,7 +669,12 @@ static Result_t getFileSize(uint32_t* size) {
 
 static Result_t init(TxnRecord* self) {
     Result_t res = {.err = ERR_DSC_OK};
-    state        = (embedDBState*)EMDB_MEM_ALLOC(sizeof(embedDBState));
+    if (state != NULL) {
+        LOG_TRACE("TxnRecord: already initialized");
+        return res;
+    }
+
+    state = (embedDBState*)EMDB_MEM_ALLOC(sizeof(embedDBState));
     RETURN_VALUE_IF_NULL(state, res.err = ERR_DSC_MEMORY, res);
     uint32_t size;
 
@@ -678,7 +684,7 @@ static Result_t init(TxnRecord* self) {
                           (EMBEDDB_USE_BMAP | EMBEDDB_USE_INDEX);
 
     if (embedDBSetup(state, TRANS_RECORD_PATH, TRANS_IDX_PATH, sizeof(uint64_t),
-                     TXN_RECORD_SIZE, PAGE_SIZE_4096, PAGE_NUMBER,
+                     TXN_RECORD_SIZE, TXN_DB_PAGE_SIZE, TXN_DB_PAGE_NUMBER,
                      parameters) != 0) {
         embedDBClose(state);
         embedDBtearDown(state);
