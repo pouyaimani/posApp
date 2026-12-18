@@ -528,3 +528,21 @@ void onSettings() {
                        .ownsMenu  = true,
                    });
 }
+
+void onSettingsWithCb(CallBack_t cb) {
+    uiMenu = MEM_ALLOC(sizeof(*uiMenu));
+    if (!uiMenu) {
+        LOG_ERROR("settings: allocating memory failed.");
+        onMerchant();
+        return;
+    }
+    createUi();
+    menuMgr()->run(uiMenu, NULL,
+                   &(MenuMgrCfg){
+                       .timeout   = BACK_IDLE_TMO,
+                       .onTimeOut = back2idle,
+                       .onExit    = cb,
+                       .userData  = NULL,
+                       .ownsMenu  = true,
+                   });
+}

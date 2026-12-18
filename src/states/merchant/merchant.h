@@ -3,6 +3,7 @@
 
 #include "core/stateMachine/state.h"
 #include <stdbool.h>
+#include "common.h"
 
 OOP_CLASS(Connections) { OOP_EXTENDS(State); };
 
@@ -24,5 +25,6 @@ void onMerchant();
 void onOtherProejects();
 void onReports();
 void onSettings();
+void onSettingsWithCb(CallBack_t cb);
 
 #endif

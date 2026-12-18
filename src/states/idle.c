@@ -109,6 +109,11 @@ static void reprint() {
     SM_GOTO(getState(STATE_ID_IDLE));
 }
 
+static void back2idleCb(void* arg) {
+    VAR_UNUSED(arg);
+    SM_GOTO(getState(STATE_ID_IDLE));
+}
+
 static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
                       void* userData) {
     infoMgrsetCommon(getState(STATE_ID_IDLE), getState(STATE_ID_IDLE));
@@ -116,7 +121,7 @@ static void onPinDone(PinMgrResult result, const char* pin, uint16_t len,
     switch (result) {
     case PIN_MGR_VALID:
         if (*key == KEY_UP) {
-            onSettings();
+            onSettingsWithCb(back2idleCb);
         } else if (*key == KEY_DOWN) {
             reprint();
         }
