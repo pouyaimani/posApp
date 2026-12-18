@@ -230,6 +230,11 @@ STATE_DEF_ENTER(Startup) {
     disp()->init();
     nth()->init();
 
+    iso8583();
+
+    shifts()->init();
+    txnrecord()->init();
+
     createAllStates();
 
     Core* core = smCore();
@@ -253,9 +258,6 @@ STATE_DEF_ENTER(Startup) {
     infoPage()->forceUpdate();
 
     LOG_TRACE("Free space in flash = %lu", OOP_CALL(file(), getFlashFreeSpace));
-
-    shifts()->init();
-    txnrecord()->init();
 
     LOG_DEBUG("device volume = %d", settings()->terminal.devVolume);
 
