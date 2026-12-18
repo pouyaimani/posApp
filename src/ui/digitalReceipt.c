@@ -290,7 +290,7 @@ static lv_obj_t* create_details(ReceiptPage* page, const ReceiptDetails* cfg) {
 
     // lv_obj_set_style_radius(card, 14, 0);
 
-    lv_obj_set_style_bg_color(card, lv_color_white(), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(UI_COLOR_BG), 0);
 
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 
@@ -367,7 +367,7 @@ static lv_obj_t* create_buttons(ReceiptPage* page, const ReceiptButtons* cfg) {
 
             lv_obj_set_style_text_color(btn, lv_color_white(), 0);
         } else {
-            lv_obj_set_style_bg_color(btn, lv_color_white(), 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(UI_COLOR_BG), 0);
 
             lv_obj_set_style_border_width(btn, 1, 0);
 
@@ -433,7 +433,7 @@ lv_obj_t* ui_receipt_create(ReceiptPage* page, const ReceiptHeader* header,
 
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
 
-    lv_obj_set_style_bg_color(root, lv_palette_lighten(LV_PALETTE_GREY, 4), 0);
+    lv_obj_set_style_bg_color(root, lv_color_hex(UI_COLOR_BG), 0);
 
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
 
