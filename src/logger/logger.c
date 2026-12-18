@@ -9,6 +9,8 @@
 #define LOG_LOCATION_WIDTH 24
 #define LOG_BUFFER_SIZE    256
 
+static char buf[LOG_BUFFER_SIZE];
+
 static const char* level_color[] = {LOG_COLOR_TRACE, LOG_COLOR_DEBUG,
                                     LOG_COLOR_INFO,  LOG_COLOR_WARN,
                                     LOG_COLOR_ERROR, LOG_COLOR_FATAL};
@@ -125,7 +127,6 @@ static size_t format_log_line(char* buf, size_t buf_size, const char* file,
     buf[used]   = '\0';
     return used;
 }
-static char* buf;
 
 static void logger_log(const char* file, int logLevel, int line,
                        const char* fmt, ...) {
@@ -145,7 +146,6 @@ static void logger_log(const char* file, int logLevel, int line,
 }
 
 OOP_CTOR(Logger) {
-    buf        = MEM_ALLOC(LOG_BUFFER_SIZE);
     self->init = initLogger;
     self->log  = logger_log;
 }
