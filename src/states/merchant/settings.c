@@ -461,8 +461,8 @@ static void syncTime() {
             phraseGetDef(PHRASE_TMS_UPDATE_ERR), "");
         return;
     }
-    SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTING_2_WIFI),
-              phraseGetDef(PHRASE_PLEASE_WAIT));
+    // SHOW_INFO(INFO_WAITING, phraseGetDef(PHRASE_CONNECTIING),
+    //           phraseGetDef(PHRASE_PLEASE_WAIT));
 }
 
 /******************** Settings sub state **********************/

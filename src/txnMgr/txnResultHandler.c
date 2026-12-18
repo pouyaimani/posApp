@@ -131,9 +131,8 @@ static bool showTransactionResult(const TxnFlowStatus* st, const TxnData* data,
 
     memset(&infoFinishCtx, 0, sizeof(InfoFinishCtx));
     if (digitalRec) {
-        infoFinishCtx.done     = digitalRecDone;
-        infoFinishCtx.userData = onDone;
-        infoMgr()->runDigitalReceipt(&infoFinishCtx, data);
+        infoMgr()->runDigitalReceipt(
+            &(InfoFinishCtx){.done = digitalRecDone, .userData = onDone}, data);
         return true;
     }
     DEFINE_STRING(dsc, 128);
