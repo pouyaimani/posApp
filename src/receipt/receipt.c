@@ -18,7 +18,7 @@
 // #define COLOR_INVERSE 1
 
 #define PRINTER_WIDTH_PIX 384
-#define MAX_HEIGHT        340 // dynamic safe max
+#define MAX_HEIGHT        300 // dynamic safe max
 #define SHAPED_MAX        128
 
 /* =========================
@@ -31,6 +31,7 @@ typedef struct {
     uint8_t*      buf;
     uint8_t*      bitmap;
     Receipt*      owner;
+    uint8_t       bgByte;
 } ReceiptRenderContext;
 
 static ReceiptRenderContext gRecCtx = {0};
@@ -67,6 +68,18 @@ uint32_t nextPowerOfTwo(uint32_t value) {
     return value + 1;
 }
 
+static inline void clearReceiptCanvas(Receipt* r) {
+    if (r->height == 0) {
+        return;
+    }
+
+    const size_t size = (size_t)r->draw_buf->header.stride * r->height;
+
+    memset(r->bitmap, gRecCtx.bgByte, size);
+
+    lv_draw_buf_flush_cache(r->draw_buf, NULL);
+}
+
 static int safe_shape(const char* in, char* out, size_t max) {
     if (!in || !out) {
         return ERR_BAD_PARAMETER;
@@ -98,7 +111,13 @@ static Result_t flushReceipt(Receipt* rec) {
         res.detail.printer, PRNT_ERR_OK, res.err = ERR_DSC_PRINTER;, res);
 
     // Clear canvas
-    lv_canvas_fill_bg(rec->canvas, lv_color_white(), LV_OPA_COVER);
+    // lv_canvas_fill_bg(rec->canvas, lv_color_white(), LV_OPA_COVER);
+
+    // Clear canvas
+    clearReceiptCanvas(rec);
+
+    // Reset cursor
+    rec->height = 0;
 
     // Reset cursor
     rec->height = 0;
@@ -903,7 +922,7 @@ static void destroyReceipt(Receipt* r) {
 
     printer()->finish();
 
-    lv_canvas_fill_bg(r->canvas, lv_color_white(), LV_OPA_COVER);
+    clearReceiptCanvas(r);
 
     r->height       = 0;
     r->lastWasTable = false;
@@ -982,6 +1001,8 @@ static int8_t initReceiptResources(void) {
     lv_canvas_set_draw_buf(gRecCtx.canvas, &gRecCtx.draw_buf);
 
     lv_canvas_fill_bg(gRecCtx.canvas, lv_color_white(), LV_OPA_COVER);
+
+    gRecCtx.bgByte = gRecCtx.bitmap[0];
 
     LOG_REC("Receipt: shared resources initialized");
 
