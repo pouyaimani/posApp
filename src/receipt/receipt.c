@@ -10,6 +10,8 @@
 #include "utility/utility.h"
 #include "phrases/phrases.h"
 
+#include <stdint.h>
+
 #define VERTICAL_LINE_TEXT_SPACE    2
 #define VERTICAL_TEXT_HEIGHT_OFFSET 4
 
@@ -24,16 +26,22 @@
    ========================= */
 
 typedef struct {
+    lv_obj_t*     canvas;
+    lv_draw_buf_t draw_buf;
+    uint8_t*      buf;
+    uint8_t*      bitmap;
+    Receipt*      owner;
+} ReceiptRenderContext;
+
+static ReceiptRenderContext gRecCtx = {0};
+
+typedef struct {
     uint8_t* bitmap;
     uint16_t width;
     uint16_t height;
 } ReceiptCachedSection;
 
 static ReceiptCachedSection footerCache;
-
-static uint8_t* gRecBuf;
-
-#include <stdint.h>
 
 /*
  * Returns value unchanged if it is already a power of two.
@@ -799,13 +807,13 @@ PrinterErr_t receiptTestLines(Receipt* r) {
         return PRNT_ERR_INPUT;
 
     const uint16_t height = 180;
-    const uint32_t stride = r->draw_buf.header.stride;
+    const uint32_t stride = r->draw_buf->header.stride;
 
     if (r->maxHeight < height || r->width != 384 || stride != 48)
         return PRNT_ERR_INPUT;
 
     // Reset canvas using your original color configuration.
-    lv_canvas_fill_bg(r->canvas, lv_color_black(), LV_OPA_COVER);
+    lv_canvas_fill_bg(r->canvas, lv_color_white(), LV_OPA_COVER);
 
     r->height       = 0;
     r->lastWasTable = false;
@@ -845,7 +853,7 @@ PrinterErr_t receiptTestLines(Receipt* r) {
 
     r->height = height;
 
-    lv_draw_buf_flush_cache(&r->draw_buf, NULL);
+    lv_draw_buf_flush_cache(r->draw_buf, NULL);
 
     /*
      * Inspect each line and its neighboring rows.
@@ -889,17 +897,95 @@ PrinterErr_t receiptTestLines(Receipt* r) {
 }
 
 static void destroyReceipt(Receipt* r) {
+    if (!r || gRecCtx.owner != r) {
+        return;
+    }
+
     printer()->finish();
-    RETURN_VALUE_IF_NULL(r, ;, ERR_BAD_PARAMETER);
-    if (r->canvas) {
-        LV_DELETE(r->canvas);
-        r->canvas = NULL;
-    }
+
+    lv_canvas_fill_bg(r->canvas, lv_color_white(), LV_OPA_COVER);
+
+    r->height       = 0;
     r->lastWasTable = false;
-    if (r->buf) {
-        MEM_FREE(r->buf);
-        r->buf = NULL;
+
+    r->canvas   = NULL;
+    r->buf      = NULL;
+    r->bitmap   = NULL;
+    r->draw_buf = NULL;
+
+    gRecCtx.owner = NULL;
+}
+
+int8_t deinitReceiptResources(void) {
+    if (gRecCtx.owner) {
+        LOG_ERROR("Receipt: resources are in use");
+        return ERR_NOK;
     }
+
+    if (gRecCtx.canvas) {
+        LV_DELETE(gRecCtx.canvas);
+    }
+
+    if (gRecCtx.buf) {
+        MEM_FREE(gRecCtx.buf);
+    }
+
+    memset(&gRecCtx, 0, sizeof(gRecCtx));
+
+    return ERR_OK;
+}
+
+static int8_t initReceiptResources(void) {
+    if (gRecCtx.canvas) {
+        return ERR_OK;
+    }
+
+    uint32_t stride = (PRINTER_WIDTH_PIX + 7) / 8;
+
+    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
+                           sizeof(lv_color32_t);
+
+    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
+
+    bufSize = nextPowerOfTwo(bufSize);
+
+    gRecCtx.buf = MEM_ALLOC(bufSize);
+
+    if (!gRecCtx.buf) {
+        LOG_ERROR("Receipt: buffer allocation failed");
+        return ERR_MEMORY_ALLOCATION;
+    }
+
+    memset(gRecCtx.buf, 0, bufSize);
+
+    if (lv_draw_buf_init(&gRecCtx.draw_buf, PRINTER_WIDTH_PIX, MAX_HEIGHT,
+                         LV_COLOR_FORMAT_I1, stride, gRecCtx.buf,
+                         bufSize) != LV_RESULT_OK) {
+
+        MEM_FREE(gRecCtx.buf);
+        gRecCtx.buf = NULL;
+
+        return ERR_NOK;
+    }
+
+    gRecCtx.bitmap = gRecCtx.draw_buf.data + paletteSize;
+
+    gRecCtx.canvas = lv_canvas_create(NULL);
+
+    if (!gRecCtx.canvas) {
+        MEM_FREE(gRecCtx.buf);
+        memset(&gRecCtx, 0, sizeof(gRecCtx));
+
+        return ERR_MEMORY_ALLOCATION;
+    }
+
+    lv_canvas_set_draw_buf(gRecCtx.canvas, &gRecCtx.draw_buf);
+
+    lv_canvas_fill_bg(gRecCtx.canvas, lv_color_white(), LV_OPA_COVER);
+
+    LOG_REC("Receipt: shared resources initialized");
+
+    return ERR_OK;
 }
 
 OOP_CTOR(Receipt) {
@@ -916,53 +1002,37 @@ OOP_CTOR(Receipt) {
     self->vtable.addAmount          = addAmount;
     self->vtable.addLineHorizontal  = addLineHorizontal;
 
-    RETURN_IF_NOT(printer()->init(), PRNT_ERR_OK, ;);
-
     self->maxHeight    = MAX_HEIGHT;
     self->height       = 0;
     self->width        = PRINTER_WIDTH_PIX;
     self->lastWasTable = false;
 
-    uint32_t stride      = (PRINTER_WIDTH_PIX + 7) / 8; // bytes per row
-    uint32_t paletteSize = LV_COLOR_INDEXED_PALETTE_SIZE(LV_COLOR_FORMAT_I1) *
-                           sizeof(lv_color32_t);
-
-    uint32_t bufSize = stride * MAX_HEIGHT + LV_DRAW_BUF_ALIGN + paletteSize;
-
-    LOG_REC("Receipts: stride = %lu, paletteSize = %lu, LV_DRAW_BUF_ALIGN = "
-            "%d, MAX_HEIGHT = %lu, buffer size = %lu",
-            stride, paletteSize, LV_DRAW_BUF_ALIGN, MAX_HEIGHT, bufSize);
-
-    bufSize   = nextPowerOfTwo(bufSize);
-    self->buf = MEM_ALLOC(bufSize);
-
-    if (!self->buf) {
-        LOG_ERROR("Receipt: error in allocating memory for buffer.");
-        self->canvas = NULL;
-        self->bitmap = NULL;
-        return;
-    }
-    memset(self->buf, 0, bufSize);
-
-    lv_draw_buf_init(&self->draw_buf, PRINTER_WIDTH_PIX, MAX_HEIGHT,
-                     LV_COLOR_FORMAT_I1, stride, self->buf, bufSize);
-
-    self->bitmap = self->draw_buf.data + paletteSize;
-
-    self->canvas = lv_canvas_create(NULL);
-    lv_canvas_set_draw_buf(self->canvas, &self->draw_buf);
-    lv_canvas_fill_bg(self->canvas, lv_color_white(), LV_OPA_COVER);
-    lv_obj_center(self->canvas);
+    self->canvas   = gRecCtx.canvas;
+    self->buf      = gRecCtx.buf;
+    self->bitmap   = gRecCtx.bitmap;
+    self->draw_buf = &gRecCtx.draw_buf;
 }
 
 int8_t createReceipt(Receipt* receipt) {
     if (!receipt) {
         return ERR_BAD_PARAMETER;
     }
+
+    if (gRecCtx.owner) {
+        LOG_ERROR("Receipt: another receipt is active");
+        return ERR_NOK;
+    }
+    CALL_ONCE(
+
+        int8_t err = initReceiptResources();
+
+        if (err != ERR_OK) { return err; });
+
     OOP_CALL_CTOR(Receipt, receipt);
-    RETURN_VALUE_IF_NULL(receipt->canvas, destroyReceipt(receipt),
-                         ERR_MEMORY_ALLOCATION);
-    RETURN_VALUE_IF_NULL(receipt->buf, destroyReceipt(receipt),
-                         ERR_MEMORY_ALLOCATION);
+
+    // lv_canvas_fill_bg(receipt->canvas, lv_color_white(), LV_OPA_COVER);
+
+    gRecCtx.owner = receipt;
+
     return ERR_OK;
 }

@@ -39,15 +39,15 @@ OOP_VTABLE(Receipt) {
 
 OOP_CLASS(Receipt) {
     OOP_IMPLEMENTS(Receipt);
-    lv_draw_buf_t draw_buf;
-    uint8_t*      buf;
-    uint16_t      height;
-    uint16_t      width;
-    uint16_t      maxHeight;
-    lv_obj_t*     canvas;
-    uint8_t*      bitmap;
-    char          shaped[MAX_CULOMN_CNT][128];
-    bool          lastWasTable;
+    lv_draw_buf_t* draw_buf;
+    uint8_t*       buf;
+    uint16_t       height;
+    uint16_t       width;
+    uint16_t       maxHeight;
+    lv_obj_t*      canvas;
+    uint8_t*       bitmap;
+    char           shaped[MAX_CULOMN_CNT][128];
+    bool           lastWasTable;
 };
 
 PrinterErr_t receiptTestLines(Receipt* r);
