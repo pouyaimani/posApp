@@ -41,7 +41,7 @@ static bool isReady(DeviceCheckComponent component) {
 static DeviceCheckResult checkPrinter(void) {
     Printer* dev = printer();
 
-    PrinterStatus_t status = OOP_CALL(dev, getStatus);
+    PrinterStatus_t status = OOP_CALL(dev, getStatus, true);
 
     DeviceCheckResult result = {.component = DEV_CHECK_COMP_PRINTER,
                                 .status    = DEV_CHECK_STAT_ERROR,
@@ -53,17 +53,20 @@ static DeviceCheckResult checkPrinter(void) {
         break;
 
     case PRNT_STAT_BUSY:
+        OOP_CALL(dev, close);
         result.status = DEV_CHECK_STAT_BUSY;
         break;
 
     case PRNT_STAT_NO_PAPER:
     case PRNT_STAT_OVER_HEAT:
+        OOP_CALL(dev, close);
         result.status = DEV_CHECK_STAT_NOT_READY;
         break;
 
     case PRNT_STAT_OTHER:
     default:
         result.status = DEV_CHECK_STAT_ERROR;
+        OOP_CALL(dev, close);
         break;
     }
 

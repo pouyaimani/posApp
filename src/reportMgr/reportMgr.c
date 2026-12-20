@@ -323,11 +323,12 @@ ReportMgrResult reportMgrRun(const ReportMgrRequest* request) {
         return out;
     }
 
-    out.printerStatus = OOP_CALL(printer(), getStatus);
+    out.printerStatus = OOP_CALL(printer(), getStatus, false);
     if (out.printerStatus != PRNT_STAT_READY) {
         out.status = REPORT_MGR_PRINTER_NOT_READY;
         LOG_ERROR("reportMgr: printer not ready, status=%d",
                   (int)out.printerStatus);
+        OOP_CALL(printer(), close);
         return out;
     }
 
@@ -368,6 +369,7 @@ ReportMgrResult reportMgrRun(const ReportMgrRequest* request) {
         out.status = REPORT_MGR_QUERY_FAILED;
         out.cause  = init.err;
         LOG_ERROR("reportMgr: query init failed, error=%d", (int)init.err);
+        OOP_CALL(printer(), close);
         return out;
     }
 

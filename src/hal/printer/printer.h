@@ -26,7 +26,7 @@ typedef enum { PRINT_BG_WHITE = 0, PRINT_BG_BLACK } PrintBg;
 OOP_DECLARE_CLASS(Printer)
 
 OOP_VTABLE(Printer) {
-    OOP_IMETHOD(void, Printer, drvInit);
+    OOP_IMETHOD(PrinterErr_t, Printer, drvInit);
     OOP_IMETHOD(PrinterErr_t, Printer, open);
     OOP_IMETHOD(PrinterErr_t, Printer, close);
 
@@ -34,7 +34,7 @@ OOP_VTABLE(Printer) {
 
     OOP_IMETHOD(PrinterErr_t, Printer, setGray, PrinterGrayLevel_t);
     OOP_IMETHOD(PrinterGrayLevel_t, Printer, getGray);
-    OOP_IMETHOD(PrinterStatus_t, Printer, getStatus);
+    OOP_IMETHOD(PrinterStatus_t, Printer, getStatus, bool close);
     OOP_IMETHOD(PrinterErr_t, Printer, printBmp, uint8_t*, uint16_t, uint16_t,
                 PrintBg);
     OOP_IMETHOD(PrinterErr_t, Printer, rawPrint);

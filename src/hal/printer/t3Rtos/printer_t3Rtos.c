@@ -172,7 +172,7 @@ static PrinterErr_t close(Printer* dev) {
  *                      Printer status
  ******************************************************************/
 
-static PrinterStatus_t getStatus(Printer* dev) {
+static PrinterStatus_t getStatus(Printer* dev, bool closeDev) {
     LOG_PRNT("Printer T3Rtos: status requested, isOpen=%d", (int)isOpen);
 
     bool temporaryOpen = !isOpen;
@@ -205,7 +205,7 @@ static PrinterStatus_t getStatus(Printer* dev) {
     /*
      * Restore the original device state.
      */
-    if (temporaryOpen) {
+    if (temporaryOpen && closeDev) {
         LOG_PRNT("Printer T3Rtos: closing temporary printer session");
 
         PrinterErr_t err = close(dev);
@@ -332,10 +332,10 @@ static PrinterErr_t testRawPrinter(Printer* dev) {
 
     // Assumes native printer polarity:
     // 0 = white paper, 1 = black dot.
-    memset(bitmap, 0x00, TEST_STRIDE * TEST_HEIGHT);
+    memset(bitmap, 0x01, TEST_STRIDE * TEST_HEIGHT);
 
     for (int y = 10; y < TEST_HEIGHT - 10; y += 10) {
-        memset(bitmap + y * TEST_STRIDE, 0xFF, TEST_STRIDE);
+        memset(bitmap + y * TEST_STRIDE, 0x00, TEST_STRIDE);
     }
 
     // Direct SDK call.
@@ -541,6 +541,8 @@ static PrinterErr_t printBmp(Printer* dev, uint8_t* bmp, uint16_t width,
             break;
         }
     }
+
+    waitDone(dev, 10000U);
 
     if (err != PRNT_ERR_OK) {
         LOG_PRNT("Printer T3Rtos: bitmap submission failed, err=%d", (int)err);

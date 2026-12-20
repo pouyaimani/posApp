@@ -221,13 +221,18 @@ static void test1Printer() {
     }
 }
 static void test2Printer() {
-    Receipt rec = {0};
+    Receipt  rec   = {0};
+    uint32_t start = GET_TICK();
 
     if (createReceipt(&rec) == ERR_OK) {
 
-        OOP_CALL(printer(), setGray, PRNT_GRAY_LVL_HIGH);
+        LOG_TRACE("create Rec time = %lu", GET_TICK() - start);
+
+        // OOP_CALL(printer(), setGray, PRNT_GRAY_LVL_HIGH);
 
         PrinterErr_t err = receiptTestLines(&rec);
+
+        LOG_TRACE("print Rec time = %lu", GET_TICK() - start);
 
         LOG_REC("Printer test result = %d", err);
 

@@ -25,6 +25,7 @@
 #include "ui/infoPage.h"
 #include "phrases/phrases.h"
 #include "pinMgr/pinMgr.h"
+#include "printer/printer.h"
 
 static lv_obj_t* startUpPage;
 static lv_obj_t* label;
@@ -234,6 +235,8 @@ STATE_DEF_ENTER(Startup) {
 
     shifts()->init();
     txnrecord()->init();
+
+    printer()->init();
 
     createAllStates();
 
