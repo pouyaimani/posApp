@@ -183,7 +183,7 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, txn);
+    decodeMerchantDesc(feild, feildSize, txn);
     memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_TERMINAL_ID, feild);
     size_t terminalNumSize = sizeof(settings()->terminal.terminalId);
@@ -220,7 +220,7 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     LOG_ISO("Merchant Id = %s", settings()->terminal.merchantId);
     memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, txn);
+    decodeMerchantDesc(feild, feildSize, txn);
     // compareMac(TAK_INDEX, buf);
     MEM_FREE(feild);
     settings()->terminal.isCfgDone = true;
@@ -251,7 +251,7 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, txn);
+    decodeMerchantDesc(feild, feildSize, txn);
     memset(feild, 0, feildSize);
     DEFINE_STRING(available, 16);
     DEFINE_STRING(ledger, 16);
@@ -291,7 +291,7 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, txn);
+    decodeMerchantDesc(feild, feildSize, txn);
     MEM_FREE(feild);
     return ERR_OK;
 }

@@ -3,8 +3,6 @@
 #include "logger.h"
 #include "error.h"
 
-static TLV* __tlv;
-
 static TlvError_t encode(uint8_t* out, uint16_t outSize, const uint8_t* tag,
                          uint8_t tagLen, const void* value, uint16_t valueLen,
                          uint16_t* encodedLen) {
@@ -124,12 +122,8 @@ static TlvError_t decode(const uint8_t* data, uint16_t len, TlvCallback cb,
     return TLV_OK;
 }
 
-OOP_CTOR(TLV) {
-    self->decode = decode;
-    self->encode = encode;
-}
+TLV* tlv(void) {
+    static TLV instance = {.decode = decode, .encode = encode};
 
-TLV* tlv() {
-    CALL_ONCE(__tlv = MEM_ALLOC(sizeof(__tlv)); OOP_CALL_CTOR(TLV, __tlv););
-    return __tlv;
+    return &instance;
 }

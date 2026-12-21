@@ -214,7 +214,7 @@ static void handleMerchantUniqueId(LtvStructInfo* tag) {
             settings()->terminal.merchantUniqueId);
 }
 
-void decodeMerchantDesc(char* buffer, TxnData* txn) {
+void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn) {
     uint16_t ltvInfoSize = 15 * sizeof(LtvStructInfo);
 
     LtvStructInfo* tags = MEM_ALLOC(ltvInfoSize);
@@ -223,10 +223,13 @@ void decodeMerchantDesc(char* buffer, TxnData* txn) {
         return;
     }
     memset(tags, 0, ltvInfoSize);
+    size_t     itemCount;
+    LtvError_t err = unpackLtv(buffer, size, tags, 15, &itemCount);
+    if (err != LTV_OK) {
+        LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", err);
+    }
 
-    int count = unpackLtv(buffer, tags);
-
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < itemCount; i++) {
         uint16_t tag;
         STRING_TO_U16(tags[i].tag, (uint16_t*)&tag);
         LOG_ISO("decodeMerchantDesc: i = %d, tag = %s , itag = %d", i,
@@ -523,6 +526,7 @@ static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData) {
     DEFINE_STRING(opCode, 4);
     uint16_t op = data->extention.charge.op;
     U16_TO_STRING((uint16_t*)&op, opCode);
+    size_t encodedLen;
     if (data->core.processCode == PRC_VOUCHER) {
         uint64_t amount = data->core.amount;
         int      count  = 0;
@@ -535,18 +539,22 @@ static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData) {
             }
         }
         sprintf(code, "%s%d%ld", opCode, count, amount);
-        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData);
+        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData,
+                      sizeof(privateData), &encodedLen);
     } else if (data->core.processCode == PRC_TOPUP) {
         sprintf(code, "%s0", opCode);
         LOG_ISO("Phone number = %s", data->extention.charge.phoneNumber);
         setTopupLtv(sn, APP_VERSION, 0 /*language*/, code,
-                    data->extention.charge.phoneNumber, privateData);
+                    data->extention.charge.phoneNumber, privateData,
+                    sizeof(privateData), &encodedLen);
     }
 }
 
 static int8_t buildBillF48(TxnData* data, const char* sn, char* privateData) {
+    size_t encodedLen;
     setBillLtv(sn, APP_VERSION, 0 /*language*/, data->extention.bill.billId,
-               data->extention.bill.paymentId, privateData);
+               data->extention.bill.paymentId, privateData, sizeof(privateData),
+               &encodedLen);
 }
 
 static int8_t setBit48(TxnData* data, void* userData) {
@@ -554,13 +562,15 @@ static int8_t setBit48(TxnData* data, void* userData) {
     DEFINE_STRING(sn, 32);
     OOP_CALL(sys(), getSN, sn, sizeof(sn));
     DEFINE_STRING(privateData, 128);
+    size_t encodedLen;
     if (data->core.processCode == PRC_BILL_PAYMENT) {
         buildBillF48(data, sn, privateData);
     } else if (data->core.processCode == PRC_VOUCHER ||
                data->core.processCode == PRC_TOPUP) {
         buildChargeF48(data, sn, privateData);
     } else {
-        setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData);
+        setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData,
+                     sizeof(privateData), &encodedLen);
     }
     iso8583()->setStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
                       (const DL_UINT8*)privateData);
@@ -682,9 +692,11 @@ static int8_t setBit55(TxnData* data, void* userData) {
 }
 
 static int8_t getBit48(TxnData* data, void* userData) {
-    DEFINE_STRING(feild, 1028);
+    const size_t feildSize = 1028;
+    uint8_t*     feild     = MEM_ALLOC(feildSize);
     iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, data);
+    decodeMerchantDesc(feild, feildSize, data);
+    MEM_FREE(feild);
     return ERR_OK;
 }
 
