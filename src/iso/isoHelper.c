@@ -521,7 +521,8 @@ static int8_t setBit42(TxnData* data, void* userData) {
     return ERR_OK;
 }
 
-static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData) {
+static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData,
+                             size_t size) {
     DEFINE_STRING(code, 32);
     DEFINE_STRING(opCode, 4);
     uint16_t op = data->extention.charge.op;
@@ -539,22 +540,22 @@ static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData) {
             }
         }
         sprintf(code, "%s%d%ld", opCode, count, amount);
-        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData,
-                      sizeof(privateData), &encodedLen);
+        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData, size,
+                      &encodedLen);
     } else if (data->core.processCode == PRC_TOPUP) {
         sprintf(code, "%s0", opCode);
         LOG_ISO("Phone number = %s", data->extention.charge.phoneNumber);
         setTopupLtv(sn, APP_VERSION, 0 /*language*/, code,
-                    data->extention.charge.phoneNumber, privateData,
-                    sizeof(privateData), &encodedLen);
+                    data->extention.charge.phoneNumber, privateData, size,
+                    &encodedLen);
     }
 }
 
-static int8_t buildBillF48(TxnData* data, const char* sn, char* privateData) {
+static int8_t buildBillF48(TxnData* data, const char* sn, char* privateData,
+                           size_t size) {
     size_t encodedLen;
     setBillLtv(sn, APP_VERSION, 0 /*language*/, data->extention.bill.billId,
-               data->extention.bill.paymentId, privateData, sizeof(privateData),
-               &encodedLen);
+               data->extention.bill.paymentId, privateData, size, &encodedLen);
 }
 
 static int8_t setBit48(TxnData* data, void* userData) {
@@ -564,10 +565,10 @@ static int8_t setBit48(TxnData* data, void* userData) {
     DEFINE_STRING(privateData, 128);
     size_t encodedLen;
     if (data->core.processCode == PRC_BILL_PAYMENT) {
-        buildBillF48(data, sn, privateData);
+        buildBillF48(data, sn, privateData, sizeof(privateData));
     } else if (data->core.processCode == PRC_VOUCHER ||
                data->core.processCode == PRC_TOPUP) {
-        buildChargeF48(data, sn, privateData);
+        buildChargeF48(data, sn, privateData, sizeof(privateData));
     } else {
         setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData,
                      sizeof(privateData), &encodedLen);
@@ -618,9 +619,8 @@ static int8_t setBit52(TxnData* data, void* userData) {
 static int8_t setBit53(TxnData* data, void* userData) {
     (void)data;
     char* sci;
-    if (data->core.txnType == TXN_KAHROBA_PURCHASE ||
-        data->core.txnType == TXN_KAHROBA_BALANCE) {
-        sci = "0800030202031500";
+    if (data->core.txnType == TXN_REVERSE) {
+        sci = SecRelControlInfoReverse;
     } else {
         sci = SecRelControlInfo;
     }

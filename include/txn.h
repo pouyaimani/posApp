@@ -97,7 +97,8 @@ typedef enum {
     PRC_REVERSE = -1,
 } PrCode_t;
 
-#define SecRelControlInfo "0800050202031500"
+#define SecRelControlInfo        "0800030202031500"
+#define SecRelControlInfoReverse "0800050202031500"
 
 typedef enum {
     TXN_STATUS_APPROVED,

@@ -124,7 +124,8 @@ IsoStatus_t getBin(uint16_t field, void* out, size_t* len) {
 
 void dump(const DL_ISO8583_HANDLER* iHandler, const DL_ISO8583_MSG* iMsg) {
     DL_UINT16 i;
-    DEFINE_STRING_HEAP(line, 512);
+    size_t    lineSize = 512;
+    DEFINE_STRING_HEAP(line, lineSize);
 
     LOG_ISO("--------------- ISO8583 MSG DUMP ---------------");
     LOG_ISO("--------------- Fields count  = %d ---------------",
@@ -132,8 +133,8 @@ void dump(const DL_ISO8583_HANDLER* iHandler, const DL_ISO8583_MSG* iMsg) {
     uint16_t fieldCnt = iHandler->fieldItems;
     for (i = 0; i < fieldCnt; i++) {
         if (iMsg->field[i].ptr != NULL) {
-            RESET_STRING_HEAP(line, 512);
-            snprintf(line, sizeof(line), "[%03d] [%03d] %.*s", (int)i,
+            RESET_STRING_HEAP(line, lineSize);
+            snprintf(line, lineSize, "[%03d] [%03d] %.*s", (int)i,
                      (int)iMsg->field[i].len, (int)iMsg->field[i].len,
                      iMsg->field[i].ptr);
 
