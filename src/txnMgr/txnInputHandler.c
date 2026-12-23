@@ -408,25 +408,28 @@ void enterPhone(void) {
     inmgr()->set(INPUT_TYPE_KEYPAD, "09");
 }
 
+static char* getTxnInpuInfo() {
+    static char info[64];
+    memset(info, 0, sizeof(info));
+    if (txnMgr()->data.core.txnType == TXN_BALANCE) {
+        snprintf(info, sizeof(info), "%s %s %s", phraseGetDef(PHRASE_WAGE),
+                 BALANCE_WAGE, phraseGetDef(PHRASE_RIAL));
+    }
+    return info;
+}
+
 void enterPin(void) {
     LOG_TXN("TxnMgr: starting PED PIN input");
     inputCfg = (InputCfg){.type           = INPUT_TYPE_PED,
                           .mode           = INMD_ENTER_PIN,
                           .title          = phraseGetDef(PHRASE_CARD_PIN),
-                          .info           = "",
+                          .info           = getTxnInpuInfo(),
                           .placeholder    = phraseGetDef(PHRASE_BY_CUSTOMER),
                           .maxLen         = LEN_MAX_CARD_PIN,
                           .timeout        = BACK_IDLE_TMO,
                           .tocb           = onInputTimeout,
                           .cbData         = txnMgr(),
                           .statusBarTitle = phraseGetDef(PHRASE_INP_CARD_PIN)};
-
-    /*
-     * TODO:
-     * Supply the balance fee message here if required.
-     * Keep any dynamically formatted message valid for the complete
-     * lifetime of the input screen.
-     */
 
     inmgr()->run(&inputCfg, onInputComplete, txnMgr());
 }
