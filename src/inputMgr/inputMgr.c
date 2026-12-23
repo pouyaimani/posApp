@@ -204,8 +204,20 @@ static void ui_show(void) {
                (int)ctrl->cfg.type, (int)ctrl->cfg.mode,
                (int)(ctrl->cfg.title != NULL), (int)(ctrl->cfg.info != NULL));
 
-    /* UI receives the text; log does not. */
-    LV_SET_TEXT(inputBox.textBox, ctrl->finput);
+    /* PED exposes a display mask rather than a raw buffer. Keypad modes
+     * use raw input to detect emptiness, since e.g. date/IP formatting can
+     * produce nonempty display text even with no entered characters. */
+    const bool inputEmpty = (ctrl->cfg.type == INPUT_TYPE_PED)
+                                ? ctrl->finput[0] == '\0'
+                                : ctrl->input[0] == '\0';
+    const char* placeholder = ctrl->cfg.placeholder;
+    const bool showPlaceholder =
+        inputEmpty && placeholder && placeholder[0] != '\0';
+
+    /* The placeholder is display-only, never part of input/finput. */
+    LV_SET_TEXT(inputBox.textBox,
+                showPlaceholder ? placeholder : ctrl->finput);
+    ui_inBox_setPlaceholderStyle(&inputBox, showPlaceholder);
     LV_SET_TEXT(title, ctrl->cfg.title ? ctrl->cfg.title : "");
     LV_SET_TEXT(info, ctrl->cfg.info ? ctrl->cfg.info : "");
     ui_inBox_set_visible(&inputBox, true);

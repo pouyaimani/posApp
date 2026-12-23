@@ -236,8 +236,15 @@ static InputResult handleKeypadEv(InputEvent* ev, InputCfg cfg) {
         return INPUT_RES_FINISHED;
     }
 
-    if (ev->keypad.key == KEY_CLEAR) {
-        LOG_INPMGR("inputKeypad.handleKeypadEv: deleting last character");
+    if (keypadCtrl.replaceOnFirstInput &&
+        (isNumeric(ev->keypad.key) || ev->keypad.key == KEY_CLEAR)) {
+
+        keypadCtrl.replaceOnFirstInput = false;
+
+        input[0]  = '\0';
+        finput[0] = '\0';
+
+    } else if (ev->keypad.key == KEY_CLEAR) {
         deleteChar(input);
     }
 

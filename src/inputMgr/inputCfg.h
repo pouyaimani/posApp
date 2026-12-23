@@ -2,6 +2,7 @@
 #define INPUT_CFG_H
 
 #include <stdint.h>
+#include <stdbool.h>
 #include "phrases/phrases.h"
 
 typedef enum {
@@ -42,6 +43,9 @@ typedef struct {
     void*         cbData;
     char*         statusBarTitle;
     bool          maskAlphaB;
+    /** Optional display-only hint while input is empty. Borrowed until
+     * request completion. NULL or an empty string disables the hint. */
+    const char*   placeholder;
 } InputCfg;
 
 #endif

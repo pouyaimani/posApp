@@ -19,17 +19,14 @@ typedef struct {
 } InputCb;
 
 typedef struct {
-
     InputProvider* provider;
+    InputCb*       cb;
+    InputCfg       cfg;
 
-    InputCb* cb;
-
-    InputCfg cfg;
-
-    // pure non-formated input
     char input[INPUT_SIZE];
-    // formated input based on input mode
     char finput[INPUT_SIZE];
+
+    bool replaceOnFirstInput;
 
 } InputController;
 

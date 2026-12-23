@@ -114,6 +114,15 @@ void ui_inBox_create(InputBox* inBox, lv_obj_t* parent) {
     ui_inBox_createModeBadge(inBox, parent);
 }
 
+void ui_inBox_setPlaceholderStyle(InputBox* inBox, bool enabled) {
+    if (!inBox || !inBox->textBox) {
+        return;
+    }
+
+    lv_obj_set_style_text_opa(inBox->textBox, enabled ? LV_OPA_40 : LV_OPA_100,
+                              0);
+}
+
 void ui_inBox_setMode(InputBox* inBox, UiInputMode mode) {
     if (inBox == NULL || inBox->modeBadge == NULL) {
         return;

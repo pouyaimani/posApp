@@ -30,7 +30,8 @@ typedef struct {
 
     /**
      * Reset input, copy cfg, configure timeout, and request state entry.
-     * cfg itself may be temporary; cfg.title/info/cbData are borrowed.
+     * cfg itself may be temporary; cfg.title/info/placeholder/cbData are
+     * borrowed (keep them alive until the request completes).
      * Rejects invalid configurations and an already active/entered session.
      * Rejections are traced; this legacy void API cannot return an error.
      * Clears previous commit destinations. Call commit() after run().
@@ -44,7 +45,8 @@ typedef struct {
      */
     void (*set)(InputType type, const char* in);
 
-    /** Compatibility alias of set(); does not persist defaults between runs. */
+    /** Compatibility alias of set(); preloads actual input, not a placeholder.
+     * Use InputCfg.placeholder for a display-only hint. */
     void (*setDefault)(InputType type, const char* in);
 
     /**
