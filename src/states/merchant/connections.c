@@ -430,19 +430,30 @@ STATE_DEF_HANDLE(WifiScan, WifiEvent) {
 }
 
 STATE_DEF_HANDLE(WifiScan, TimeOutEvent) {
+
     if (manualWifiWaiting) {
-        LOG_ERROR("Manual WiFi: timeout waiting for HAL, auto stage=%d",
-                  (int)wifiAutoConnector()->getStage());
+
+        WifiAutoConnector* ac = wifiAutoConnector();
+        Wifi*              wf = wifi();
+
+        LOG_ERROR("Manual WiFi: handoff timeout, "
+                  "autoStage=%d, "
+                  "canHandoff=%d, "
+                  "halBusy=%d, "
+                  "scanStatus=%d, "
+                  "apCount=%u, "
+                  "generation=%lu",
+                  (int)ac->getStage(), (int)ac->canHandoff(), (int)wf->isBusy(),
+                  (int)wf->scanSt, (unsigned)wf->apList.size,
+                  (unsigned long)wf->getEventGeneration());
 
         manualWifiWaiting = false;
 
-        /*
-         * Abandon this manual request.
-         * Do not start another scan until HAL recovery.
-         */
-        wifi()->onUserSelection = false;
+        wf->onUserSelection = false;
     }
+
     infoMgrsetCommon(state->parent, state->parent);
+
     infoMgr()->run(INFO_ERROR, &infoFinishCtx,
                    phraseGetDef(PHRASE_SEARCHING_WIFI_ERR), "");
 }

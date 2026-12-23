@@ -27,6 +27,12 @@ static bool recoveryRequired = false;
 
 static bool scanNotifyEnabled = false;
 
+static uint32_t scanStartTick = 0u;
+static uint32_t scanLogTick   = 0u;
+static uint32_t scanPollCount = 0u;
+
+#define WIFI_SCAN_LOG_INTERVAL_MS 2000U
+
 static void checkWifiScanResult(void);
 static void checkWifiConnectResult(void);
 static void checkWifiDisconnectResult(void);
@@ -78,16 +84,33 @@ static void checkWifiScanResult(void) {
 
     WifiScanSt_t st = OOP_CALL(__wifi, hgetScanStatus);
 
-    if (st == WIFI_SCAN_UNDER_PROCESS)
+    uint32_t now     = GET_TICK();
+    uint32_t elapsed = (uint32_t)(now - scanStartTick);
+
+    scanPollCount++;
+
+    if (st == WIFI_SCAN_UNDER_PROCESS) {
+
+        if (scanPollCount == 1u ||
+            (uint32_t)(now - scanLogTick) >= WIFI_SCAN_LOG_INTERVAL_MS) {
+
+            scanLogTick = now;
+
+            LOG_WIFI("Wifi: scan pending, "
+                     "elapsed=%lu, polls=%lu, "
+                     "notify=%d, manual=%d",
+                     (unsigned long)elapsed, (unsigned long)scanPollCount,
+                     (int)scanNotifyEnabled, (int)__wifi->onUserSelection);
+        }
+
         return;
+    }
 
-    /*
-     * At this point, the HAL must have released
-     * all scan-related resources.
-     */
-
-    LOG_WIFI("Wifi: scan completed, status=%d, AP count=%u", (int)st,
-             (unsigned)__wifi->apList.size);
+    LOG_WIFI("Wifi: scan completed, "
+             "status=%d, AP count=%u, "
+             "elapsed=%lu, polls=%lu, notify=%d",
+             (int)st, (unsigned)__wifi->apList.size, (unsigned long)elapsed,
+             (unsigned long)scanPollCount, (int)scanNotifyEnabled);
 
     if (!scanNotifyEnabled) {
 
@@ -102,11 +125,6 @@ static void checkWifiScanResult(void) {
 
         LOG_ERROR("Wifi: cannot create scan event");
 
-        /*
-         * Retry event creation on the next cycle.
-         * HAL resources have already been released.
-         */
-
         return;
     }
 
@@ -117,6 +135,10 @@ static void checkWifiScanResult(void) {
     scanNotifyEnabled = false;
 
     stopScanChecker();
+
+    LOG_WIFI("Wifi: dispatching scan event, "
+             "status=%d, generation=%lu",
+             (int)st, (unsigned long)eventGeneration);
 
     DISPATCH_EVENT(ev);
 }
@@ -203,6 +225,10 @@ static WifiErr_t startScanInternal(bool notify) {
 
     scanCheckerRegistered = true;
     scanNotifyEnabled     = notify;
+
+    scanStartTick = GET_TICK();
+    scanLogTick   = scanStartTick;
+    scanPollCount = 0u;
 
     WifiErr_t err = OOP_CALL(__wifi, hstartScan);
 
