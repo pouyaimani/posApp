@@ -22,6 +22,8 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Step 1 - allocation and field-storage safety. */
+
 #include "dl_mem.h"
 #include "sys/sys.h"
 
@@ -30,39 +32,43 @@
 // allocates a chunk of memory
 // returns: error code
 DL_ERR DL_MEM_malloc(DL_UINT32 iNumBytes, void** oPtr) {
-    DL_ERR err = 0;
+    size_t numBytes = (size_t)iNumBytes;
 
-    err = DL_MEM_callocWithInit(1, iNumBytes, oPtr);
+    if (oPtr == NULL)
+        return kDL_ERR_OTHER;
 
-    return err;
+    *oPtr = NULL;
+    if ((DL_UINT32)numBytes != iNumBytes)
+        return kDL_ERR_MEM_ALLOC;
+
+    return DL_MEM_callocWithInit(1, numBytes, oPtr);
 }
 
-/* based on calloc - but does not indicate an error if 0 items requested
-   NB also init's the array elements to 0 on success
-   returns: 1 if ok / 0 otherwise */
+/* Based on calloc. Zero items or zero item size return success / NULL.
+   Otherwise initializes the allocated bytes to zero on success.
+   Returns: error code (0 on success). */
 DL_ERR DL_MEM_callocWithInit(DL_UINT32 numItems, size_t itemSize, void** out) {
-    DL_ERR err = 0;
+    size_t numBytes;
 
-    /* init output params */
+    if (out == NULL)
+        return kDL_ERR_OTHER;
+
     *out = NULL;
 
-    /* attempt to allocate memory - if numItems > 0 */
-    if (numItems > 0) {
-        /* allocate array - with error check */
-        if ((*out = (void*)MEM_ALLOC(numItems * itemSize)) == NULL) {
-            err = kDL_ERR_MEM_ALLOC;
-        } else /* init array elements (to 0) */
-        {
-            DL_MEM_memset(*out, 0, numItems * itemSize);
-        }
-    }
+    if (numItems == 0 || itemSize == 0)
+        return kDL_ERR_NONE;
 
-    /* cleanup (on error) */
-    if (err) {
-        DL_MEM_free(*out);
-    }
+    /* Check before multiplying, using the allocator's size type. */
+    if (numItems > (size_t)-1 / itemSize)
+        return kDL_ERR_MEM_ALLOC;
 
-    return err;
+    numBytes = (size_t)numItems * itemSize;
+    *out = MEM_ALLOC(numBytes);
+    if (*out == NULL)
+        return kDL_ERR_MEM_ALLOC;
+
+    DL_MEM_memset(*out, 0, numBytes);
+    return kDL_ERR_NONE;
 }
 
 /******************************************************************************/

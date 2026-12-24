@@ -22,6 +22,8 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Steps 4 and 6 - reusable storage and read-only profiles. */
+
 #ifndef __INC_DL_ISO8583_COMMON
 #define __INC_DL_ISO8583_COMMON
 
@@ -78,9 +80,18 @@
 // Indicates whether the field type is BITMAP
 #define DL_ISO8583_IS_BITMAP(fieldType) (kDL_ISO8583_BMP == (fieldType))
 
-// Gets the field definition for the specified handler
-#define DL_ISO8583_GetFieldDef(fieldIdx, handler)                              \
-    ((DL_ISO8583_FIELD_DEF*)(((handler)->fieldArr) + (fieldIdx)))
+/* Tables are read-only by default so built-in definitions can live in
+   ROM/flash. For legacy code that mutates built-in tables, compile ALL
+   translation units with -DDL_ISO8583_MUTABLE_DEFS. */
+#ifdef DL_ISO8583_MUTABLE_DEFS
+#define DL_ISO8583_DEF_CONST
+#else
+#define DL_ISO8583_DEF_CONST const
+#endif
+
+// Gets the field definition, preserving the table's const qualification.
+#define DL_ISO8583_GetFieldDef(fieldIdx, handler) \
+    ((handler)->fieldArr + (fieldIdx))
 
 /******************************************************************************/
 //
@@ -95,7 +106,7 @@ struct DL_ISO8583_FIELD_DEF_S {
 typedef struct DL_ISO8583_FIELD_DEF_S DL_ISO8583_FIELD_DEF;
 
 struct DL_ISO8583_HANDLER_S {
-    DL_ISO8583_FIELD_DEF* fieldArr;
+    DL_ISO8583_DEF_CONST DL_ISO8583_FIELD_DEF* fieldArr;
     DL_UINT8              fieldItems;
 };
 typedef struct DL_ISO8583_HANDLER_S DL_ISO8583_HANDLER;
@@ -115,12 +126,16 @@ struct DL_ISO8583_MSG_S {
 
     /* fields */
     DL_ISO8583_MSG_FIELD field[1 + kDL_ISO8583_MAX_FIELD_IDX];
+
+    /* First byte of the caller-owned static arena; NULL in dynamic mode.
+       Appended so the offsets of the existing members remain unchanged. */
+    DL_UINT8* sPtrStart;
 };
 typedef struct DL_ISO8583_MSG_S DL_ISO8583_MSG;
 
 /******************************************************************************/
 
-// attempts to allocate memory for a field within the ISO8583 message
+// allocates memory for a currently absent field within an initialized message
 // NB used internally - not for client usage
 // returns: error code
 DL_ERR _DL_ISO8583_MSG_AllocField(DL_UINT16 iField, DL_UINT16 iSize,
@@ -130,7 +145,7 @@ DL_ERR _DL_ISO8583_MSG_AllocField(DL_UINT16 iField, DL_UINT16 iSize,
 
 // sets the handler details in 'oData'
 // returns: none
-void DL_ISO8583_COMMON_SetHandler(DL_ISO8583_FIELD_DEF* iFieldDefArr,
+void DL_ISO8583_COMMON_SetHandler(DL_ISO8583_DEF_CONST DL_ISO8583_FIELD_DEF* iFieldDefArr,
                                   DL_UINT8              iFieldDefItems,
                                   DL_ISO8583_HANDLER*   oData);
 

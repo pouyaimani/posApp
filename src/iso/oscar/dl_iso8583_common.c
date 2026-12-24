@@ -22,56 +22,61 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Steps 1 and 4 - field allocation and reusable storage. */
+
 #include "dl_iso8583_common.h"
 
 /******************************************************************************/
 
 DL_ERR _DL_ISO8583_MSG_AllocField(DL_UINT16 iField, DL_UINT16 iSize,
                                   DL_ISO8583_MSG* ioMsg, DL_UINT8** oPtr) {
-    DL_ERR    err    = kDL_ERR_NONE;
-    DL_UINT8* tmpPtr = NULL;
+    DL_ERR err;
+    DL_UINT8* tmpPtr;
+    void* allocated = NULL;
+    DL_UINT32 allocSize;
+
+    if (oPtr == NULL)
+        return kDL_ERR_OTHER;
 
     *oPtr = NULL;
+    if (ioMsg == NULL || iField > kDL_ISO8583_MAX_FIELD_IDX)
+        return kDL_ERR_OTHER;
 
-    if (ioMsg->sPtrNext) /* static mode */
-    {
-        /* we cannot over-write an existing entry in static mode */
-        if (NULL != ioMsg->field[iField].ptr) /* error */
-        {
+    /* This internal helper allocates only an absent field. The public
+       setter owns the replacement/rollback and erasure policy. */
+    if (ioMsg->field[iField].ptr != NULL)
+        return kDL_ERR_OTHER;
+
+    /* Reserve one extra byte for the field's terminating NUL. */
+    allocSize = (DL_UINT32)iSize + 1u;
+
+    if (ioMsg->sPtrStart != NULL) {
+        size_t remaining;
+
+        remaining = (size_t)(ioMsg->sPtrEnd - ioMsg->sPtrNext);
+        if (allocSize > remaining)
             return kDL_ERR_OTHER;
-        } else /* ok */
-        {
-            /* allocate from static buffer */
-            if ((ioMsg->sPtrNext + iSize + 1) > ioMsg->sPtrEnd) /* error */
-            {
-                return kDL_ERR_OTHER;
-            } else /* ok */
-            {
-                ioMsg->field[iField].len = iSize;
-                tmpPtr                   = ioMsg->sPtrNext;
-                ioMsg->field[iField].ptr = tmpPtr;
-                ioMsg->sPtrNext += iSize + 1;
-            }
-        }
-    } else /* dynamic mode */
-    {
-        err = DL_MEM_malloc(iSize + 1, &tmpPtr);
 
-        if (!err) {
-            DL_MEM_free(ioMsg->field[iField].ptr);
-            ioMsg->field[iField].len = iSize;
-            ioMsg->field[iField].ptr = tmpPtr;
-        }
+        tmpPtr = ioMsg->sPtrNext;
+        ioMsg->sPtrNext += (size_t)allocSize;
+    } else {
+        /* Use a real void* output variable for DL_MEM_malloc. */
+        err = DL_MEM_malloc(allocSize, &allocated);
+        if (err)
+            return err;
+
+        tmpPtr = (DL_UINT8*)allocated;
     }
 
+    ioMsg->field[iField].len = iSize;
+    ioMsg->field[iField].ptr = tmpPtr;
     *oPtr = tmpPtr;
-
-    return err;
+    return kDL_ERR_NONE;
 }
 
 /******************************************************************************/
 
-void DL_ISO8583_COMMON_SetHandler(DL_ISO8583_FIELD_DEF* iFieldDefArr,
+void DL_ISO8583_COMMON_SetHandler(DL_ISO8583_DEF_CONST DL_ISO8583_FIELD_DEF* iFieldDefArr,
                                   DL_UINT8              iFieldDefItems,
                                   DL_ISO8583_HANDLER*   oData) {
     /* init outputs */

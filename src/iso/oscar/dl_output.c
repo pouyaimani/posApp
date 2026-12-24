@@ -26,6 +26,8 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Step 5 - integer width compatibility; output unchanged. */
+
 #include "dl_output.h"
 
 /******************************************************************************/
@@ -40,12 +42,12 @@
 void DL_OUTPUT_Hex(FILE* iOutFile, const char* _iEolStr, const DL_UINT8* iPtr,
                    DL_UINT32 iNumBytes) {
     DL_UINT32 rowIdx, colIdx;
-    char*     tmpEOL = _iEolStr == NULL ? "\n" : _iEolStr;
+    const char* tmpEOL = _iEolStr == NULL ? "\n" : _iEolStr;
+    DL_UINT32 rowCount = iNumBytes / kDL_OUTPUT_HEX_COLS +
+                        (iNumBytes % kDL_OUTPUT_HEX_COLS != 0u);
 
-    for (rowIdx = 0;
-         rowIdx < (iNumBytes + kDL_OUTPUT_HEX_COLS - 1) / kDL_OUTPUT_HEX_COLS;
-         rowIdx++) {
-        fprintf(iOutFile, "%08lxh ", rowIdx * kDL_OUTPUT_HEX_COLS);
+    for (rowIdx = 0; rowIdx < rowCount; rowIdx++) {
+        fprintf(iOutFile, "%08lxh ", (unsigned long)(rowIdx * kDL_OUTPUT_HEX_COLS));
 
         /* output hex characters */
         for (colIdx = 0; colIdx < kDL_OUTPUT_HEX_COLS; colIdx++) {
@@ -54,7 +56,7 @@ void DL_OUTPUT_Hex(FILE* iOutFile, const char* _iEolStr, const DL_UINT8* iPtr,
             if (offset >= iNumBytes)
                 fprintf(iOutFile, "   ");
             else
-                fprintf(iOutFile, "%02x ", (int)(iPtr[offset]));
+                fprintf(iOutFile, "%02x ", (unsigned int)iPtr[offset]);
         } /* end-for (colIdx) */
 
         /* output ascii characters (if printable) */

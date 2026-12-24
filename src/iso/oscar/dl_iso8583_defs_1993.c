@@ -28,10 +28,12 @@
 
 #include "dl_iso8583_defs_1993.h"
 
+/* Modified version: Step 6 - configurable read-only field definitions. */
+
 /******************************************************************************/
 
 #if 0
-static DL_ISO8583_FIELD_DEF _iso8583_1993_fields[] = {
+static DL_ISO8583_DEF_CONST DL_ISO8583_FIELD_DEF _iso8583_1993_fields[] = {
 /*   0 */ {kDL_ISO8583_N  ,  4,kDL_ISO8583_FIXED  }, // Message Type Indicator
 /*   1 */ {kDL_ISO8583_BMP, 16,kDL_ISO8583_CONTVAR}, // Bitmap
 /*   2 */ {kDL_ISO8583_N  , 19,kDL_ISO8583_LLVAR  }, // Primary Account Number
@@ -165,7 +167,7 @@ static DL_ISO8583_FIELD_DEF _iso8583_1993_fields[] = {
 
 #endif
 
-static DL_ISO8583_FIELD_DEF _iso8583_1993_fields[] = {
+static DL_ISO8583_DEF_CONST DL_ISO8583_FIELD_DEF _iso8583_1993_fields[] = {
     /*   0 */ {kDL_ISO8583_N, 4, kDL_ISO8583_FIXED}, // Message Type Indicator
     /*   1 */ {kDL_ISO8583_BMP, 16, kDL_ISO8583_CONTVAR}, // Bitmap
     /*   2 */ {kDL_ISO8583_N, 19, kDL_ISO8583_LLVAR}, // Primary Account Number

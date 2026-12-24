@@ -26,6 +26,8 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Steps 1, 2 and 4 - storage, bounded codec and lifecycle. */
+
 #ifndef __INC_DL_ISO8583
 #define __INC_DL_ISO8583
 
@@ -38,14 +40,25 @@
 
 /******************************************************************************/
 
-// Initialises an ISO8583 message
-// returns: none
+// Initializes a new or previously released message. To use static allocation,
+// supply a dedicated nonoverlapping buffer valid for the message's lifetime.
+// Validate wider capacities against DL_MAX_UINT16 before converting.
+// For another transaction in the same storage mode, call Reset instead.
+// Do not call Init on a live message without releasing it first.
 void DL_ISO8583_MSG_Init(DL_UINT8* _iStaticBuf, DL_UINT16 _iStaticBufSize,
                          DL_ISO8583_MSG* ioMsg);
 
-// Frees a previously initialised ISO8583 message, de-allocating memory as req
-// returns: none
+// Erases/releases all owned field data while preserving the original storage
+// mode and static arena binding. May be called on an initialized empty message.
+void DL_ISO8583_MSG_Reset(DL_ISO8583_MSG* ioMsg);
+
+// Releases field data and detaches the static arena (never frees the caller's
+// buffer). Call Init before using the message again.
 void DL_ISO8583_MSG_Free(DL_ISO8583_MSG* ioMsg);
+
+// Removes a field and erases its owned data. Clearing a missing field succeeds.
+// Dynamic storage is freed; the static tail is reclaimed when possible.
+DL_ERR DL_ISO8583_MSG_ClearField(DL_UINT16 iField, DL_ISO8583_MSG* ioMsg);
 
 /******************************************************************************/
 
@@ -57,8 +70,13 @@ DL_ERR DL_ISO8583_MSG_SetField_Str(DL_UINT16 iField, const DL_UINT8* iDataStr,
 
 // allocates and sets the specified field
 // NB iField range is 0..kDL_ISO8583_MAX_FIELD_IDX
-// NB iDataLen indicates the length of the data (0..n)
+// NB iDataLen is a true 16-bit data length. Validate any wider source
+// length against DL_MAX_UINT16 before converting to DL_UINT16.
 // NB iData can be NULL if iDataLen is 0
+// NB both modes support field replacement. Same/shorter fields and the static
+// tail can be reused in place. Larger non-tail fields may need new storage.
+// On allocation failure the old value is preserved. Source storage may alias
+// existing field data but must contain the full requested readable span.
 // returns: error code
 DL_ERR DL_ISO8583_MSG_SetField_Bin(DL_UINT16 iField, const DL_UINT8* _iData,
                                    DL_UINT16 _iDataLen, DL_ISO8583_MSG* ioMsg);
@@ -72,13 +90,13 @@ int DL_ISO8583_MSG_HaveField(DL_UINT16 iField, const DL_ISO8583_MSG* iMsg);
 /******************************************************************************/
 
 // NB iField range is 0..kDL_ISO8583_MAX_FIELD_IDX
-// outputs: oPtr - static pointer to field data
+// outputs: oPtr - borrowed pointer, valid until the field/message is changed
 // returns: error code
 DL_ERR DL_ISO8583_MSG_GetField_Str(DL_UINT16 iField, const DL_ISO8583_MSG* iMsg,
                                    DL_UINT8** oPtr);
 
 // NB iField range is 0..kDL_ISO8583_MAX_FIELD_IDX
-// outputs: oPtr     - static pointer to field data
+// outputs: oPtr     - borrowed pointer, valid until field/message is changed
 //			oByteLen - byte length of field data
 // returns: error code
 DL_ERR DL_ISO8583_MSG_GetField_Bin(DL_UINT16 iField, const DL_ISO8583_MSG* iMsg,
@@ -86,14 +104,27 @@ DL_ERR DL_ISO8583_MSG_GetField_Bin(DL_UINT16 iField, const DL_ISO8583_MSG* iMsg,
 
 /******************************************************************************/
 
-// NB doesn't check for overwrite of 'oByteArr'!
-// returns: error code
+// Preferred packing API. iByteArrCapacity is the actual writable capacity.
+// Returns an error and sets *oNumBytes to 0 on failure; output may be partial.
+// Input fields and the destination buffer must not overlap.
+DL_ERR DL_ISO8583_MSG_PackBounded(const DL_ISO8583_HANDLER* iHandler,
+                                 const DL_ISO8583_MSG* iMsg,
+                                 DL_UINT8* ioByteArr,
+                                 size_t iByteArrCapacity,
+                                 DL_UINT16* oNumBytes);
+
+// Legacy compatibility only. Cannot check actual output buffer capacity.
+// Migrate all callers to DL_ISO8583_MSG_PackBounded().
 DL_ERR DL_ISO8583_MSG_Pack(const DL_ISO8583_HANDLER* iHandler,
                            const DL_ISO8583_MSG* iMsg, DL_UINT8* ioByteArr,
                            DL_UINT16* oNumBytes);
 
-// NB 'ioMsg' must be initialised (using 'DL_ISO_MSG_Init') before calling
-// returns: error code
+// iByteArrSize is a true 16-bit length. Validate wider lengths before conversion.
+// ioMsg must be initialized and empty; an existing populated message is
+// rejected without modification. Input must contain exactly one complete
+// message and must not overlap message storage.
+// On decode failure partial results are erased/released and the storage mode
+// is retained; the static allocation cursor is rewound to the arena start.
 DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
                              const DL_UINT8* iByteArr, DL_UINT16 iByteArrSize,
                              DL_ISO8583_MSG* ioMsg);

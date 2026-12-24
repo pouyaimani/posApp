@@ -29,6 +29,8 @@
 #ifndef __INC_DL_ISO8583_FIELDS
 #define __INC_DL_ISO8583_FIELDS
 
+/* Modified version: Step 2 - bounded field encoding and decoding. */
+
 #include "dl_base.h"
 #include "dl_err.h"
 #include "dl_mem.h"
@@ -37,13 +39,14 @@
 
 /******************************************************************************/
 
+/* Internal bounded codec interfaces. Not for direct application use. */
 DL_ERR _DL_ISO8583_FIELD_Pack(DL_UINT16 iField, const DL_ISO8583_MSG* iMsg,
-                              const DL_ISO8583_HANDLER* iHandler,
-                              DL_UINT8**                ioPtr);
+                             const DL_ISO8583_HANDLER* iHandler,
+                             DL_UINT8** ioPtr, size_t* ioRemaining);
 
 DL_ERR _DL_ISO8583_FIELD_Unpack(DL_UINT16 iField, DL_ISO8583_MSG* ioMsg,
-                                const DL_ISO8583_HANDLER* iHandler,
-                                DL_UINT8**                ioPtr);
+                               const DL_ISO8583_HANDLER* iHandler,
+                               const DL_UINT8** ioPtr, size_t* ioRemaining);
 
 /******************************************************************************/
 

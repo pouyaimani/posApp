@@ -224,37 +224,57 @@ IsoStatus_t pack(const uint8_t* data, size_t* outlen) {
 
 /* ===== PARSE ===== */
 
-IsoStatus_t parse(const uint8_t* data, size_t len) {
+static IsoStatus_t parse(const uint8_t* data, size_t len) {
     SELF;
-    RETURN_VALUE_IF_NULL(data, ;, ISO_ERR_INPUT);
+
     reset();
-#ifdef USE_DUMP
-    dumpRaw(data, len);
-#endif
-    uint16_t packedSize = data[0] * 256 + data[1];
-    packedSize          = packedSize - 5; // without header
-    DL_UINT8 packBufTemp[2048];
-    memset(packBufTemp, 0x00, sizeof(packBufTemp));
-    memcpy(packBufTemp, data + 7, packedSize);
-    // RETURN_VALUE_IF_NOT(DL_ISO8583_MSG_Unpack(&self->handler,
-    //                           packBufTemp,
-    //                           packedSize,
-    //                           &self->msg), 0, ;, ISO_ERR_PARSE);
-    DL_ISO8583_MSG_Unpack(&self->handler, packBufTemp, packedSize, &self->msg);
 
-    uint8_t* ptr  = NULL;
-    uint16_t flen = 0;
-    if (DL_ISO8583_MSG_GetField_Str(0, &self->msg, &ptr) == 0) {
+    const size_t lengthSize      = 2u;
+    const size_t headerSize      = 5u;
+    const size_t frameHeaderSize = lengthSize + headerSize;
 
-        memcpy(self->mti, ptr, 4);
-        self->mti[4] = '\0';
+    if (!data || len < frameHeaderSize)
+        return ISO_ERR_INPUT;
+
+    size_t declaredSize = ((size_t)data[0] << 8u) | data[1];
+
+    if (declaredSize <= headerSize || declaredSize != len - lengthSize)
+        return ISO_ERR_LENGTH_MISMATCH;
+
+    size_t packedSize = declaredSize - headerSize;
+
+    DL_UINT8 packBufTemp[2048] = {0};
+
+    if (packedSize > sizeof(packBufTemp))
+        return ISO_ERR_BUFFER_TOO_SMALL;
+
+    memcpy(packBufTemp, data + frameHeaderSize, packedSize);
+
+    if (DL_ISO8583_MSG_Unpack(&self->handler, packBufTemp, packedSize,
+                              &self->msg) != 0) {
+        goto parseFailed;
     }
 
-#ifdef USE_DUMP
-    dump(&self->handler, &self->msg);
-#endif
+    uint8_t* ptr = NULL;
+
+    if (DL_ISO8583_MSG_GetField_Str(0, &self->msg, &ptr) != 0 || !ptr ||
+        strlen((const char*)ptr) != 4u) {
+        goto parseFailed;
+    }
+
+    for (size_t i = 0; i < 4u; ++i) {
+        if (ptr[i] < '0' || ptr[i] > '9')
+            goto parseFailed;
+    }
+
+    memcpy(self->mti, ptr, 4u);
+    self->mti[4] = '\0';
 
     return ISO_OK;
+
+parseFailed:
+    reset();
+    return ISO_ERR_PARSE;
 }
 
 OOP_CTOR(Iso8583) {

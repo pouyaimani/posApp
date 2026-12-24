@@ -22,6 +22,8 @@
 /*                                                                            */
 /******************************************************************************/
 
+/* Modified version: Step 1 - allocation and field-storage safety. */
+
 #ifndef __INC_DL_MEM
 #define __INC_DL_MEM
 
@@ -66,8 +68,8 @@
 // returns: error code
 DL_ERR DL_MEM_malloc(DL_UINT32 iNumBytes, void** oPtr);
 
-/* based on calloc - but does not indicate an error if 0 items requested
-   NB also init's the array elements to 0 on success */
+/* Zero items or zero item size: success with *out == NULL.
+   Otherwise initializes the allocated bytes to zero on success. */
 // returns: error code
 DL_ERR DL_MEM_callocWithInit(DL_UINT32 numItems, size_t itemSize, void** out);
 
