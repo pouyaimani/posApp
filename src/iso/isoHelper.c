@@ -1,10 +1,10 @@
 /* Application trace revision (diagnostics only): Request field callbacks and profile-specific conversions. Field policies and
  * SDK calls are retained; this diagnostic revision changes no payment or
  * authentication behavior.
- * Define ISO8583_TRACE_ENABLED=1 for metadata-only control-flow tracing.
+ * Failure diagnostics use the existing ISO8583 logger category.
  */
 #include "isoHelper.h"
-#include "isoTrace.h"
+#include "logger.h"
 #include "isoPrivateData.h"
 #include "isoBuildFormat.h"
 #include "sys/sys.h"
@@ -39,10 +39,10 @@
  */
 static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
                               char* output, size_t outputSize) {
-    ISO_TRACE_ENTER();
     if (!input || !output || inputLen == 0u || outputSize == 0u ||
-        inputLen > SIZE_MAX / 2u)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+        inputLen > SIZE_MAX / 2u) {
+        return false;
+    }
 
     output[0] = '\0';
 
@@ -64,8 +64,9 @@ static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
 
         } else if (nibble == 0x0Du) {
 
-            if (separatorPos != SIZE_MAX)
-                ISO_TRACE_RETURN_BOOL(bool, (false));
+            if (separatorPos != SIZE_MAX) {
+                return false;
+            }
 
             separatorPos = length;
             ch           = '=';
@@ -73,22 +74,24 @@ static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
         } else if (nibble == 0x0Fu) {
 
             /* Padding is valid only in the final low nibble. */
-            if (i != nibbleCount - 1u)
-                ISO_TRACE_RETURN_BOOL(bool, (false));
+            if (i != nibbleCount - 1u) {
+                return false;
+            }
 
             ch           = 'F';
             paddingFound = true;
 
         } else {
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+            return false;
         }
 
         /* LEN_MAX_TRACK2 is the maximum logical Track 2 length.
          * Allow one extra character for the padding nibble.
          */
         if (length >= LEN_MAX_TRACK2 + (paddingFound ? 1u : 0u) ||
-            length + 1u >= outputSize)
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+            length + 1u >= outputSize) {
+            return false;
+        }
 
         output[length++] = ch;
     }
@@ -97,12 +100,13 @@ static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
     size_t logicalLength = length - (paddingFound ? 1u : 0u);
 
     if (separatorPos == SIZE_MAX || separatorPos == 0u || separatorPos > 19u ||
-        logicalLength < separatorPos + 1u + 4u + 3u)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+        logicalLength < separatorPos + 1u + 4u + 3u) {
+        return false;
+    }
 
     output[length] = '\0';
 
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 /*********************************************************************************************
@@ -115,80 +119,86 @@ static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
  * Propagate failure rather than storing a truncated value.
  */
 Error_t setMti(uint16_t mti) {
-    ISO_TRACE_ENTER();
     char mtistr[5];
-    if (!isoFormatFixedDecimal((uint64_t)mti, mtistr, sizeof(mtistr), 4u))
-        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
-    ISO_TRACE_RETURN_STATUS(Error_t, (iso8583()->setMTI((const char*)mtistr) == ISO_OK
-               ? ERR_OK : ERR_NOK));
+    if (!isoFormatFixedDecimal((uint64_t)mti, mtistr, sizeof(mtistr), 4u)) {
+        LOG_ISO("%s: MTI formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
+    return iso8583()->setMTI((const char*)mtistr) == ISO_OK
+        ? ERR_OK : ERR_NOK;
 }
 
 /* Contract: Set DE2 from the transaction-owned bounded PAN array. The wrapper owns its
  * copy; the new trace records only the local setter result.
  */
 static int8_t setBit2(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     if (iso8583()->setStrBounded(ELEMENT_PAN, data->core.pan,
-                                 sizeof(data->core.pan)) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                 sizeof(data->core.pan)) != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 2 - (Pan) | -> %s", data->core.pan);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Format the transaction processing code as a fixed-width decimal string,
  * preserving leading zeros; reject values outside its width.
  */
 static int8_t setBit3(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     DEFINE_STRING(prcode, (LEN_MAX_PRCODE + 1));
     if (!isoFormatFixedDecimal((uint64_t)data->core.processCode,
-                                prcode, sizeof(prcode), LEN_MAX_PRCODE))
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                prcode, sizeof(prcode), LEN_MAX_PRCODE)) {
+        LOG_ISO("%s: processing code formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 3 - (Process Code) | -> %s", prcode);
     if (iso8583()->setStrBounded(ELEMENT_PROCESSING_CODE, prcode, sizeof(prcode))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
+    return ERR_OK;
 }
 
 /* Contract: Format the transaction amount in its configured minor-unit field width. No
  * unit conversion or amount-policy change occurs here.
  */
 static int8_t setBit4(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     DEFINE_STRING(amount, (LEN_MAX_AMOUNT + 1));
     if (!isoFormatFixedDecimal((uint64_t)data->core.amount,
-                                amount, sizeof(amount), LEN_MAX_AMOUNT))
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                amount, sizeof(amount), LEN_MAX_AMOUNT)) {
+        LOG_ISO("%s: amount formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 4 - (Txn Amount) | -> %s", amount);
     if (iso8583()->setStrBounded(ELEMENT_AMOUNT_TRANSACTION, amount, sizeof(amount))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
+    return ERR_OK;
 }
 
 /* Contract: Format the STAN without narrowing its numeric value before conversion.
  * Stored width matches the request-correlation snapshot.
  */
 static int8_t setBit11(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     DEFINE_STRING(stan, (LEN_MAX_STAN + 1));
     if (!isoFormatFixedDecimal((uint64_t)data->core.stan,
-                                stan, sizeof(stan), LEN_MAX_STAN))
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                stan, sizeof(stan), LEN_MAX_STAN)) {
+        LOG_ISO("%s: STAN formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 11 - (Stan) | -> %s", stan);
     if (iso8583()->setStrBounded(ELEMENT_STAN, stan, sizeof(stan))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
+    return ERR_OK;
 }
 /* Contract: Select the existing SDK current-time source or the transaction timestamp.
  * Write only the existing DE12 representation; SDK time contracts remain
  * external.
  */
 static int8_t setBit12(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     DEFINE_STRING(timeStr, 6 + 1);
     if (data->dateTime == 0) {
@@ -204,10 +214,11 @@ static int8_t setBit12(TxnData* data, void* userData) {
         timeToRawStr(itime, timeStr, sizeof(timeStr));
     }
     if (iso8583()->setStrBounded(ELEMENT_TIME_LOCAL_TRANSACTION, timeStr, sizeof(timeStr))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 12 - (Time) | -> %s", timeStr);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Select the existing SDK current-date source or transaction timestamp and
@@ -215,7 +226,6 @@ static int8_t setBit12(TxnData* data, void* userData) {
  * in this setter.
  */
 static int8_t setBit13(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     DEFINE_STRING(dateStr, 4 + 1);
     if (data->dateTime == 0) {
@@ -233,17 +243,17 @@ static int8_t setBit13(TxnData* data, void* userData) {
         memcpy(dateStr, dateTmp + 4, 4);
     }
     if (iso8583()->setStrBounded(ELEMENT_DATE_LOCAL_TRANSACTION, dateStr, sizeof(dateStr))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 13 - (Date) | -> %s", dateStr);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Select the existing host-specific POS entry mode based on the transaction
  * type. Copy the configured literal through the bounded setter.
  */
 static int8_t setBit22(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     char* pem;
     if (data->core.txnType == TXN_KAHROBA_PURCHASE) {
@@ -252,47 +262,49 @@ static int8_t setBit22(TxnData* data, void* userData) {
         pem = "021";
     }
     if (iso8583()->setStrBounded(ELEMENT_POS_ENTRY_MODE, pem, sizeof("070"))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 22 - (Pos Entry Mode) | -> %s", pem);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Set the current profile default card sequence field. This trace-only
  * revision does not revise the host-specific value.
  */
 static int8_t setBit23(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     if (iso8583()->setStrBounded(ELEMENT_CARD_SEQUENCE_NUMBER, "000", sizeof("000"))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 23 - Card Sequence NUmber) | -> %s", "000");
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Use the configured NII and existing decimal field convention. Reject values
  * that cannot fit the requested width.
  */
 static int8_t setBit24(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     DEFINE_STRING(nii, 8);
     if (!isoFormatFixedDecimal((uint64_t)settings()->server.mainServerNii,
-                                nii, sizeof(nii), 4u))
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                nii, sizeof(nii), 4u)) {
+        LOG_ISO("%s: network identifier formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
     if (iso8583()->setStrBounded(ELEMENT_NETWORK_INTL_ID, nii, sizeof(nii))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 24 - (NII) | -> %s", nii);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Select the existing POS condition code for the transaction route. Leave the
  * host-profile constants unchanged.
  */
 static int8_t setBit25(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     char* pcc;
     if (data->core.txnType == TXN_KAHROBA_PURCHASE) {
@@ -301,17 +313,17 @@ static int8_t setBit25(TxnData* data, void* userData) {
         pcc = "14";
     }
     if (iso8583()->setStrBounded(ELEMENT_POS_CONDITION_CODE, pcc, sizeof("00"))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 25 - (PCC) | -> %s", pcc);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Use configured acquiring institution identifier or the existing fallback.
  * The readable source span is selected together with the pointer.
  */
 static int8_t setBit32(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     const char* IIN = settings()->terminal.acquirerIIN;
     size_t iinCapacity = sizeof(settings()->terminal.acquirerIIN);
@@ -320,10 +332,11 @@ static int8_t setBit32(TxnData* data, void* userData) {
         iinCapacity = sizeof("000000000");
     }
     if (iso8583()->setStrBounded(ELEMENT_ACQUIRING_INSTITUTION_ID,
-                                 IIN, iinCapacity) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                 IIN, iinCapacity) != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 32 - (IIN) | -> %s", IIN);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Build the existing transaction-specific track representation in bounded
@@ -331,10 +344,10 @@ static int8_t setBit32(TxnData* data, void* userData) {
  * SDK/card-data behavior.
  */
 static int8_t setBit35(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     if (!data || !userData) {
         LOG_ISO("ISO Bit35: missing transaction/card context");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: missing transaction or field context, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /* NFC / Kahroba */
@@ -344,14 +357,16 @@ static int8_t setBit35(TxnData* data, void* userData) {
 
         if (!session || !session->emvReady) {
             LOG_ISO("ISO Bit35: EMV context unavailable");
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            LOG_ISO("%s: card session unavailable, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
         }
 
         const KahrobaCardData* card = &session->emv.card;
 
         if (card->track2Len == 0u || card->track2Len > sizeof(card->track2)) {
             LOG_ISO("ISO Bit35: invalid EMV Track2 length");
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            LOG_ISO("%s: invalid card-data length, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
         }
 
         char track2[LEN_MAX_TRACK2 + 2u] = {0};
@@ -361,7 +376,8 @@ static int8_t setBit35(TxnData* data, void* userData) {
                                sizeof(track2))) {
 
             LOG_ISO("ISO Bit35: EMV Track2 conversion failed");
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            LOG_ISO("%s: card-data conversion failed, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
         }
 
         IsoStatus_t status = iso8583()->setStrBounded(
@@ -375,7 +391,7 @@ static int8_t setBit35(TxnData* data, void* userData) {
         for (size_t i = 0u; i < sizeof(track2); ++i)
             p[i] = 0;
 
-        ISO_TRACE_RETURN_STATUS(int8_t, (status == ISO_OK ? ERR_OK : ERR_NOK));
+        return status == ISO_OK ? ERR_OK : ERR_NOK;
     }
 
     /* Magnetic card: use data captured during card input. */
@@ -385,7 +401,8 @@ static int8_t setBit35(TxnData* data, void* userData) {
         mag->track2Len > LEN_MAX_TRACK2) {
 
         LOG_ISO("ISO Bit35: invalid magnetic context");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: card-data conversion failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /*
@@ -413,7 +430,7 @@ static int8_t setBit35(TxnData* data, void* userData) {
     for (size_t i = 0u; i < sizeof(track2); ++i)
         p[i] = 0;
 
-    ISO_TRACE_RETURN_STATUS(int8_t, (status == ISO_OK ? ERR_OK : ERR_NOK));
+    return status == ISO_OK ? ERR_OK : ERR_NOK;
 }
 
 /* Contract: Represent the transaction retrieval reference using the existing converter
@@ -421,43 +438,43 @@ static int8_t setBit35(TxnData* data, void* userData) {
  * result.
  */
 static int8_t setBit37(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     DEFINE_STRING(rrn, LEN_MAX_UINT_64);
     LOG_DEBUG("rrn before converting  = %llu", data->core.rrn);
     U64_TO_STRING(&data->core.rrn, rrn);
     if (iso8583()->setStrBounded(ELEMENT_RETRIEVAL_REFERENCE_NUMBER, rrn, sizeof(rrn))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 37 - (RRN) | -> %s", rrn);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Copy the configured terminal identifier through the bounded setter; the
  * correlation snapshot reads the actual built value.
  */
 static int8_t setBit41(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     if (iso8583()->setStrBounded(ELEMENT_TERMINAL_ID, settings()->terminal.terminalId, sizeof(settings()->terminal.terminalId))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 41 - (Terminal ID) | -> %s",
             settings()->terminal.terminalId);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 /* Contract: Copy the configured merchant identifier using the real array capacity. Do
  * not assume a pointer establishes a readable buffer size.
  */
 static int8_t setBit42(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     if (iso8583()->setStrBounded(ELEMENT_CARD_ACCEPTOR_ID, settings()->terminal.merchantId, sizeof(settings()->terminal.merchantId))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("| Bit 42 - (Merchant ID) | -> %s",
             settings()->terminal.merchantId);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Collect existing terminal/version and transaction-specific LTV inputs, check
@@ -465,15 +482,18 @@ static int8_t setBit42(TxnData* data, void* userData) {
  * field.
  */
 static int8_t setBit48(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)userData;
-    if (!data || !sys())
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+    if (!data || !sys()) {
+        LOG_ISO("%s: missing transaction or system, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
 
     DEFINE_STRING(sn, 32);
     OOP_CALL(sys(), getSN, sn, sizeof(sn));
-    if (sn[0] == 0 || memchr(sn, 0, sizeof(sn)) == NULL)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+    if (sn[0] == 0 || memchr(sn, 0, sizeof(sn)) == NULL) {
+        LOG_ISO("%s: device serial unavailable, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
 
     DEFINE_STRING(privateData, 128);
     size_t encodedLen = 0;
@@ -501,27 +521,30 @@ static int8_t setBit48(TxnData* data, void* userData) {
 
     LtvError_t status = isoBuildPrivateData(&request, privateData,
                                             sizeof(privateData), &encodedLen);
-    if (status != LTV_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+    if (status != LTV_OK) {
+        LOG_ISO("%s: private data encoding failed, rc=%d", __func__, (int)status);
+        return ERR_NOK;
+    }
     if (iso8583()->setBin(ELEMENT_ADDITIONAL_DATA_PRIVATE, privateData,
-                          encodedLen) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                          encodedLen) != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("Bit 48 | (Private Data): %s", privateData);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Set the current profile currency code through the bounded setter. No new
  * currency selection or conversion is performed.
  */
 static int8_t setBit49(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     char* currency = "364";
     if (iso8583()->setStrBounded(ELEMENT_CURRENCY_CODE_TRANSACTION, currency, sizeof("364"))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("Bit 49 | (Currency Code): %s", currency);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Preserve the existing SDK-managed transaction-specific PIN-field behavior
@@ -529,7 +552,6 @@ static int8_t setBit49(TxnData* data, void* userData) {
  * PIN data.
  */
 static int8_t setBit52(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     /* NFC / Kahroba */
     if (data->core.txnType == TXN_KAHROBA_PURCHASE) {
@@ -537,11 +559,12 @@ static int8_t setBit52(TxnData* data, void* userData) {
 
         if (!session || !session->emvReady) {
             LOG_ISO("ISO Bit52: EMV context unavailable");
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            LOG_ISO("%s: card session unavailable, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
         }
 
         if (!*session->hostPinRequired) {
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+            return ERR_OK;
         }
     }
 
@@ -549,15 +572,17 @@ static int8_t setBit52(TxnData* data, void* userData) {
     LOG_ISO("ISO Bit52: get pinblock for pan = %s", data->core.pan);
     PedErr_t pederr = OOP_CALL(ped(), getPinBlock, data->core.pan, pinblock,
                                sizeof(pinblock));
-    RETURN_VALUE_IF_NOT(pederr, PED_ERR_OK, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
+    RETURN_VALUE_IF_NOT(pederr, PED_ERR_OK, ;, ERR_NOK);
     if (LEN_MAX_PIN_BLOCK > sizeof(pinblock) ||
         iso8583()->setBin(ELEMENT_PIN_DATA, pinblock, LEN_MAX_PIN_BLOCK)
-            != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            != ISO_OK) {
+        LOG_ISO("%s: field preparation failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
+    }
     DEFINE_STRING(pbh, 24);
     bytesToHex(pinblock, 8, pbh, sizeof(pbh));
     LOG_ISO("Bit 52 | (Pin Block): %s", pbh);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Select the existing profile security-control representation for the
@@ -565,7 +590,6 @@ static int8_t setBit52(TxnData* data, void* userData) {
  * security policy.
  */
 static int8_t setBit53(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     char* sci;
     if (data->core.txnType == TXN_REVERSE) {
@@ -574,10 +598,11 @@ static int8_t setBit53(TxnData* data, void* userData) {
         sci = SecRelControlInfo;
     }
     if (iso8583()->setStr(ELEMENT_SECURITY_CONTROL_INFO, sci)
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("Bit 53 | (Security Control Info): %s", sci);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /**
@@ -596,17 +621,18 @@ static int8_t setBit53(TxnData* data, void* userData) {
  * SDK policy unchanged.
  */
 static int8_t setBit55(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     if (!data || !userData) {
         LOG_ISO("ISO Bit55: invalid arguments");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: missing transaction or EMV context, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     if (data->core.txnType != TXN_KAHROBA_PURCHASE &&
         data->core.txnType != TXN_KAHROBA_BALANCE) {
         LOG_ISO("ISO Bit55: unsupported transaction type=%d",
                 (int)data->core.txnType);
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: unsupported transaction type, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     const KahrobaTxnSession* session = (const KahrobaTxnSession*)userData;
@@ -616,20 +642,23 @@ static int8_t setBit55(TxnData* data, void* userData) {
         session->field55Len > UINT16_MAX) {
 
         LOG_ISO("ISO Bit55: invalid EMV data");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: invalid EMV context, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /* Amount must match the amount used to generate ARQC. */
     if (data->core.amount != session->emv.authorizedAmount) {
         LOG_ISO("ISO Bit55: transaction amount mismatch");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: transaction amount mismatch, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /* An online authorization request requires ARQC. */
     if ((session->emv.acResult.cid & 0xC0u) != 0x80u) {
         LOG_ISO("ISO Bit55: expected ARQC, CID=%02X",
                 (unsigned)session->emv.acResult.cid);
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: invalid EMV result, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /*
@@ -639,22 +668,22 @@ static int8_t setBit55(TxnData* data, void* userData) {
      * payload, with no ASCII-hex conversion.
      */
     if (iso8583()->setBin(ELEMENT_ICC_DATA, session->field55,
-                          session->field55Len) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                          session->field55Len) != ISO_OK) {
+        return ERR_NOK;
+    }
 
     LOG_ISO("ISO Bit55: set successfully, length=%lu",
             (unsigned long)session->field55Len);
 
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Read a required DE48 through the internal borrowed-field decoder, preserving
  * its local error. No temporary copy is allocated.
  */
 static int8_t getBit48(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)userData;
-    ISO_TRACE_RETURN_STATUS(int8_t, (isoDecodeMerchantField(data, false)));
+    return isoDecodeMerchantField(data, false);
 }
 
 /* Contract: Preserve the existing SDK MAC-generation path and result handling. Optional
@@ -662,33 +691,33 @@ static int8_t getBit48(TxnData* data, void* userData) {
  * expose inputs or outputs.
  */
 static int8_t setMac(TxnData* data, uint8_t feild) {
-    ISO_TRACE_ENTER();
     (void)data;
     DEFINE_BYTE_ARRAY(mac, LEN_MAX_ISO_MAC + 1);
     DEFINE_BYTE_ARRAY(macHex, LEN_MAX_ISO_MAC + 1);
-    if (iso8583()->setBin(feild, mac, LEN_MAX_ISO_MAC) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+    if (iso8583()->setBin(feild, mac, LEN_MAX_ISO_MAC) != ISO_OK) {
+        return ERR_NOK;
+    }
     DEFINE_BYTE_ARRAY(tmpBuf, ISO_MAX_BUFFER);
     size_t packedLen;
-    RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, sizeof(tmpBuf), &packedLen), ISO_OK, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
-    RETURN_VALUE_IF_NOT((packedLen < LEN_MAX_ISO_MAC), false, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
+    RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, sizeof(tmpBuf), &packedLen), ISO_OK, ;, ERR_NOK);
+    RETURN_VALUE_IF_NOT((packedLen < LEN_MAX_ISO_MAC), false, ;, ERR_NOK);
     LOG_ISO("ISO Build mac: packed len = %u", packedLen);
     PedErr_t pedErr =
         ped()->getMac(16, tmpBuf, packedLen - LEN_MAX_ISO_MAC, mac);
-    RETURN_VALUE_IF_NOT(pedErr, PED_ERR_OK, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
+    RETURN_VALUE_IF_NOT(pedErr, PED_ERR_OK, ;, ERR_NOK);
     bytesToHex(mac, 4, macHex, sizeof(macHex));
     LOG_ISO("ISO Build mac: mac hex = %s", macHex);
-    if (iso8583()->setBin(feild, macHex, LEN_MAX_ISO_MAC) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    if (iso8583()->setBin(feild, macHex, LEN_MAX_ISO_MAC) != ISO_OK) {
+        return ERR_NOK;
+    }
+    return ERR_OK;
 }
 
 /* Contract: Delegate to the existing MAC-field helper for the configured primary MAC
  * element. No new cryptographic behavior is introduced.
  */
 static int8_t setBit64(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
-    ISO_TRACE_RETURN_STATUS(int8_t, (setMac(data, ELEMENT_MAC)));
+    return setMac(data, ELEMENT_MAC);
 }
 
 // static int8_t setBit90(TxnData* data) {
@@ -745,30 +774,29 @@ static int8_t setBit64(TxnData* data, void* userData) {
  * fixed-width DE90 representation. Reject invalid or oversized values.
  */
 static bool formatBit90Id(const char* source, char out[12]) {
-    ISO_TRACE_ENTER();
     if (!source) {
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+        return false;
     }
 
     size_t length = 0;
 
     while (source[length] != '\0') {
         if (length >= 11 || source[length] < '0' || source[length] > '9') {
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+            return false;
         }
 
         ++length;
     }
 
     if (length == 0) {
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+        return false;
     }
 
     memset(out, '0', 11);
     memcpy(out + 11 - length, source, length);
     out[11] = '\0';
 
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 /*
@@ -788,16 +816,17 @@ static bool formatBit90Id(const char* source, char out[12]) {
  * assembled field.
  */
 static int8_t setBit90(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     if (!data) {
         LOG_ISO("Bit90: original transaction is NULL");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: missing transaction, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     /* Validate before formatting; never truncate original identifiers. */
     if ((uint64_t)data->core.stan > 999999ULL) {
         LOG_ISO("Bit90: original MTI or STAN exceeds field width");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: STAN formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     char mti[5];
@@ -807,7 +836,8 @@ static int8_t setBit90(TxnData* data, void* userData) {
         snprintf(stan, sizeof(stan), "%06lu", (unsigned long)data->core.stan) !=
             6) {
         LOG_ISO("Bit90: MTI or STAN formatting failed");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: original message metadata invalid, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     uint32_t date           = 0;
@@ -823,13 +853,15 @@ static int8_t setBit90(TxnData* data, void* userData) {
     for (size_t i = 0; i < 14; ++i) {
         if (dateTimeText[i] < '0' || dateTimeText[i] > '9') {
             LOG_ISO("Bit90: invalid original date/time format");
-            ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+            LOG_ISO("%s: timestamp format invalid, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
         }
     }
 
     if (dateTimeText[14] != '\0') {
         LOG_ISO("Bit90: original date/time must contain fourteen digits");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: timestamp length invalid, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     char acquiring[12];
@@ -844,12 +876,14 @@ static int8_t setBit90(TxnData* data, void* userData) {
 
     if (!formatBit90Id(acquirerIin, acquiring)) {
         LOG_ISO("Bit90: invalid original field 32");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: acquiring identifier formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     if (!formatBit90Id(forwardingId, forwarding)) {
         LOG_ISO("Bit90: invalid original field 33");
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        LOG_ISO("%s: forwarding identifier formatting failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
 
     char field[43];
@@ -863,34 +897,34 @@ static int8_t setBit90(TxnData* data, void* userData) {
     field[42] = '\0';
 
     if (iso8583()->setStrBounded(ELEMENT_ORIGINAL_DATA_ELEMENTS, field,
-                                 sizeof(field)) != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+                                 sizeof(field)) != ISO_OK) {
+        return ERR_NOK;
+    }
 
     LOG_ISO("Bit 90 | (Original Data Elements): %s", field);
 
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Apply the existing profile-specific DE116 value through a bounded setter. No
  * host constant or transaction behavior is changed.
  */
 static int8_t setBit116(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
     (void)data;
     const char rn[] = "73000d02116";
     if (iso8583()->setStrBounded(ELEMENT_RESERVED_NATIONAL_116, rn, sizeof(rn))
-        != ISO_OK)
-        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
+        != ISO_OK) {
+        return ERR_NOK;
+    }
     LOG_ISO("Bit 116 | (Reserved National): %s", rn);
-    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Contract: Delegate to the existing MAC-field helper for the configured secondary MAC
  * element. Preserve its local error result.
  */
 static int8_t setBit128(TxnData* data, void* userData) {
-    ISO_TRACE_ENTER();
-    ISO_TRACE_RETURN_STATUS(int8_t, (setMac(data, ELEMENT_MAC_2)));
+    return setMac(data, ELEMENT_MAC_2);
 }
 
 const IsoFeildsFunc isoHelper[] = {

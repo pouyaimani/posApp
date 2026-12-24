@@ -1,11 +1,10 @@
 #ifndef ISO_BUILD_FORMAT_H_
 #define ISO_BUILD_FORMAT_H_
 
-/* Application trace revision (diagnostics only): Small bounded decimal formatter used by multiple request setters and MTIs.
- * Define ISO8583_TRACE_ENABLED=1 for metadata-only control-flow tracing.
+/* Small bounded decimal formatter used by multiple request setters and MTIs.
+ * The callers report formatting failures; this utility does not log.
  */
 #include <stdbool.h>
-#include "isoTrace.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -17,12 +16,13 @@
  */
 static inline bool isoFormatFixedDecimal(uint64_t value, char* out,
                                           size_t capacity, size_t width) {
-    ISO_TRACE_ENTER();
-    if (!out || capacity == 0u)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!out || capacity == 0u) {
+        return false;
+    }
     out[0] = 0;
-    if (width == 0u || width >= capacity)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (width == 0u || width >= capacity) {
+        return false;
+    }
 
     out[width] = 0;
     for (size_t i = width; i > 0u; --i) {
@@ -31,9 +31,9 @@ static inline bool isoFormatFixedDecimal(uint64_t value, char* out,
     }
     if (value != 0u) {
         out[0] = 0;
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+        return false;
     }
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 #endif

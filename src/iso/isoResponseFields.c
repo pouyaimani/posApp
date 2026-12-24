@@ -1,9 +1,8 @@
 /* Application trace revision (diagnostics only): Bounded response-field conversions, balance interpretation and merchant-name
  * mapping. Helpers validate complete spans and publish only checked results.
- * Define ISO8583_TRACE_ENABLED=1 for metadata-only control-flow tracing.
+ * Failure diagnostics use the existing ISO8583 logger category.
  */
 #include "isoResponseFields.h"
-#include "isoTrace.h"
 #include "logger.h"
 #include <string.h>
 
@@ -11,21 +10,23 @@
  * destination unchanged on failure.
  */
 bool isoReadDecimal(const char* text, size_t length, uint64_t* out) {
-    ISO_TRACE_ENTER();
-    if (!text || !out || !length)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!text || !out || !length) {
+        return false;
+    }
     uint64_t value = 0;
     for (size_t i = 0; i < length; ++i) {
         char c = text[i];
-        if (c < '0' || c > '9')
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+        if (c < '0' || c > '9') {
+            return false;
+        }
         uint64_t digit = (uint64_t)(c - '0');
-        if (value > (UINT64_MAX - digit) / 10u)
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+        if (value > (UINT64_MAX - digit) / 10u) {
+            return false;
+        }
         value = value * 10u + digit;
     }
     *out = value;
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 /* Contract: Classify one ASCII hexadecimal character for internal text decoding. Its
@@ -33,11 +34,16 @@ bool isoReadDecimal(const char* text, size_t length, uint64_t* out) {
  * location, never the value.
  */
 static int hexValue(char c) {
-    ISO_TRACE_ENTER();
-    if (c >= '0' && c <= '9') ISO_TRACE_RETURN(int, (c - '0'));
-    if (c >= 'A' && c <= 'F') ISO_TRACE_RETURN(int, (c - 'A' + 10));
-    if (c >= 'a' && c <= 'f') ISO_TRACE_RETURN(int, (c - 'a' + 10));
-    ISO_TRACE_RETURN(int, (-1));
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return -1;
 }
 
 /* Contract: Validate an exact even-length hexadecimal text span and destination capacity
@@ -45,21 +51,22 @@ static int hexValue(char c) {
  * on failure.
  */
 bool isoReadHexText(const char* hex, size_t length, char* out, size_t capacity) {
-    ISO_TRACE_ENTER();
-    if (!hex || !out || !capacity || length % 2u || length / 2u >= capacity)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!hex || !out || !capacity || length % 2u || length / 2u >= capacity) {
+        return false;
+    }
     for (size_t i = 0; i < length; i += 2u) {
         int hi = hexValue(hex[i]);
         int lo = hexValue(hex[i + 1u]);
-        if (hi < 0 || lo < 0 || (hi == 0 && lo == 0))
-            ISO_TRACE_RETURN_BOOL(bool, (false));
+        if (hi < 0 || lo < 0 || (hi == 0 && lo == 0)) {
+            return false;
+        }
     }
     /* Write only after the complete span has been validated. */
     for (size_t i = 0; i < length; i += 2u)
         ((unsigned char*)out)[i / 2u] = (unsigned char)(hexValue(hex[i]) * 16 +
                                                       hexValue(hex[i + 1u]));
     out[length / 2u] = '\0';
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 /* Contract: Check one complete additional-amount record in the current confirmed host
@@ -67,17 +74,19 @@ bool isoReadHexText(const char* hex, size_t length, char* out, size_t capacity) 
  * business policy from its sign.
  */
 static bool readBalanceRecord(const char* record, uint64_t* amount) {
-    ISO_TRACE_ENTER();
     uint64_t attributes;
     /* account type (2), amount type (2), currency (3), sign (1), amount (12). */
-    if (!isoReadDecimal(record, 7u, &attributes))
-        ISO_TRACE_RETURN_BOOL(bool, (false));
-    if (record[7] != 'C' && record[7] != 'D')
-        ISO_TRACE_RETURN_BOOL(bool, (false));
-    if (!isoReadDecimal(record + 8u, 12u, amount))
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!isoReadDecimal(record, 7u, &attributes)) {
+        return false;
+    }
+    if (record[7] != 'C' && record[7] != 'D') {
+        return false;
+    }
+    if (!isoReadDecimal(record + 8u, 12u, amount)) {
+        return false;
+    }
     /* Host-confirmed policy: display unsigned magnitude for both C and D. */
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
 
 /* Contract: Read the first two valid DE54 records, or DE4 only when DE54 is absent.
@@ -85,20 +94,25 @@ static bool readBalanceRecord(const char* record, uint64_t* amount) {
  * DE54 never triggers fallback.
  */
 Error_t isoReadBalanceAmounts(Iso8583* iso, IsoBalanceAmounts* out) {
-    ISO_TRACE_ENTER();
-    if (!iso || !out)
-        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
+    if (!iso || !out) {
+        LOG_ISO("%s: missing ISO instance or balance output, rc=%d", __func__, (int)ERR_NULL_PARAMETER);
+        return ERR_NULL_PARAMETER;
+    }
     IsoBalanceAmounts next = {0};
     /* Current OSCAR profile: DE54 LLLVAR up to 120 characters, DE4 N12. */
     char extra[121];
     IsoStatus_t status = iso->getStr(ELEMENT_ADDITIONAL_AMOUNTS, extra, sizeof extra);
     if (status == ISO_OK) {
         size_t length = strlen(extra);
-        if (length < 40u || length % 20u != 0u)
-            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
+        if (length < 40u || length % 20u != 0u) {
+            LOG_ISO("%s: additional amount record length invalid, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
+        }
         if (!readBalanceRecord(extra, &next.available) ||
-            !readBalanceRecord(extra + 20u, &next.ledger))
-            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
+            !readBalanceRecord(extra + 20u, &next.ledger)) {
+            LOG_ISO("%s: additional amount record invalid, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
+        }
         next.fromAdditionalAmounts = true;
         LOG_ISO("decodeBalanceValue::str[%s]", extra);
         LOG_ISO("decodeBalanceValue::str[%s]", extra + 20u);
@@ -106,15 +120,18 @@ Error_t isoReadBalanceAmounts(Iso8583* iso, IsoBalanceAmounts* out) {
         char amount[13];
         if (iso->getStr(ELEMENT_AMOUNT_TRANSACTION, amount, sizeof amount) != ISO_OK ||
             strlen(amount) != 12u ||
-            !isoReadDecimal(amount, 12u, &next.available))
-            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
+            !isoReadDecimal(amount, 12u, &next.available)) {
+            LOG_ISO("%s: transaction amount fallback invalid, rc=%d", __func__, (int)ERR_NOK);
+            return ERR_NOK;
+        }
         /* Legacy DE4 fallback supplies available balance only. */
         next.ledger = 0;
     } else {
-        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
+        LOG_ISO("%s: additional amount field read failed, rc=%d", __func__, (int)ERR_NOK);
+        return ERR_NOK;
     }
     *out = next;
-    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
+    return ERR_OK;
 }
 
 /* Exact column 4 and corresponding strings from the supplied converter.
@@ -142,12 +159,13 @@ static const struct { unsigned char code; char text[5]; } merchantNameMap[] = {
  */
 bool isoConvertMerchantName(const char* source, size_t length,
                             char* out, size_t capacity) {
-    ISO_TRACE_ENTER();
-    if (!out || !capacity)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!out || !capacity) {
+        return false;
+    }
     out[0] = '\0';
-    if (!source)
-        ISO_TRACE_RETURN_BOOL(bool, (false));
+    if (!source) {
+        return false;
+    }
     size_t used = 0;
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)source[i];
@@ -158,7 +176,7 @@ bool isoConvertMerchantName(const char* source, size_t length,
             size_t n = strlen(text);
             if (n >= capacity - used) {
                 out[0] = '\0';
-                ISO_TRACE_RETURN_BOOL(bool, (false));
+                return false;
             }
             memcpy(out + used, text, n);
             used += n;
@@ -166,5 +184,5 @@ bool isoConvertMerchantName(const char* source, size_t length,
         }
     }
     out[used] = '\0';
-    ISO_TRACE_RETURN_BOOL(bool, (true));
+    return true;
 }
