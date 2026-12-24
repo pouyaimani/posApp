@@ -1,6 +1,7 @@
 /* Transaction request construction. Kept separate from the SDK-dependent
    response parsers so the builder lifecycle can be tested independently. */
 #include "isoHandler.h"
+#include "isoRequestContext.h"
 #include "isoHelper.h"
 #include "settings/settings.h"
 #include "logger.h"
@@ -91,6 +92,7 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, const uint8_t* fields,
     Error_t result = ERR_NOK;
     Iso8583* iso;
 
+    isoForgetRequest();
     if (buf)
         buf->len = 0;
     iso = iso8583();
@@ -154,8 +156,12 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, const uint8_t* fields,
     result = isoPack(iso, buf);
     LOG_ISO("ISO Builder: pack result=%d length=%lu", (int)result,
             (unsigned long)buf->len);
-    if (result == ERR_OK)
-        return ERR_OK;
+    if (result == ERR_OK) {
+        result = isoRememberRequest(mti, prcode, iso);
+        if (result == ERR_OK)
+            return ERR_OK;
+        LOG_ISO("ISO Builder: response context capture failed");
+    }
 
 fail:
     /* This includes preflight, field, template and final packing failures.
