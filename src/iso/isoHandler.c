@@ -30,9 +30,12 @@ static int8_t compareMac(int keyIndex, char* data) {
     DEFINE_BYTE_ARRAY(mac, 9);
     DEFINE_BYTE_ARRAY(asciiMac, 9);
     size_t length = sizeof(mac);
-    if (iso8583()->getBin(ELEMENT_MAC_2, mac, &length) == ISO_OK) {
-    } else if (iso8583()->getBin(ELEMENT_MAC, mac, &length) == ISO_OK) {
-    } else {
+    IsoStatus_t status = iso8583()->getBin(ELEMENT_MAC_2, mac, &length);
+    if (status == ISO_ERR_FIELD_NOT_EXIST) {
+        length = sizeof(mac);
+        status = iso8583()->getBin(ELEMENT_MAC, mac, &length);
+    }
+    if (status != ISO_OK || length != LEN_MAX_ISO_MAC) {
         LOG_ISO("mac:::::::::NO MAC !!!!");
         MEM_FREE(packBufTemp);
         return ERR_NOK;
@@ -65,6 +68,9 @@ static Error_t setWorkingKeys() {
     LOG_ISO("Keys length = %d, keys = %s", size, keys);
     DEFINE_BYTE_ARRAY(tmpKey, 16);
     int keyLen = 16;
+    /* Do not consume a partial field as if all components were present. */
+    if (size < 3u * (size_t)keyLen)
+        goto cleanup;
     memcpy(tmpKey, keys, keyLen);
     PedErr_t pinKeyErr = ped()->injectPinKey(tmpKey, keyLen);
     memset(tmpKey, 0x00, sizeof(tmpKey));
@@ -110,15 +116,35 @@ static void decodeBalanceValue(char* str, char* out, size_t len) {
     removeLeadingZeros(balance, out, len);
 }
 
-static Error_t checkIinData() {
-    DEFINE_BYTE_ARRAY(feild, 128);
-    size_t      size = sizeof(feild);
-    IsoStatus_t ret =
-        iso8583()->getBin(ELEMENT_ACQUIRING_INSTITUTION_ID, feild, &size);
-    RETURN_VALUE_IF_NOT(ret, ISO_OK, ;, ERR_NOK);
+static Error_t checkIinData(void) {
+    DEFINE_STRING(feild, 128);
+    IsoStatus_t status = iso8583()->getStr(ELEMENT_ACQUIRING_INSTITUTION_ID,
+                                          feild, sizeof(feild));
+    /* Preserve prior optional-IIN behavior when the field is absent. */
+    if (status == ISO_ERR_FIELD_NOT_EXIST)
+        return ERR_OK;
+    if (status != ISO_OK)
+        return ERR_NOK;
+    size_t len = strlen(feild);
+    if (len >= sizeof(settings()->terminal.acquirerIIN))
+        return ERR_NOK;
     memset(settings()->terminal.acquirerIIN, 0,
            sizeof(settings()->terminal.acquirerIIN));
-    memcpy(settings()->terminal.acquirerIIN, feild, size);
+    memcpy(settings()->terminal.acquirerIIN, feild, len + 1u);
+    return ERR_OK;
+}
+
+/* Merchant description is optional. Only call the decoder for an actual,
+   successfully retrieved value; pass its content length, not capacity. */
+static Error_t readMerchantDesc(TxnData* txn, char* buffer, size_t capacity) {
+    IsoStatus_t status = iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
+                                          buffer, capacity);
+    if (status == ISO_ERR_FIELD_NOT_EXIST)
+        return ERR_OK;
+    if (status != ISO_OK)
+        return ERR_NOK;
+    if (buffer[0] != 0)
+        decodeMerchantDesc(buffer, strlen(buffer), txn);
     return ERR_OK;
 }
 
@@ -182,13 +208,19 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
     char*        feild     = MEM_ALLOC(feildSize);
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, feildSize, txn);
+    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_TERMINAL_ID, feild);
+    if (iso8583()->getStr(ELEMENT_TERMINAL_ID, feild, feildSize) != ISO_OK ||
+        strlen(feild) >= sizeof(settings()->terminal.terminalId)) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     size_t terminalNumSize = sizeof(settings()->terminal.terminalId);
     memset(settings()->terminal.terminalId, 0, terminalNumSize);
-    snprintf(settings()->terminal.terminalId, terminalNumSize - 1, "%s", feild);
+    memcpy(settings()->terminal.terminalId, feild, strlen(feild) + 1u);
     LOG_DEBUG("terminal number = %s", feild);
     MEM_FREE(feild);
     RETURN_VALUE_IF_NOT(setWorkingKeys(), ERR_OK, ;, ERR_NOK);
@@ -211,16 +243,24 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     char*        feild     = MEM_ALLOC(feildSize);
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
-    size_t length;
-    checkIinData();
+    if (checkIinData() != ERR_OK) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_CARD_ACCEPTOR_ID, feild);
+    if (iso8583()->getStr(ELEMENT_CARD_ACCEPTOR_ID, feild, feildSize) != ISO_OK ||
+        strlen(feild) >= sizeof(settings()->terminal.merchantId)) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     RESET_STRING(settings()->terminal.merchantId);
-    strcpy(settings()->terminal.merchantId, feild);
+    memcpy(settings()->terminal.merchantId, feild, strlen(feild) + 1u);
     LOG_ISO("Merchant Id = %s", settings()->terminal.merchantId);
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, feildSize, txn);
+    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     // compareMac(TAK_INDEX, buf);
     MEM_FREE(feild);
     settings()->terminal.isCfgDone = true;
@@ -232,13 +272,18 @@ static Error_t isoParseDefault(TxnData* txn, ByteArray* buf) { return ERR_OK; }
 static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
     if (txn->core.txnType == TXN_KAHROBA_PURCHASE) {
         DEFINE_STRING(feild, 128);
-        if (iso8583()->getStr(ELEMENT_RESERVED_NATIONAL_116, feild) == ISO_OK) {
-            extractKahrobaPan(feild, strlen(feild), txn->core.pan,
-                              sizeof(txn->core.pan));
+        IsoStatus_t status = iso8583()->getStr(
+            ELEMENT_RESERVED_NATIONAL_116, feild, sizeof(feild));
+        if (status == ISO_OK) {
+            if (!extractKahrobaPan(feild, strlen(feild), txn->core.pan,
+                                   sizeof(txn->core.pan)))
+                return ERR_NOK;
             LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
             return ERR_OK;
         }
         LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
+        if (status != ISO_ERR_FIELD_NOT_EXIST)
+            return ERR_NOK;
     }
     return ERR_OK;
 }
@@ -250,32 +295,54 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
     char*        feild     = MEM_ALLOC(feildSize);
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, feildSize, txn);
+    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     memset(feild, 0, feildSize);
     DEFINE_STRING(available, 16);
     DEFINE_STRING(ledger, 16);
-    if (iso8583()->getStr(ELEMENT_ADDITIONAL_AMOUNTS, feild) == ISO_OK) {
+    IsoStatus_t amountStatus =
+        iso8583()->getStr(ELEMENT_ADDITIONAL_AMOUNTS, feild, feildSize);
+    if (amountStatus == ISO_OK) {
+        /* Both decoded entries need their complete source text. */
+        if (strlen(feild) < 40u) {
+            MEM_FREE(feild);
+            return ERR_NOK;
+        }
         decodeBalanceValue(feild, available, sizeof(available));
         decodeBalanceValue(feild + 20, ledger, sizeof(ledger));
         LOG_ISO("Parser: balance txn amount is in Bit 54. available = %s, "
                 "ledger = %s",
                 available, ledger);
-    } else if (iso8583()->getStr(ELEMENT_AMOUNT_TRANSACTION, feild) == ISO_OK) {
+    } else if (amountStatus == ISO_ERR_FIELD_NOT_EXIST &&
+               iso8583()->getStr(ELEMENT_AMOUNT_TRANSACTION, feild,
+                                  feildSize) == ISO_OK) {
         removeLeadingZeros(feild, available, sizeof(available));
         LOG_ISO("Parser: balance txn amount is in Bit 4. available = %s",
                 available);
+    } else {
+        MEM_FREE(feild);
+        return ERR_NOK;
     }
     MEM_FREE(feild);
 
     if (txn->core.txnType == TXN_KAHROBA_BALANCE) {
         DEFINE_STRING(feild, 128);
-        if (iso8583()->getStr(ELEMENT_PAN, feild) == ISO_OK) {
+        IsoStatus_t status = iso8583()->getStr(ELEMENT_PAN, feild,
+                                               sizeof(feild));
+        if (status == ISO_OK) {
+            size_t len = strlen(feild);
+            if (len >= sizeof(txn->core.pan))
+                return ERR_NOK;
             memset(txn->core.pan, 0, sizeof(txn->core.pan));
-            memcpy(txn->core.pan, feild, sizeof(txn->core.pan));
+            memcpy(txn->core.pan, feild, len + 1u);
             LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
+        } else {
+            LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
+            if (status != ISO_ERR_FIELD_NOT_EXIST)
+                return ERR_NOK;
         }
-        LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
     }
 
     str2u64(available, &txn->extention.balance.available);
@@ -290,8 +357,10 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
     char*        feild     = MEM_ALLOC(feildSize);
     RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
     memset(feild, 0, feildSize);
-    iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, feildSize, txn);
+    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
+        MEM_FREE(feild);
+        return ERR_NOK;
+    }
     MEM_FREE(feild);
     return ERR_OK;
 }
@@ -332,14 +401,19 @@ static Error_t checkMac(const char* data, size_t len) {
     ped()->getMac(16, data, len, mac);
     bool   isMacRetrived = false;
     size_t size          = sizeof(isoMac);
-    if (iso8583()->getBin(ELEMENT_MAC_2, isoMac, &size) == ISO_OK) {
+    IsoStatus_t status = iso8583()->getBin(ELEMENT_MAC_2, isoMac, &size);
+    if (status == ISO_OK) {
         isMacRetrived = true;
         LOG_ISO("Parser: mac is availabe in Bit 128.");
-    } else if (iso8583()->getBin(ELEMENT_MAC, isoMac, &size) == ISO_OK) {
-        isMacRetrived = true;
-        LOG_ISO("Parser: mac is availabe in Bit 64.");
+    } else if (status == ISO_ERR_FIELD_NOT_EXIST) {
+        size = sizeof(isoMac);
+        if (iso8583()->getBin(ELEMENT_MAC, isoMac, &size) == ISO_OK) {
+            isMacRetrived = true;
+            LOG_ISO("Parser: mac is availabe in Bit 64.");
+        }
     }
-    RETURN_VALUE_IF_NOT(isMacRetrived, true, ;, ERR_NOK);
+    if (!isMacRetrived || size != LEN_MAX_ISO_MAC)
+        return ERR_NOK;
     int res = memcmp(isoMac, mac, LEN_MAX_ISO_MAC);
     RETURN_VALUE_IF_NOT(res, 0, ;, ERR_NOK);
     return ERR_OK;
@@ -445,7 +519,8 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
         return ERR_NOK;
 
     iso8583()->reset();
-    setMti(mti);
+    if (setMti(mti) != ERR_OK)
+        return ERR_NOK;
 
     for (size_t i = 0u; i < fieldsCnt; ++i) {
         bool found = false;
@@ -459,6 +534,7 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
             if (!isoHelper[j].set) {
                 LOG_ISO("ISO Builder: setter unavailable field=%u",
                         (unsigned)fields[i]);
+                iso8583()->reset();
                 return ERR_NOK;
             }
 
@@ -467,6 +543,8 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
             if (rc != ERR_OK) {
                 LOG_ERROR("ISO Builder: field=%u failed, rc=%d",
                           (unsigned)fields[i], (int)rc);
+                iso8583()->reset();
+                return ERR_NOK;
             }
 
             break;
@@ -474,6 +552,7 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
 
         if (!found) {
             LOG_ISO("ISO Builder: unsupported field=%u", (unsigned)fields[i]);
+            iso8583()->reset();
             return ERR_NOK;
         }
     }
@@ -513,21 +592,25 @@ RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf) {
     // RETURN_VALUE_IF_NOT(res, ERR_OK, ;, ERR_NOK);
 
     DEFINE_STRING(feild, 128);
-    iso8583()->getStr(ELEMENT_RESPONSE_CODE, feild);
-    RespCode_t respCode;
-    STRING_TO_U16(feild, (uint8_t*)&respCode);
+    if (iso8583()->getStr(ELEMENT_RESPONSE_CODE, feild, sizeof(feild)) != ISO_OK ||
+        strlen(feild) != 2u ||
+        feild[0] < '0' || feild[0] > '9' ||
+        feild[1] < '0' || feild[1] > '9')
+        return ERR_NOK;
+    RespCode_t respCode = (RespCode_t)((feild[0] - '0') * 10 +
+                                       (feild[1] - '0'));
     txn->core.respCode = respCode;
     LOG_ISO("Parser: txn responce code = %d", respCode);
     RESET_STRING(feild);
     txn->core.rrn = txn->core.trace = 0;
-    if (iso8583()->getStr(ELEMENT_RETRIEVAL_REFERENCE_NUMBER, feild) ==
+    if (iso8583()->getStr(ELEMENT_RETRIEVAL_REFERENCE_NUMBER, feild, sizeof(feild)) ==
         ISO_OK) {
         if (!STRING_TO_U64(feild, &txn->core.rrn)) {
             LOG_ERROR("Iso Parser: error in converting rrn to llu");
         }
     }
     RESET_STRING(feild);
-    if (iso8583()->getStr(ELEMENT_AUTH_ID_RESPONSE, feild) == ISO_OK) {
+    if (iso8583()->getStr(ELEMENT_AUTH_ID_RESPONSE, feild, sizeof(feild)) == ISO_OK) {
         STRING_TO_U32(feild, &txn->core.trace);
     }
     LOG_ISO("Iso Parser: txn rrn = %llu", txn->core.rrn);

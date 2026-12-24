@@ -213,12 +213,23 @@ OOP_CLASS(Iso8583) {
     OOP_METHOD(IsoStatus_t, setMTI, const char* mti);
     OOP_METHOD(const char*, getMTI);
 
+    /* Data fields only; MTI uses setMTI and the bitmap is generated.
+       For setters, invalid input or allocation failure preserves old data. */
     OOP_METHOD(IsoStatus_t, setBin, uint16_t field, const void* data,
                size_t len);
+    /* Legacy convenience API: data must be a valid NUL-terminated string. */
     OOP_METHOD(IsoStatus_t, setStr, uint16_t field, const void* data);
+    /* Preferred for arrays: capacity is the actual readable source span. */
+    OOP_METHOD(IsoStatus_t, setStrBounded, uint16_t field, const void* data,
+               size_t capacity);
 
+    /* len is writable capacity on input, copied byte count on success,
+       zero on failure. No string terminator is appended. */
     OOP_METHOD(IsoStatus_t, getBin, uint16_t field, void* out, size_t* len);
-    OOP_METHOD(IsoStatus_t, getStr, uint16_t field, void* out);
+    /* Capacity includes the NUL terminator. On error with valid nonzero
+       capacity, out is an empty string. Reject fields containing NUL data.
+       Getter output spans and length metadata must not alias stored fields. */
+    OOP_METHOD(IsoStatus_t, getStr, uint16_t field, void* out, size_t capacity);
 
     /* Pack into a writable buffer of known capacity. On error, *outlen is 0.
        The destination must not overlap stored field data. */
@@ -251,10 +262,11 @@ Iso8583* iso8583();
 
 #define ISO_RESET()                   iso8583()->reset()
 #define ISO_SET_MTI(MTI)              iso8583()->setMTI(MTI)
-#define ISO_GET_MTI(MTI)              iso8583()->getMTI(MTI)
+#define ISO_GET_MTI()                 iso8583()->getMTI()
 #define ISO_SET_STR(FIELD, DATA)      iso8583()->setStr(FIELD, DATA)
 #define ISO_SET_BIN(FIELD, DATA, LEN) iso8583()->setBin(FIELD, DATA, LEN)
-#define ISO_GET_STR(FIELD, DATA)      iso8583()->getStr(FIELD, DATA)
+#define ISO_GET_STR(FIELD, DATA, CAPACITY) iso8583()->getStr(FIELD, DATA, CAPACITY)
+#define ISO_SET_STR_BOUNDED(FIELD, DATA, CAPACITY) iso8583()->setStrBounded(FIELD, DATA, CAPACITY)
 #define ISO_GET_BIN(FIELD, DATA, LEN) iso8583()->getBin(FIELD, DATA, LEN)
 #define ISO_PACK(DATA, CAPACITY, LEN) iso8583()->pack(DATA, CAPACITY, LEN)
 #define ISO_PARSE(DATA, LEN)          iso8583()->parse(DATA, LEN)

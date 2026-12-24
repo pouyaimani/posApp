@@ -223,10 +223,12 @@ void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn) {
         return;
     }
     memset(tags, 0, ltvInfoSize);
-    size_t     itemCount;
+    size_t     itemCount = 0;
     LtvError_t err = unpackLtv(buffer, size, tags, 15, &itemCount);
-    if (err != LTV_OK) {
+    if (err != LTV_OK || itemCount > 15u) {
         LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", err);
+        MEM_FREE(tags);
+        return;
     }
 
     for (int i = 0; i < itemCount; i++) {
@@ -276,17 +278,21 @@ void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn) {
  ********************************************************************************************/
 
 Error_t setMti(uint16_t mti) {
+    if (mti > 9999u)
+        return ERR_NOK;
     DEFINE_STRING(mtistr, (LEN_MAX_MTI + 1));
     prependZerosInt(mti, LEN_MAX_MTI, mtistr, sizeof(mtistr));
     mtistr[LEN_MAX_MTI] = 0;
-    iso8583()->setMTI((const DL_UINT8*)mtistr);
-    return ERR_OK;
+    return iso8583()->setMTI((const char*)mtistr) == ISO_OK
+               ? ERR_OK : ERR_NOK;
 }
 
 static int8_t setBit2(TxnData* data, void* userData) {
     (void)data;
+    if (iso8583()->setStrBounded(ELEMENT_PAN, data->core.pan,
+                                 sizeof(data->core.pan)) != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 2 - (Pan) | -> %s", data->core.pan);
-    iso8583()->setStr(ELEMENT_PAN, data->core.pan);
     return ERR_OK;
 }
 
@@ -294,9 +300,11 @@ static int8_t setBit3(TxnData* data, void* userData) {
     uint32_t code = data->core.processCode;
     DEFINE_STRING(prcode, (LEN_MAX_PRCODE + 1));
     prependZerosInt(code, LEN_MAX_PRCODE, prcode, sizeof(prcode));
-    prcode[LEN_MAX_STAN] = 0;
+    prcode[LEN_MAX_PRCODE] = 0;
     LOG_ISO("| Bit 3 - (Process Code) | -> %s", prcode);
-    iso8583()->setStr(ELEMENT_PROCESSING_CODE, (const DL_UINT8*)prcode);
+    if (iso8583()->setStrBounded(ELEMENT_PROCESSING_CODE, prcode, sizeof(prcode))
+        != ISO_OK)
+        return ERR_NOK;
     return ERR_OK;
 }
 
@@ -304,7 +312,9 @@ static int8_t setBit4(TxnData* data, void* userData) {
     DEFINE_STRING(amount, (LEN_MAX_AMOUNT + 1));
     prependZerosInt(data->core.amount, LEN_MAX_AMOUNT, amount, sizeof(amount));
     LOG_ISO("| Bit 4 - (Txn Amount) | -> %s", amount);
-    iso8583()->setStr(ELEMENT_AMOUNT_TRANSACTION, (const DL_UINT8*)amount);
+    if (iso8583()->setStrBounded(ELEMENT_AMOUNT_TRANSACTION, amount, sizeof(amount))
+        != ISO_OK)
+        return ERR_NOK;
     return ERR_OK;
 }
 
@@ -315,7 +325,9 @@ static int8_t setBit11(TxnData* data, void* userData) {
     prependZerosInt(istan, LEN_MAX_STAN, stan, sizeof(stan));
     stan[LEN_MAX_STAN] = 0;
     LOG_ISO("| Bit 11 - (Stan) | -> %s", stan);
-    iso8583()->setStr(ELEMENT_STAN, (const DL_UINT8*)stan);
+    if (iso8583()->setStrBounded(ELEMENT_STAN, stan, sizeof(stan))
+        != ISO_OK)
+        return ERR_NOK;
     return ERR_OK;
 }
 static int8_t setBit12(TxnData* data, void* userData) {
@@ -333,7 +345,9 @@ static int8_t setBit12(TxnData* data, void* userData) {
         unpackDateTime(&dt, &idate, &itime);
         timeToRawStr(itime, timeStr, sizeof(timeStr));
     }
-    iso8583()->setStr(ELEMENT_TIME_LOCAL_TRANSACTION, (const DL_UINT8*)timeStr);
+    if (iso8583()->setStrBounded(ELEMENT_TIME_LOCAL_TRANSACTION, timeStr, sizeof(timeStr))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 12 - (Time) | -> %s", timeStr);
     return ERR_OK;
 }
@@ -355,7 +369,9 @@ static int8_t setBit13(TxnData* data, void* userData) {
         dateToRawStr(idate, dateTmp, sizeof(dateTmp));
         memcpy(dateStr, dateTmp + 4, 4);
     }
-    iso8583()->setStr(ELEMENT_DATE_LOCAL_TRANSACTION, (const DL_UINT8*)dateStr);
+    if (iso8583()->setStrBounded(ELEMENT_DATE_LOCAL_TRANSACTION, dateStr, sizeof(dateStr))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 13 - (Date) | -> %s", dateStr);
     return ERR_OK;
 }
@@ -368,14 +384,18 @@ static int8_t setBit22(TxnData* data, void* userData) {
     } else {
         pem = "021";
     }
-    iso8583()->setStr(ELEMENT_POS_ENTRY_MODE, pem);
+    if (iso8583()->setStrBounded(ELEMENT_POS_ENTRY_MODE, pem, sizeof("070"))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 22 - (Pos Entry Mode) | -> %s", pem);
     return ERR_OK;
 }
 
 static int8_t setBit23(TxnData* data, void* userData) {
     (void)data;
-    iso8583()->setStr(ELEMENT_CARD_SEQUENCE_NUMBER, "000");
+    if (iso8583()->setStrBounded(ELEMENT_CARD_SEQUENCE_NUMBER, "000", sizeof("000"))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 23 - Card Sequence NUmber) | -> %s", "000");
     return ERR_OK;
 }
@@ -384,7 +404,9 @@ static int8_t setBit24(TxnData* data, void* userData) {
     (void)data;
     DEFINE_STRING(nii, 8);
     prependZerosInt(settings()->server.mainServerNii, 4, nii, sizeof(nii));
-    iso8583()->setStr(ELEMENT_NETWORK_INTL_ID, (const DL_UINT8*)nii);
+    if (iso8583()->setStrBounded(ELEMENT_NETWORK_INTL_ID, nii, sizeof(nii))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 24 - (NII) | -> %s", nii);
     return ERR_OK;
 }
@@ -397,17 +419,24 @@ static int8_t setBit25(TxnData* data, void* userData) {
     } else {
         pcc = "14";
     }
-    iso8583()->setStr(ELEMENT_POS_CONDITION_CODE, pcc);
+    if (iso8583()->setStrBounded(ELEMENT_POS_CONDITION_CODE, pcc, sizeof("00"))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 25 - (PCC) | -> %s", pcc);
     return ERR_OK;
 }
 
 static int8_t setBit32(TxnData* data, void* userData) {
     (void)data;
-    char* IIN = strlen(settings()->terminal.acquirerIIN) != 0
-                    ? settings()->terminal.acquirerIIN
-                    : "000000000";
-    iso8583()->setStr(ELEMENT_ACQUIRING_INSTITUTION_ID, (const DL_UINT8*)IIN);
+    const char* IIN = settings()->terminal.acquirerIIN;
+    size_t iinCapacity = sizeof(settings()->terminal.acquirerIIN);
+    if (IIN[0] == 0) {
+        IIN = "000000000";
+        iinCapacity = sizeof("000000000");
+    }
+    if (iso8583()->setStrBounded(ELEMENT_ACQUIRING_INSTITUTION_ID,
+                                 IIN, iinCapacity) != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 32 - (IIN) | -> %s", IIN);
     return ERR_OK;
 }
@@ -445,7 +474,8 @@ static int8_t setBit35(TxnData* data, void* userData) {
             return ERR_NOK;
         }
 
-        iso8583()->setStr(ELEMENT_TRACK2, (const DL_UINT8*)track2);
+        IsoStatus_t status = iso8583()->setStrBounded(
+            ELEMENT_TRACK2, track2, sizeof(track2));
 
         LOG_ISO("| Bit 35 - (Track2:NFC) | -> %s", track2);
 
@@ -455,7 +485,7 @@ static int8_t setBit35(TxnData* data, void* userData) {
         for (size_t i = 0u; i < sizeof(track2); ++i)
             p[i] = 0;
 
-        return ERR_OK;
+        return status == ISO_OK ? ERR_OK : ERR_NOK;
     }
 
     /* Magnetic card: use data captured during card input. */
@@ -483,7 +513,8 @@ static int8_t setBit35(TxnData* data, void* userData) {
     track2[LEN_MAX_TRACK2]      = 'F';
     track2[LEN_MAX_TRACK2 + 1u] = '\0';
 
-    iso8583()->setStr(ELEMENT_TRACK2, track2);
+    IsoStatus_t status = iso8583()->setStrBounded(
+        ELEMENT_TRACK2, track2, sizeof(track2));
 
     LOG_ISO("ISO Bit35: magnetic Track2 set, source length=%lu",
             (unsigned long)mag->track2Len);
@@ -492,7 +523,7 @@ static int8_t setBit35(TxnData* data, void* userData) {
     for (size_t i = 0u; i < sizeof(track2); ++i)
         p[i] = 0;
 
-    return ERR_OK;
+    return status == ISO_OK ? ERR_OK : ERR_NOK;
 }
 
 static int8_t setBit37(TxnData* data, void* userData) {
@@ -500,22 +531,27 @@ static int8_t setBit37(TxnData* data, void* userData) {
     DEFINE_STRING(rrn, LEN_MAX_UINT_64);
     LOG_DEBUG("rrn before converting  = %llu", data->core.rrn);
     U64_TO_STRING(&data->core.rrn, rrn);
-    iso8583()->setStr(ELEMENT_RETRIEVAL_REFERENCE_NUMBER, rrn);
+    if (iso8583()->setStrBounded(ELEMENT_RETRIEVAL_REFERENCE_NUMBER, rrn, sizeof(rrn))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 37 - (RRN) | -> %s", rrn);
     return ERR_OK;
 }
 
 static int8_t setBit41(TxnData* data, void* userData) {
     (void)data;
-    iso8583()->setStr(ELEMENT_TERMINAL_ID, settings()->terminal.terminalId);
+    if (iso8583()->setStrBounded(ELEMENT_TERMINAL_ID, settings()->terminal.terminalId, sizeof(settings()->terminal.terminalId))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 41 - (Terminal ID) | -> %s",
             settings()->terminal.terminalId);
     return ERR_OK;
 }
 static int8_t setBit42(TxnData* data, void* userData) {
     (void)data;
-    iso8583()->setStr(ELEMENT_CARD_ACCEPTOR_ID,
-                      settings()->terminal.merchantId);
+    if (iso8583()->setStrBounded(ELEMENT_CARD_ACCEPTOR_ID, settings()->terminal.merchantId, sizeof(settings()->terminal.merchantId))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("| Bit 42 - (Merchant ID) | -> %s",
             settings()->terminal.merchantId);
     return ERR_OK;
@@ -573,8 +609,9 @@ static int8_t setBit48(TxnData* data, void* userData) {
         setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData,
                      sizeof(privateData), &encodedLen);
     }
-    iso8583()->setStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
-                      (const DL_UINT8*)privateData);
+    if (iso8583()->setStrBounded(ELEMENT_ADDITIONAL_DATA_PRIVATE, privateData, sizeof(privateData))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("Bit 48 | (Private Data): %s", privateData);
     return ERR_OK;
 }
@@ -582,8 +619,9 @@ static int8_t setBit48(TxnData* data, void* userData) {
 static int8_t setBit49(TxnData* data, void* userData) {
     (void)data;
     char* currency = "364";
-    iso8583()->setStr(ELEMENT_CURRENCY_CODE_TRANSACTION,
-                      (const DL_UINT8*)currency);
+    if (iso8583()->setStrBounded(ELEMENT_CURRENCY_CODE_TRANSACTION, currency, sizeof("364"))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("Bit 49 | (Currency Code): %s", currency);
     return ERR_OK;
 }
@@ -609,7 +647,10 @@ static int8_t setBit52(TxnData* data, void* userData) {
     PedErr_t pederr = OOP_CALL(ped(), getPinBlock, data->core.pan, pinblock,
                                sizeof(pinblock));
     RETURN_VALUE_IF_NOT(pederr, PED_ERR_OK, ;, ERR_NOK);
-    iso8583()->setBin(ELEMENT_PIN_DATA, pinblock, LEN_MAX_PIN_BLOCK);
+    if (LEN_MAX_PIN_BLOCK > sizeof(pinblock) ||
+        iso8583()->setBin(ELEMENT_PIN_DATA, pinblock, LEN_MAX_PIN_BLOCK)
+            != ISO_OK)
+        return ERR_NOK;
     DEFINE_STRING(pbh, 24);
     bytesToHex(pinblock, 8, pbh, sizeof(pbh));
     LOG_ISO("Bit 52 | (Pin Block): %s", pbh);
@@ -624,7 +665,9 @@ static int8_t setBit53(TxnData* data, void* userData) {
     } else {
         sci = SecRelControlInfo;
     }
-    iso8583()->setStr(ELEMENT_SECURITY_CONTROL_INFO, (const DL_UINT8*)sci);
+    if (iso8583()->setStr(ELEMENT_SECURITY_CONTROL_INFO, sci)
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("Bit 53 | (Security Control Info): %s", sci);
     return ERR_OK;
 }
@@ -682,8 +725,9 @@ static int8_t setBit55(TxnData* data, void* userData) {
      * iso8583()->setBin() must accept the complete binary
      * payload, with no ASCII-hex conversion.
      */
-    iso8583()->setBin(ELEMENT_ICC_DATA, (const DL_UINT8*)session->field55,
-                      (uint16_t)session->field55Len);
+    if (iso8583()->setBin(ELEMENT_ICC_DATA, session->field55,
+                          session->field55Len) != ISO_OK)
+        return ERR_NOK;
 
     LOG_ISO("ISO Bit55: set successfully, length=%lu",
             (unsigned long)session->field55Len);
@@ -693,18 +737,23 @@ static int8_t setBit55(TxnData* data, void* userData) {
 
 static int8_t getBit48(TxnData* data, void* userData) {
     const size_t feildSize = 1028;
-    uint8_t*     feild     = MEM_ALLOC(feildSize);
-    iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE, feild);
-    decodeMerchantDesc(feild, feildSize, data);
+    char*        feild     = MEM_ALLOC(feildSize);
+    if (!feild)
+        return ERR_NOK;
+    IsoStatus_t status = iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
+                                          feild, feildSize);
+    if (status == ISO_OK && feild[0] != 0)
+        decodeMerchantDesc(feild, strlen(feild), data);
     MEM_FREE(feild);
-    return ERR_OK;
+    return status == ISO_OK ? ERR_OK : ERR_NOK;
 }
 
 static int8_t setMac(TxnData* data, uint8_t feild) {
     (void)data;
     DEFINE_BYTE_ARRAY(mac, LEN_MAX_ISO_MAC + 1);
     DEFINE_BYTE_ARRAY(macHex, LEN_MAX_ISO_MAC + 1);
-    iso8583()->setBin(feild, (const DL_UINT8*)mac, LEN_MAX_ISO_MAC);
+    if (iso8583()->setBin(feild, mac, LEN_MAX_ISO_MAC) != ISO_OK)
+        return ERR_NOK;
     DEFINE_BYTE_ARRAY(tmpBuf, ISO_MAX_BUFFER);
     size_t packedLen;
     RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, sizeof(tmpBuf), &packedLen), ISO_OK, ;
@@ -716,7 +765,8 @@ static int8_t setMac(TxnData* data, uint8_t feild) {
     RETURN_VALUE_IF_NOT(pedErr, PED_ERR_OK, ;, ERR_NOK);
     bytesToHex(mac, 4, macHex, sizeof(macHex));
     LOG_ISO("ISO Build mac: mac hex = %s", macHex);
-    iso8583()->setBin(feild, (const DL_UINT8*)macHex, LEN_MAX_ISO_MAC);
+    if (iso8583()->setBin(feild, macHex, LEN_MAX_ISO_MAC) != ISO_OK)
+        return ERR_NOK;
     return ERR_OK;
 }
 
@@ -886,11 +936,9 @@ static int8_t setBit90(TxnData* data, void* userData) {
 
     field[42] = '\0';
 
-    /*
-     * Uses your existing setter API.
-     * If setStr() returns a status, check and propagate its failure.
-     */
-    iso8583()->setStr(ELEMENT_ORIGINAL_DATA_ELEMENTS, (const DL_UINT8*)field);
+    if (iso8583()->setStrBounded(ELEMENT_ORIGINAL_DATA_ELEMENTS, field,
+                                 sizeof(field)) != ISO_OK)
+        return ERR_NOK;
 
     LOG_ISO("Bit 90 | (Original Data Elements): %s", field);
 
@@ -899,8 +947,10 @@ static int8_t setBit90(TxnData* data, void* userData) {
 
 static int8_t setBit116(TxnData* data, void* userData) {
     (void)data;
-    char* rn = "73000d02116";
-    iso8583()->setStr(ELEMENT_RESERVED_NATIONAL_116, (const DL_UINT8*)rn);
+    const char rn[] = "73000d02116";
+    if (iso8583()->setStrBounded(ELEMENT_RESERVED_NATIONAL_116, rn, sizeof(rn))
+        != ISO_OK)
+        return ERR_NOK;
     LOG_ISO("Bit 116 | (Reserved National): %s", rn);
     return ERR_OK;
 }

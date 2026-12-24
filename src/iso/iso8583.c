@@ -65,74 +65,148 @@ static const char* getMTI(void) { return __iso8583->mti; }
 
 /* ===== Fields ===== */
 
-IsoStatus_t setStr(uint16_t field, const void* data) {
-    RETURN_VALUE_IF_NULL(data, ;, ISO_ERR_INPUT);
-    SELF;
-    if (field == 0 || field > ISO_MAX_FIELDS)
-        return ISO_ERR_INVALID_FIELD;
+/* Use the active profile to reject nonexistent and structural fields. */
+static const DL_ISO8583_FIELD_DEF* dataFieldDef(const Iso8583* self,
+                                                uint16_t field) {
+    if (field < 2u || field > ISO_MAX_FIELDS ||
+        !self->handler.fieldArr || field >= self->handler.fieldItems)
+        return NULL;
+    const DL_ISO8583_FIELD_DEF* def =
+        DL_ISO8583_GetFieldDef(field, &self->handler);
+    if (def->fieldType > kDL_ISO8583_Z)
+        return NULL;
+    return def;
+}
 
-    if (DL_ISO8583_MSG_SetField_Str(field, (const uint8_t*)data, &self->msg) !=
-        0)
-        return ISO_ERR_PACK;
-
-    return ISO_OK;
+/* Source lengths are stored in the library's existing logical units.
+   Keep the supplied profile's outbound extra pad nibble for field 35.
+   Prefix/parity and character validation remain the codec's responsibility. */
+static size_t fieldSourceLimit(uint16_t field,
+                               const DL_ISO8583_FIELD_DEF* def) {
+    size_t maxLen = def->len;
+    if (field == ELEMENT_TRACK2 && def->varLen == kDL_ISO8583_LLVAR &&
+        (def->fieldType == kDL_ISO8583_N || def->fieldType == kDL_ISO8583_XN) &&
+        maxLen < DL_MAX_UINT16)
+        ++maxLen;
+    return maxLen;
 }
 
 IsoStatus_t setBin(uint16_t field, const void* data, size_t len) {
-    RETURN_VALUE_IF_NULL(data, ;, ISO_ERR_INPUT);
     SELF;
-    if (field == 0 || field > ISO_MAX_FIELDS)
+    if (!data)
+        return ISO_ERR_INPUT;
+    const DL_ISO8583_FIELD_DEF* def = dataFieldDef(self, field);
+    if (!def)
         return ISO_ERR_INVALID_FIELD;
-
-    if (len > DL_MAX_UINT16)
+    if (len > DL_MAX_UINT16 || len > fieldSourceLimit(field, def))
         return ISO_ERR_FEILD_TOO_LONG;
-    if (DL_ISO8583_MSG_SetField_Bin(field, (const uint8_t*)data,
-                                    (DL_UINT16)len, &self->msg) != 0)
-        return ISO_ERR_PACK;
 
+    if (DL_ISO8583_MSG_SetField_Bin(field, (const uint8_t*)data,
+                                    (DL_UINT16)len, &self->msg) != kDL_ERR_NONE)
+        return ISO_ERR_PACK;
     return ISO_OK;
 }
 
-IsoStatus_t getStr(uint16_t field, void* out) {
-    RETURN_VALUE_IF_NULL(out, ;, ISO_ERR_INPUT);
+IsoStatus_t setStr(uint16_t field, const void* data) {
     SELF;
+    const uint8_t* text = data;
+    if (!text)
+        return ISO_ERR_INPUT;
+    const DL_ISO8583_FIELD_DEF* def = dataFieldDef(self, field);
+    if (!def)
+        return ISO_ERR_INVALID_FIELD;
 
-    int res = DL_ISO8583_MSG_HaveField(field, &self->msg);
-    RETURN_VALUE_IF_NOT((res == 1), true, ;, ISO_ERR_FIELD_NOT_EXIST);
+    /* Legacy valid C-string callers need not scan past the field limit. */
+    size_t limit = fieldSourceLimit(field, def);
+    size_t len = 0;
+    while (len < limit && text[len] != 0)
+        ++len;
+    if (text[len] != 0)
+        return ISO_ERR_FEILD_TOO_LONG;
+    return setBin(field, data, len);
+}
 
-    uint8_t* ptr  = NULL;
-    uint16_t flen = 0;
+static IsoStatus_t setStrBounded(uint16_t field, const void* data,
+                                 size_t capacity) {
+    SELF;
+    const uint8_t* text = data;
+    if (!text || capacity == 0u)
+        return ISO_ERR_INPUT;
+    const DL_ISO8583_FIELD_DEF* def = dataFieldDef(self, field);
+    if (!def)
+        return ISO_ERR_INVALID_FIELD;
 
-    int rc;
+    const size_t limit = fieldSourceLimit(field, def);
+    for (size_t i = 0; i < capacity; ++i) {
+        if (text[i] == 0)
+            return setBin(field, data, i);
+        if (i == limit)
+            return ISO_ERR_FEILD_TOO_LONG;
+    }
+    /* A NUL terminator must be present in the caller's readable span. */
+    return ISO_ERR_INVALID_FORMAT;
+}
 
-    rc   = DL_ISO8583_MSG_GetField_Str(field, &self->msg, &ptr);
-    flen = strlen((char*)ptr);
+static IsoStatus_t fieldData(const Iso8583* self, uint16_t field,
+                             DL_UINT8** ptr, DL_UINT16* flen) {
+    if (!dataFieldDef(self, field))
+        return ISO_ERR_INVALID_FIELD;
+    if (DL_ISO8583_MSG_GetField_Bin(field, &self->msg, ptr, flen)
+            != kDL_ERR_NONE)
+        return ISO_ERR_FIELD_NOT_EXIST;
+    return ISO_OK;
+}
 
-    RETURN_VALUE_IF_NOT(rc, 0, ;, ISO_ERR_INVALID_FIELD);
+IsoStatus_t getStr(uint16_t field, void* out, size_t capacity) {
+    SELF;
+    DL_UINT8* ptr = NULL;
+    DL_UINT16 flen = 0;
+    IsoStatus_t status;
+    if (!out)
+        return ISO_ERR_INPUT;
+    if (capacity == 0u)
+        return ISO_ERR_BUFFER_TOO_SMALL;
 
-    memcpy(out, ptr, flen);
+    ((uint8_t*)out)[0] = 0;
+    status = fieldData(self, field, &ptr, &flen);
+    if (status != ISO_OK)
+        return status;
+    /* Check space including NUL, without adding one to an unchecked length. */
+    if ((size_t)flen >= capacity)
+        return ISO_ERR_BUFFER_TOO_SMALL;
+    if (memchr(ptr, 0, flen) != NULL)
+        return ISO_ERR_INVALID_FORMAT;
+
+    if (flen != 0u)
+        memcpy(out, ptr, flen);
+    ((uint8_t*)out)[flen] = 0;
     return ISO_OK;
 }
 
 IsoStatus_t getBin(uint16_t field, void* out, size_t* len) {
-    RETURN_VALUE_IF_NULL(out, ;, ISO_ERR_INPUT);
-    RETURN_VALUE_IF_NULL(len, ;, ISO_ERR_INPUT);
     SELF;
-    uint8_t* ptr  = NULL;
-    uint16_t flen = 0;
-    int      rc;
+    DL_UINT8* ptr = NULL;
+    DL_UINT16 flen = 0;
+    IsoStatus_t status;
+    if (!len)
+        return ISO_ERR_INPUT;
+    size_t capacity = *len;
+    *len = 0;
+    if (!out)
+        return ISO_ERR_INPUT;
 
-    rc = DL_ISO8583_MSG_GetField_Bin(field, &self->msg, &ptr, &flen);
+    status = fieldData(self, field, &ptr, &flen);
+    if (status != ISO_OK)
+        return status;
+    if ((size_t)flen > capacity) {
+        LOG_ERROR("expcted length = %lu, provided length = %lu",
+                  (unsigned long)flen, (unsigned long)capacity);
+        return ISO_ERR_BUFFER_TOO_SMALL;
+    }
 
-    RETURN_VALUE_IF_NOT(rc, 0, ;, ISO_ERR_INVALID_FIELD);
-    RETURN_VALUE_IF_NOT(
-        (*len > flen), true,
-        LOG_ERROR("expcted length = %u, provided length = %u", flen, *len),
-        ISO_ERR_BUFFER_TOO_SMALL);
-
-    memcpy(out, ptr, flen);
+    if (flen != 0u)
+        memcpy(out, ptr, flen);
     *len = flen;
-
     return ISO_OK;
 }
 
@@ -353,6 +427,7 @@ OOP_CTOR(Iso8583) {
     self->getMTI    = getMTI;
     self->setBin    = setBin;
     self->setStr    = setStr;
+    self->setStrBounded = setStrBounded;
     self->getBin    = getBin;
     self->getStr    = getStr;
     self->pack      = pack;
