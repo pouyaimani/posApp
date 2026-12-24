@@ -308,7 +308,7 @@ static Error_t isoPack(ByteArray* buf) {
     memset(tmpBuf, 0, ISO_MAX_BUFFER);
 
     size_t packedLen;
-    if (iso8583()->pack(tmpBuf, &packedLen) != ISO_OK) {
+    if (iso8583()->pack(tmpBuf, ISO_MAX_BUFFER, &packedLen) != ISO_OK) {
         MEM_FREE(tmpBuf);
         return ERR_NOK;
     }

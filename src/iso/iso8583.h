@@ -215,7 +215,12 @@ OOP_CLASS(Iso8583) {
     OOP_METHOD(IsoStatus_t, getBin, uint16_t field, void* out, size_t* len);
     OOP_METHOD(IsoStatus_t, getStr, uint16_t field, void* out);
 
-    OOP_METHOD(IsoStatus_t, pack, const uint8_t* data, size_t* outlen);
+    /* Pack into a writable buffer of known capacity. On error, *outlen is 0.
+       The destination must not overlap stored field data. */
+    OOP_METHOD(IsoStatus_t, pack, uint8_t* data, size_t capacity, size_t* outlen);
+    /* Parse exactly one complete length-prefixed TPDU frame. Reset message
+       state on every attempt; leave it empty on error. Input must not
+       overlap the object or any of its owned field data. */
     OOP_METHOD(IsoStatus_t, parse, const uint8_t* data, size_t len);
     OOP_METHOD(IsoStatus_t, addHeader, uint8_t* buffer,
                const uint8_t* packedData, size_t* packedLen,
@@ -237,7 +242,7 @@ Iso8583* iso8583();
 #define ISO_SET_BIN(FIELD, DATA, LEN) iso8583()->setBin(FIELD, DATA, LEN)
 #define ISO_GET_STR(FIELD, DATA)      iso8583()->getStr(FIELD, DATA)
 #define ISO_GET_BIN(FIELD, DATA, LEN) iso8583()->getBin(FIELD, DATA, LEN)
-#define ISO_PACK()                    iso8583()->pack()
+#define ISO_PACK(DATA, CAPACITY, LEN) iso8583()->pack(DATA, CAPACITY, LEN)
 #define ISO_PARSE(DATA, LEN)          iso8583()->parse(DATA, LEN)
 
 #endif

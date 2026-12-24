@@ -707,7 +707,7 @@ static int8_t setMac(TxnData* data, uint8_t feild) {
     iso8583()->setBin(feild, (const DL_UINT8*)mac, LEN_MAX_ISO_MAC);
     DEFINE_BYTE_ARRAY(tmpBuf, ISO_MAX_BUFFER);
     size_t packedLen;
-    RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, &packedLen), ISO_OK, ;
+    RETURN_VALUE_IF_NOT(iso8583()->pack(tmpBuf, sizeof(tmpBuf), &packedLen), ISO_OK, ;
                         , ERR_NOK);
     RETURN_VALUE_IF_NOT((packedLen < LEN_MAX_ISO_MAC), false, ;, ERR_NOK);
     LOG_ISO("ISO Build mac: packed len = %u", packedLen);

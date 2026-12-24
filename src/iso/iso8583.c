@@ -1,5 +1,6 @@
 #include "iso8583.h"
 #include "oscar/dl_iso8583.h"
+#include "oscar/dl_iso8583_defs_1993.h"
 #include "sys/sys.h"
 #include "common.h"
 #include "logger.h"
@@ -7,6 +8,11 @@
 #include "utility/utility.h"
 
 #define USE_DUMP 0
+
+/* Existing transport format: two-byte length followed by five-byte TPDU. */
+#define ISO_LENGTH_PREFIX_SIZE 2u
+#define ISO_TPDU_SIZE 5u
+#define ISO_FRAME_HEADER_SIZE (ISO_LENGTH_PREFIX_SIZE + ISO_TPDU_SIZE)
 
 static Iso8583* __iso8583;
 
@@ -18,28 +24,41 @@ static void init(void) {
     SELF;
     DL_ISO8583_DEFS_1993_GetHandler(&self->handler);
     DL_ISO8583_MSG_Init(NULL, 0, &self->msg);
+    memset(self->mti, 0, sizeof(self->mti));
 }
 
-static void reset() {
+static void reset(void) {
     SELF;
-    DL_ISO8583_MSG_Free(&self->msg);
-    DL_ISO8583_MSG_Init(NULL, 0, &self->msg);
+    DL_ISO8583_MSG_Reset(&self->msg);
 
     memset(self->mti, 0, sizeof(self->mti));
 }
 
-static void destroy() {
+static void destroy(void) {
     SELF;
     DL_ISO8583_MSG_Free(&self->msg);
+    memset(self->mti, 0, sizeof(self->mti));
 }
 
 /* ===== MTI ===== */
 
+static bool isValidMTI(const uint8_t* mti, size_t len) {
+    if (!mti || len != 4u)
+        return false;
+    for (size_t i = 0; i < len; ++i) {
+        if (mti[i] < '0' || mti[i] > '9')
+            return false;
+    }
+    return true;
+}
+
 static IsoStatus_t setMTI(const char* mti) {
     RETURN_VALUE_IF_NULL(mti, ;, ISO_ERR_INPUT);
     SELF;
-    if (!mti || strlen(mti) != 4)
+    if (strlen(mti) != 4u)
         return ISO_ERR_INVALID_FIELD;
+    if (!isValidMTI((const uint8_t*)mti, 4u))
+        return ISO_ERR_INVALID_FORMAT;
 
     memcpy(self->mti, mti, 4);
     self->mti[4] = '\0';
@@ -70,8 +89,10 @@ IsoStatus_t setBin(uint16_t field, const void* data, size_t len) {
     if (field == 0 || field > ISO_MAX_FIELDS)
         return ISO_ERR_INVALID_FIELD;
 
-    if (DL_ISO8583_MSG_SetField_Bin(field, (const uint8_t*)data, len,
-                                    &self->msg) != 0)
+    if (len > DL_MAX_UINT16)
+        return ISO_ERR_FEILD_TOO_LONG;
+    if (DL_ISO8583_MSG_SetField_Bin(field, (const uint8_t*)data,
+                                    (DL_UINT16)len, &self->msg) != 0)
         return ISO_ERR_PACK;
 
     return ISO_OK;
@@ -197,24 +218,28 @@ static IsoStatus_t addHeader(uint8_t* buffer, const uint8_t* packedData,
 
 /* ===== PACK ===== */
 
-IsoStatus_t pack(const uint8_t* data, size_t* outlen) {
+IsoStatus_t pack(uint8_t* data, size_t capacity, size_t* outlen) {
     SELF;
-    RETURN_VALUE_IF_NULL(data, ;, ISO_ERR_INPUT);
-    RETURN_VALUE_IF_NULL(outlen, ;, ISO_ERR_INPUT);
-    if (self->mti[0] == 0)
+    DL_UINT16 out_len = 0;
+    if (!outlen)
+        return ISO_ERR_INPUT;
+    *outlen = 0;
+    if (!data)
+        return ISO_ERR_INPUT;
+    if (capacity == 0u)
+        return ISO_ERR_BUFFER_TOO_SMALL;
+    if (!isValidMTI((const uint8_t*)self->mti, 4u))
         return ISO_ERR_PACK;
 
-    RETURN_VALUE_IF_NOT(
-        DL_ISO8583_MSG_SetField_Str(0, (const uint8_t*)self->mti, &self->msg),
-        0,
-        ;, ISO_ERR_PACK);
+    if (DL_ISO8583_MSG_SetField_Bin(0, (const uint8_t*)self->mti,
+                                   4u, &self->msg) != kDL_ERR_NONE)
+        return ISO_ERR_PACK;
 
-    int out_len = 0;
-    RETURN_VALUE_IF_NOT(
-        DL_ISO8583_MSG_Pack(&self->handler, &self->msg, data, &out_len), 0, ;
-        , ISO_ERR_PACK);
+    if (DL_ISO8583_MSG_PackBounded(&self->handler, &self->msg, data,
+                                   capacity, &out_len) != kDL_ERR_NONE)
+        return ISO_ERR_PACK;
 
-    *outlen = out_len;
+    *outlen = (size_t)out_len;
 
 #ifdef USE_DUMP
     dump(&self->handler, &self->msg);
@@ -224,57 +249,54 @@ IsoStatus_t pack(const uint8_t* data, size_t* outlen) {
 
 /* ===== PARSE ===== */
 
-static IsoStatus_t parse(const uint8_t* data, size_t len) {
+IsoStatus_t parse(const uint8_t* data, size_t len) {
     SELF;
+    size_t declaredSize, payloadSize;
+    DL_UINT8* ptr = NULL;
+    DL_UINT16 fieldLen = 0;
 
+    /* A failed receive must not leave the previous transaction visible. */
     reset();
-
-    const size_t lengthSize      = 2u;
-    const size_t headerSize      = 5u;
-    const size_t frameHeaderSize = lengthSize + headerSize;
-
-    if (!data || len < frameHeaderSize)
+    if (!data)
         return ISO_ERR_INPUT;
-
-    size_t declaredSize = ((size_t)data[0] << 8u) | data[1];
-
-    if (declaredSize <= headerSize || declaredSize != len - lengthSize)
+    if (len < ISO_FRAME_HEADER_SIZE)
         return ISO_ERR_LENGTH_MISMATCH;
 
-    size_t packedSize = declaredSize - headerSize;
+#ifdef USE_DUMP
+    dumpRaw(data, len);
+#endif
+    declaredSize = ((size_t)data[0] << 8u) | (size_t)data[1];
+    if (declaredSize < ISO_TPDU_SIZE ||
+        declaredSize != len - ISO_LENGTH_PREFIX_SIZE)
+        return ISO_ERR_LENGTH_MISMATCH;
 
-    DL_UINT8 packBufTemp[2048] = {0};
+    payloadSize = declaredSize - ISO_TPDU_SIZE;
+    if (payloadSize == 0u || payloadSize > DL_MAX_UINT16)
+        return ISO_ERR_LENGTH_MISMATCH;
 
-    if (packedSize > sizeof(packBufTemp))
-        return ISO_ERR_BUFFER_TOO_SMALL;
-
-    memcpy(packBufTemp, data + frameHeaderSize, packedSize);
-
-    if (DL_ISO8583_MSG_Unpack(&self->handler, packBufTemp, packedSize,
-                              &self->msg) != 0) {
-        goto parseFailed;
+    /* The library consumes one complete message and rolls back on error.
+       Decode in place without the legacy temporary receive buffer. */
+    if (DL_ISO8583_MSG_Unpack(&self->handler, data + ISO_FRAME_HEADER_SIZE,
+                              (DL_UINT16)payloadSize, &self->msg)
+        != kDL_ERR_NONE) {
+        reset();
+        return ISO_ERR_PARSE;
     }
 
-    uint8_t* ptr = NULL;
-
-    if (DL_ISO8583_MSG_GetField_Str(0, &self->msg, &ptr) != 0 || !ptr ||
-        strlen((const char*)ptr) != 4u) {
-        goto parseFailed;
-    }
-
-    for (size_t i = 0; i < 4u; ++i) {
-        if (ptr[i] < '0' || ptr[i] > '9')
-            goto parseFailed;
+    if (DL_ISO8583_MSG_GetField_Bin(0, &self->msg, &ptr, &fieldLen)
+            != kDL_ERR_NONE ||
+        !isValidMTI(ptr, fieldLen)) {
+        reset();
+        return ISO_ERR_PARSE;
     }
 
     memcpy(self->mti, ptr, 4u);
     self->mti[4] = '\0';
 
+#ifdef USE_DUMP
+    dump(&self->handler, &self->msg);
+#endif
     return ISO_OK;
-
-parseFailed:
-    reset();
-    return ISO_ERR_PARSE;
 }
 
 OOP_CTOR(Iso8583) {
