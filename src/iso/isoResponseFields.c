@@ -87,3 +87,50 @@ Error_t isoReadBalanceAmounts(Iso8583* iso, IsoBalanceAmounts* out) {
     *out = next;
     return ERR_OK;
 }
+
+/* Exact column 4 and corresponding strings from the supplied converter.
+   Store only this read-only mapping, not the unused columns or a stack copy.
+   Match the original first-match/drop-unmapped-character behavior. */
+static const struct { unsigned char code; char text[5]; } merchantNameMap[] = {
+    {0x20, " "}, {0x2D, " "},
+    {0x30, "0"}, {0x31, "1"}, {0x32, "2"}, {0x33, "3"}, {0x34, "4"},
+    {0x35, "5"}, {0x36, "6"}, {0x37, "7"}, {0x38, "8"}, {0x39, "9"},
+    {0xA1, "،"}, {0xDC, "~"}, {0x3F, "؟"}, {0xC2, "آ"},
+    {0xC6, "ئ"}, {0xC1, "ء"}, {0xC7, "ا"}, {0xC8, "ب"},
+    {0x81, "پ"}, {0xCA, "ت"}, {0xCB, "ث"}, {0xCC, "ج"},
+    {0x8D, "چ"}, {0xCD, "ح"}, {0xCE, "خ"}, {0xCF, "د"},
+    {0xD0, "ذ"}, {0xD1, "ر"}, {0xD2, "ز"}, {0x8E, "ژ"},
+    {0xD3, "س"}, {0xD4, "ش"}, {0xD5, "ص"}, {0xD6, "ض"},
+    {0xD8, "ط"}, {0xD9, "ظ"}, {0xDA, "ع"}, {0xDB, "غ"},
+    {0xDD, "ف"}, {0xDE, "ق"}, {0xDF, "ک"}, {0x98, "ک"},
+    {0x90, "گ"}, {0xE1, "ل"}, {0xE3, "م"}, {0xE4, "ن"},
+    {0xE6, "و"}, {0xE5, "ه"}, {0xEC, "ی"}, {0xED, "ی"}
+};
+
+bool isoConvertMerchantName(const char* source, size_t length,
+                            char* out, size_t capacity) {
+    if (!out || !capacity)
+        return false;
+    out[0] = '\0';
+    if (!source)
+        return false;
+    size_t used = 0;
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)source[i];
+        for (size_t j = 0; j < sizeof merchantNameMap / sizeof merchantNameMap[0]; ++j) {
+            if (merchantNameMap[j].code != c)
+                continue;
+            const char* text = merchantNameMap[j].text;
+            size_t n = strlen(text);
+            if (n >= capacity - used) {
+                out[0] = '\0';
+                return false;
+            }
+            memcpy(out + used, text, n);
+            used += n;
+            break;
+        }
+    }
+    out[used] = '\0';
+    return true;
+}

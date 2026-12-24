@@ -546,17 +546,8 @@ static int8_t setBit55(TxnData* data, void* userData) {
 }
 
 static int8_t getBit48(TxnData* data, void* userData) {
-    const size_t feildSize = 1028;
-    char*        feild     = MEM_ALLOC(feildSize);
-    if (!feild)
-        return ERR_NOK;
-    IsoStatus_t status = iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
-                                          feild, feildSize);
-    Error_t result = status == ISO_OK ? ERR_OK : ERR_NOK;
-    if (status == ISO_OK && feild[0] != 0)
-        result = decodeMerchantDesc(feild, strlen(feild), data);
-    MEM_FREE(feild);
-    return result;
+    (void)userData;
+    return isoDecodeMerchantField(data, false);
 }
 
 static int8_t setMac(TxnData* data, uint8_t feild) {

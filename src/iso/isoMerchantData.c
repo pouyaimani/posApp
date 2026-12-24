@@ -1,6 +1,7 @@
 /* Transaction-private DE48 decoding, separate from the request setters. */
 #include "isoHelper.h"
 #include "isoResponseFields.h"
+#include "isoFieldView.h"
 #include "settings/settings.h"
 #include "sys/sys.h"
 #include "ped/ped.h"
@@ -65,20 +66,8 @@ static bool readName(const LtvStructInfo* tag, size_t length, MerchantUpdate* up
         return false;
     char* end = strchr(source, '\\');
     size_t inputLen = end ? (size_t)(end - source) : strlen(source);
-    /* Supplied converter: input[256], and each input byte appends at
-       most one NUL-terminated entry of winChar[52][5]. Four bytes per
-       input byte is therefore a conservative verified output bound. */
-    char converted[LTV_MAX_VALUE * 4u + 1u] = {0};
     LOG_ISO("merchantFa (%zu): %.*s", inputLen, (int)inputLen, source);
-    convertStrNoNumber(source, (int)inputLen, 0, 4, 5, converted);
-    const char* terminator = memchr(converted, 0, sizeof converted);
-    if (!terminator)
-        return false;
-    size_t outputLen = (size_t)(terminator - converted);
-    if (outputLen >= sizeof update->name)
-        return false;
-    memcpy(update->name, converted, outputLen + 1u);
-    return true;
+    return isoConvertMerchantName(source, inputLen, update->name, sizeof update->name);
 }
 
 static bool readDateTime(const LtvStructInfo* tag, size_t length, MerchantUpdate* update) {
@@ -175,6 +164,72 @@ static bool readTag(const LtvStructInfo* tag, TxnData* txn, MerchantUpdate* upda
     }
 }
 
+/* Keep using the actual LTV utility for each bounded complete item. This
+   small framing iterator only locates spans; unpackLtv still validates
+   their hex contents and populates the same structure as before. The first
+   pass checks the entire structure and 15-item limit before any semantic
+   processing or per-tag diagnostic output. The second pass stages updates. */
+static Error_t visitLtv(const char* buffer, size_t size, TxnData* txn,
+                        MerchantUpdate* update) {
+    LtvStructInfo item = {0};
+    size_t pos = 0, count = 0;
+    LtvError_t error = LTV_OK;
+    Error_t result = ERR_NOK;
+
+    while (pos < size) {
+        size_t remaining = size - pos;
+        if (remaining < 2u) {
+            error = LTV_ERR_TRUNCATED;
+            goto cleanup;
+        }
+        char a = buffer[pos], b = buffer[pos + 1u];
+        if (a < '0' || a > '9' || b < '0' || b > '9') {
+            error = LTV_ERR_INVALID_LENGTH;
+            goto cleanup;
+        }
+        size_t len = (size_t)(a - '0') * 10u + (size_t)(b - '0');
+        if (len == 0u) {
+            if (remaining != 2u) {
+                error = LTV_ERR_INVALID_LENGTH;
+                goto cleanup;
+            }
+            break; /* optional terminal 00 marker, not an item */
+        }
+        const size_t span = 2u + len * 2u;
+        if (span > remaining) {
+            error = LTV_ERR_TRUNCATED;
+            goto cleanup;
+        }
+        if (count == LTV_MAX_ITEMS) {
+            error = LTV_ERR_TOO_MANY_ITEMS;
+            goto cleanup;
+        }
+        size_t itemCount = 0;
+        error = unpackLtv(buffer + pos, span, &item, 1u, &itemCount);
+        if (error != LTV_OK || itemCount != 1u) {
+            if (error == LTV_OK)
+                error = LTV_ERR_INVALID_LENGTH;
+            goto cleanup;
+        }
+        if (update) {
+            uint64_t id;
+            if (isoReadDecimal(item.tag, 2u, &id))
+                LOG_ISO("decodeMerchantDesc: i = %d, tag = %s , itag = %d",
+                        (int)count, item.tag, (int)id);
+            if (!readTag(&item, txn, update))
+                goto cleanup;
+        }
+        ++count;
+        pos += span;
+    }
+    result = ERR_OK;
+cleanup:
+    if (error != LTV_OK)
+        LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", (int)error);
+    clearBytes(&item, sizeof item);
+    return result;
+}
+
 Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn) {
     if (!buffer || !txn)
         return ERR_NULL_PARAMETER;
@@ -183,29 +238,11 @@ Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn) {
         return ERR_NULL_PARAMETER;
     if (size == 0u)
         return ERR_OK;
-    const size_t tagsSize = LTV_MAX_ITEMS * sizeof(LtvStructInfo);
-    LtvStructInfo* tags = MEM_ALLOC(tagsSize);
-    if (!tags) {
-        LOG_ERROR(" allocating memory failed");
-        return ERR_MEMORY_ALLOCATION;
-    }
-    memset(tags, 0, tagsSize);
     MerchantUpdate update = {0};
     Error_t result = ERR_NOK;
-    size_t count = 0;
-    LtvError_t error = unpackLtv(buffer, size, tags, LTV_MAX_ITEMS, &count);
-    if (error != LTV_OK || count > LTV_MAX_ITEMS) {
-        LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", (int)error);
+    if (visitLtv(buffer, size, txn, NULL) != ERR_OK ||
+        visitLtv(buffer, size, txn, &update) != ERR_OK)
         goto cleanup;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        uint64_t id;
-        if (isoReadDecimal(tags[i].tag, 2u, &id))
-            LOG_ISO("decodeMerchantDesc: i = %d, tag = %s , itag = %d", (int)i,
-                    tags[i].tag, (int)id);
-        if (!readTag(&tags[i], txn, &update))
-            goto cleanup;
-    }
     /* Complete checked SDK operations only after all tags are validated.
        RTC changes cannot be rolled back by this function. */
     if ((update.seen & HAS_PIN) && completePin(&update) != ERR_OK)
@@ -241,7 +278,25 @@ Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn) {
     result = ERR_OK;
 cleanup:
     clearBytes(&update, sizeof update);
-    clearBytes(tags, tagsSize);
-    MEM_FREE(tags);
     return result;
+}
+
+/* DE48 is already owned by the parsed message. Synchronous decoding reads
+   the borrowed bytes only during the two validation/staging passes; the
+   existing SDK calls occur after all reads from this span have finished. */
+Error_t isoDecodeMerchantField(TxnData* txn, bool optional) {
+    if (!txn)
+        return ERR_NULL_PARAMETER;
+    IsoFieldView view;
+    IsoStatus_t status = isoGetFieldView(iso8583(), ELEMENT_ADDITIONAL_DATA_PRIVATE, &view);
+    if (status == ISO_ERR_FIELD_NOT_EXIST)
+        return optional ? ERR_OK : ERR_NOK;
+    if (status != ISO_OK || view.length >= 1028u)
+        return ERR_NOK;
+    if (view.length == 0u)
+        return ERR_OK;
+    /* Preserve getStr's exact text validation and previous receive cap. */
+    if (!view.data || memchr(view.data, 0, view.length) != NULL)
+        return ERR_NOK;
+    return decodeMerchantDesc((const char*)view.data, view.length, txn);
 }

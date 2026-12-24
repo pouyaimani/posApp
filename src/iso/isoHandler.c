@@ -121,19 +121,6 @@ static bool readRequiredId(uint16_t field, char* out, size_t capacity) {
     return false;
 }
 
-/* Merchant description is optional. Only call the decoder for an actual,
-   successfully retrieved value; pass its content length, not capacity. */
-static Error_t readMerchantDesc(TxnData* txn, char* buffer, size_t capacity) {
-    IsoStatus_t status = iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
-                                          buffer, capacity);
-    if (status == ISO_ERR_FIELD_NOT_EXIST)
-        return ERR_OK;
-    if (status != ISO_OK)
-        return ERR_NOK;
-    return buffer[0] != 0 ? decodeMerchantDesc(buffer, strlen(buffer), txn)
-                          : ERR_OK;
-}
-
 #define KAHROBA_F116_HEADER_LEN 12u
 
 /**
@@ -196,12 +183,7 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
     if (!readRequiredId(ELEMENT_TERMINAL_ID, terminalId, sizeof terminalId))
         return ERR_NOK;
 
-    const size_t fieldSize = 1028;
-    char* field = MEM_ALLOC(fieldSize);
-    if (!field)
-        return ERR_MEMORY_ALLOCATION;
-    Error_t result = readMerchantDesc(txn, field, fieldSize);
-    MEM_FREE(field);
+    Error_t result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
         return result;
 
@@ -239,12 +221,7 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     if (!readRequiredId(ELEMENT_CARD_ACCEPTOR_ID, merchantId, sizeof merchantId))
         return ERR_NOK;
 
-    const size_t fieldSize = 1028;
-    char* field = MEM_ALLOC(fieldSize);
-    if (!field)
-        return ERR_MEMORY_ALLOCATION;
-    result = readMerchantDesc(txn, field, fieldSize);
-    MEM_FREE(field);
+    result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
         return result;
 
@@ -310,12 +287,7 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
         }
     }
 
-    const size_t fieldSize = 1028;
-    char* field = MEM_ALLOC(fieldSize);
-    if (!field)
-        return ERR_MEMORY_ALLOCATION;
-    result = readMerchantDesc(txn, field, fieldSize);
-    MEM_FREE(field);
+    result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
         return result;
 
@@ -338,13 +310,7 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
 
 static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
     (void)buf;
-    const size_t fieldSize = 1028;
-    char* field = MEM_ALLOC(fieldSize);
-    if (!field)
-        return ERR_MEMORY_ALLOCATION;
-    Error_t result = readMerchantDesc(txn, field, fieldSize);
-    MEM_FREE(field);
-    return result;
+    return isoDecodeMerchantField(txn, true);
 }
 
 /*********************************************************************************************

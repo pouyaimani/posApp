@@ -17,6 +17,8 @@ typedef struct {
 
 /* Validate the full LTV payload before applying supported updates. */
 Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn);
+/* Read and decode DE48 directly from the current ISO message. */
+Error_t isoDecodeMerchantField(TxnData* txn, bool optional);
 
 Error_t setMti(uint16_t mti);
 

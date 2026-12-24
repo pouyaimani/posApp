@@ -137,6 +137,7 @@ typedef struct {
     char     amountList[LEN_MAX_AMOUNT_LIST][12 + 1];
     int32_t  amountListCnt;
     int32_t  fixedAmountCoef;
+
 } TerminalSettings;
 
 typedef struct {

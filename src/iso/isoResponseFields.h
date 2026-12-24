@@ -26,4 +26,11 @@ bool isoReadDecimal(const char* text, size_t length, uint64_t* out);
    On failure out is unchanged. Inputs and output may not overlap. */
 bool isoReadHexText(const char* hex, size_t length, char* out, size_t capacity);
 
+/* Specialization of convertStrNoNumber(source,len,0,4,5,dest) using the
+   exact supplied column-4 mapping. Unknown bytes are ignored. Uses an
+   explicit destination capacity; on failure a usable destination is empty.
+   Input/output may not overlap. */
+bool isoConvertMerchantName(const char* source, size_t length,
+                            char* out, size_t capacity);
+
 #endif

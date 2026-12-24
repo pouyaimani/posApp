@@ -1,4 +1,5 @@
 #include "iso8583.h"
+#include "isoFieldView.h"
 #include "oscar/dl_iso8583.h"
 #include "oscar/dl_iso8583_defs_1993.h"
 #include "sys/sys.h"
@@ -160,6 +161,22 @@ static IsoStatus_t fieldData(const Iso8583* self, uint16_t field,
     if (DL_ISO8583_MSG_GetField_Bin(field, &self->msg, ptr, flen)
             != kDL_ERR_NONE)
         return ISO_ERR_FIELD_NOT_EXIST;
+    return ISO_OK;
+}
+
+IsoStatus_t isoGetFieldView(const Iso8583* iso, uint16_t field, IsoFieldView* view) {
+    if (!view)
+        return ISO_ERR_INPUT;
+    *view = (IsoFieldView){0};
+    if (!iso)
+        return ISO_ERR_INPUT;
+    DL_UINT8* ptr = NULL;
+    DL_UINT16 length = 0;
+    IsoStatus_t status = fieldData(iso, field, &ptr, &length);
+    if (status != ISO_OK)
+        return status;
+    view->data = ptr;
+    view->length = (size_t)length;
     return ISO_OK;
 }
 
