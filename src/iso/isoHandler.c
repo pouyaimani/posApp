@@ -303,22 +303,26 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
  ********************************************************************************************/
 
 static Error_t isoPack(ByteArray* buf) {
-    uint8_t* tmpBuf = MEM_ALLOC(ISO_MAX_BUFFER);
-    RETURN_VALUE_IF_NULL(tmpBuf, ;, ERR_NOK);
-    memset(tmpBuf, 0, ISO_MAX_BUFFER);
+    size_t capacity, packedLen = 0;
+    IsoHeaderData_t hd;
+    IsoStatus_t ret;
 
-    size_t packedLen;
-    if (iso8583()->pack(tmpBuf, ISO_MAX_BUFFER, &packedLen) != ISO_OK) {
-        MEM_FREE(tmpBuf);
+    if (!buf)
         return ERR_NOK;
-    }
+    buf->len = 0;
+    if (!buf->data)
+        return ERR_NOK;
+    capacity = (size_t)buf->capacity;
+    if ((uint32_t)capacity != buf->capacity)
+        return ERR_NOK;
 
-    IsoHeaderData_t hd = {.nii = settings()->server.mainServerNii};
-    IsoStatus_t ret = iso8583()->addHeader(buf->data, tmpBuf, &packedLen, &hd);
-    MEM_FREE(tmpBuf);
+    hd = (IsoHeaderData_t){.nii = settings()->server.mainServerNii};
+    ret = iso8583()->packFrame(buf->data, capacity, &packedLen, &hd);
     RETURN_VALUE_IF_NOT(ret, ISO_OK, ;, ERR_NOK);
 
-    buf->len = packedLen;
+    /* packFrame guarantees packedLen <= capacity; ByteArray capacity
+       is uint32_t, so the length fits without narrowing loss. */
+    buf->len = (uint32_t)packedLen;
     return ERR_OK;
 }
 
@@ -418,7 +422,12 @@ const IsoTransaction* isoFindTransaction(Mti_t mti, PrCode_t prcode) {
 Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
                  uint16_t fieldsCnt, TxnData* txn, ByteArray* buf,
                  void* userData) {
-    if (!txn || !buf || (fieldsCnt > 0u && !fields)) {
+    if (buf)
+        buf->len = 0;
+    if (!txn || !buf || !buf->data ||
+        buf->capacity <= ISO_FRAME_HEADER_SIZE ||
+        (uint32_t)(size_t)buf->capacity != buf->capacity ||
+        (fieldsCnt > 0u && !fields)) {
         LOG_ISO("ISO Builder: invalid arguments");
         return ERR_NOK;
     }
@@ -470,8 +479,10 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
     }
 
     if (itxn->builder) {
-        if (itxn->builder(txn, buf) != ERR_OK)
+        if (itxn->builder(txn, buf) != ERR_OK) {
+            buf->len = 0;
             return ERR_NOK;
+        }
     }
 
     Error_t rc = isoPack(buf);
@@ -485,7 +496,13 @@ Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
 RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf) {
     RETURN_VALUE_IF_NULL(buf, ;, ERR_NULL_PARAMETER);
     RETURN_VALUE_IF_NULL(txn, ;, ERR_NULL_PARAMETER);
-    IsoStatus_t st = iso8583()->parse(buf->data, buf->len);
+    /* The receive length must describe accessible ByteArray storage. */
+    if (!buf->data || buf->len > buf->capacity ||
+        (uint32_t)(size_t)buf->len != buf->len) {
+        iso8583()->reset();
+        return ERR_NOK;
+    }
+    IsoStatus_t st = iso8583()->parse(buf->data, (size_t)buf->len);
     RETURN_VALUE_IF_NOT(st, ISO_OK, ;, ERR_NOK);
 
     // Check mac

@@ -9,11 +9,6 @@
 
 #define USE_DUMP 0
 
-/* Existing transport format: two-byte length followed by five-byte TPDU. */
-#define ISO_LENGTH_PREFIX_SIZE 2u
-#define ISO_TPDU_SIZE 5u
-#define ISO_FRAME_HEADER_SIZE (ISO_LENGTH_PREFIX_SIZE + ISO_TPDU_SIZE)
-
 static Iso8583* __iso8583;
 
 #define SELF Iso8583* self = __iso8583
@@ -190,26 +185,44 @@ void dumpRaw(const uint8_t* data, size_t len) {
 
 #endif
 
-static IsoStatus_t addHeader(uint8_t* buffer, const uint8_t* packedData,
-                             size_t* packedLen, IsoHeaderData_t* hd) {
-    RETURN_VALUE_IF_NULL(buffer, ;, ISO_ERR_INPUT);
-    RETURN_VALUE_IF_NULL(packedData, ;, ISO_ERR_INPUT);
-    RETURN_VALUE_IF_NULL(packedLen, ;, ISO_ERR_INPUT);
-    RETURN_VALUE_IF_NULL(hd, ;, ISO_ERR_INPUT);
-    /* create heaer */
-    DEFINE_STRING(nii, 2);
-    memcpy(nii, (unsigned char*)&hd->nii, 2);
-    buffer[2] = 0x60;
-    buffer[3] = nii[1]; // 0x01;
-    buffer[4] = nii[0]; // 0x18;
-    buffer[5] = 0x00;
-    buffer[6] = 0x00;
-    memcpy(buffer + 7, packedData, *packedLen);
-    *packedLen += 5;
+static IsoStatus_t addHeader(uint8_t* buffer, size_t capacity,
+                             const uint8_t* packedData, size_t* packedLen,
+                             const IsoHeaderData_t* hd) {
+    size_t payloadLen, declaredLen;
+    uint16_t nii;
 
-    buffer[0] = *packedLen / 256;
-    buffer[1] = *packedLen % 256;
-    *packedLen += 2;
+    if (!packedLen)
+        return ISO_ERR_INPUT;
+    payloadLen = *packedLen;
+    *packedLen = 0;
+    if (!buffer || !packedData || !hd)
+        return ISO_ERR_INPUT;
+    if (payloadLen == 0u ||
+        payloadLen > (size_t)UINT16_MAX - ISO_TPDU_SIZE)
+        return ISO_ERR_LENGTH_MISMATCH;
+    /* Check space without overflowing size_t. No destination writes on
+       validation failure. */
+    if (capacity < ISO_FRAME_HEADER_SIZE ||
+        payloadLen > capacity - ISO_FRAME_HEADER_SIZE)
+        return ISO_ERR_BUFFER_TOO_SMALL;
+
+    declaredLen = payloadLen + ISO_TPDU_SIZE;
+    nii = hd->nii;
+
+    /* Support a separate payload or in-place framing. Move the payload
+       before writing the header, so overlapping ranges are safe. */
+    if (packedData != buffer + ISO_FRAME_HEADER_SIZE)
+        memmove(buffer + ISO_FRAME_HEADER_SIZE, packedData, payloadLen);
+
+    buffer[0] = (uint8_t)(declaredLen >> 8u);
+    buffer[1] = (uint8_t)(declaredLen & 0xffu);
+    buffer[2] = 0x60u;
+    buffer[3] = (uint8_t)(nii >> 8u);
+    buffer[4] = (uint8_t)(nii & 0xffu);
+    buffer[5] = 0x00u;
+    buffer[6] = 0x00u;
+    *packedLen = payloadLen + ISO_FRAME_HEADER_SIZE;
+
 #if USE_DUMP
     dumpRaw(buffer, *packedLen);
 #endif
@@ -245,6 +258,39 @@ IsoStatus_t pack(uint8_t* data, size_t capacity, size_t* outlen) {
     dump(&self->handler, &self->msg);
 #endif
     return ISO_OK;
+}
+
+/* ===== COMPLETE FRAME ===== */
+
+static IsoStatus_t packFrame(uint8_t* buffer, size_t capacity,
+                             size_t* outlen, const IsoHeaderData_t* hd) {
+    size_t payloadCapacity, payloadLen = 0;
+    IsoStatus_t status;
+
+    if (!outlen)
+        return ISO_ERR_INPUT;
+    *outlen = 0;
+    if (!buffer || !hd)
+        return ISO_ERR_INPUT;
+    if (capacity <= ISO_FRAME_HEADER_SIZE)
+        return ISO_ERR_BUFFER_TOO_SMALL;
+
+    payloadCapacity = capacity - ISO_FRAME_HEADER_SIZE;
+    if (payloadCapacity > ISO_MAX_BUFFER)
+        payloadCapacity = ISO_MAX_BUFFER;
+    if (payloadCapacity > (size_t)UINT16_MAX - ISO_TPDU_SIZE)
+        payloadCapacity = (size_t)UINT16_MAX - ISO_TPDU_SIZE;
+
+    status = pack(buffer + ISO_FRAME_HEADER_SIZE, payloadCapacity,
+                  &payloadLen);
+    if (status != ISO_OK)
+        return status;
+
+    status = addHeader(buffer, capacity, buffer + ISO_FRAME_HEADER_SIZE,
+                       &payloadLen, hd);
+    if (status == ISO_OK)
+        *outlen = payloadLen;
+    return status;
 }
 
 /* ===== PARSE ===== */
@@ -312,6 +358,7 @@ OOP_CTOR(Iso8583) {
     self->pack      = pack;
     self->parse     = parse;
     self->addHeader = addHeader;
+    self->packFrame = packFrame;
     init();
 }
 

@@ -19,6 +19,11 @@
 #define ISO_MAX_FIELD_SIZE 256
 #define ISO_MAX_BUFFER     1024
 
+/* Existing transport format: two-byte length followed by five-byte TPDU. */
+#define ISO_LENGTH_PREFIX_SIZE 2u
+#define ISO_TPDU_SIZE 5u
+#define ISO_FRAME_HEADER_SIZE (ISO_LENGTH_PREFIX_SIZE + ISO_TPDU_SIZE)
+
 #if MSG_STANDARD == ISO8583
 
 /* ===== Primary Bitmap Fields ===== */
@@ -222,9 +227,18 @@ OOP_CLASS(Iso8583) {
        state on every attempt; leave it empty on error. Input must not
        overlap the object or any of its owned field data. */
     OOP_METHOD(IsoStatus_t, parse, const uint8_t* data, size_t len);
-    OOP_METHOD(IsoStatus_t, addHeader, uint8_t* buffer,
+    /* Add the transport header to a complete ISO payload. packedLen is
+       payload size on input, frame size on success, zero on failure.
+       Payload and destination may overlap. Metadata must be independent. */
+    OOP_METHOD(IsoStatus_t, addHeader, uint8_t* buffer, size_t capacity,
                const uint8_t* packedData, size_t* packedLen,
-               IsoHeaderData_t* hd);
+               const IsoHeaderData_t* hd);
+    /* Pack directly into the final frame; no temporary packing buffer.
+       Preserves ISO_MAX_BUFFER as the application payload limit.
+       On error, *outlen is zero; the destination may contain partial data.
+       Destination must not overlap stored fields or the length/header metadata. */
+    OOP_METHOD(IsoStatus_t, packFrame, uint8_t* buffer, size_t capacity,
+               size_t* outlen, const IsoHeaderData_t* hd);
 
     /* state */
     char mti[5];
