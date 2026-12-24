@@ -1,4 +1,9 @@
+/* Application trace revision (diagnostics only): Transaction routing and response callbacks. Common response validation
+ * belongs to isoResponse.c; SDK side effects are not assumed atomic.
+ * Define ISO8583_TRACE_ENABLED=1 for metadata-only control-flow tracing.
+ */
 #include "isoHandler.h"
+#include "isoTrace.h"
 #include "sys/sys.h"
 #include "settings/settings.h"
 #include "ped/ped.h"
@@ -16,16 +21,21 @@
  *                                                                                           *
  ********************************************************************************************/
 
+/* Contract: Legacy uncalled authentication helper retained unchanged. Its old API and
+ * cryptographic behavior are not validated by this diagnostic-only revision;
+ * do not enable it as a new verification path.
+ */
 static int8_t compareMac(int keyIndex, char* data) {
-    RETURN_VALUE_IF_NULL(data, ;, ERR_NULL_PARAMETER);
+    ISO_TRACE_ENTER();
+    RETURN_VALUE_IF_NULL(data, ISO_TRACE_GUARD_STATUS(ERR_NULL_PARAMETER), ERR_NULL_PARAMETER);
     uint16_t packedSize          = data[0] * 256 + data[1];
     packedSize                   = packedSize - 5; // without header
     const size_t packBufTempSize = 2048;
     if (packedSize > packBufTempSize)
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
 
     DL_UINT8* packBufTemp = MEM_ALLOC(packBufTempSize);
-    RETURN_VALUE_IF_NULL(packBufTemp, ;, ERR_NOK);
+    RETURN_VALUE_IF_NULL(packBufTemp, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
     memset(packBufTemp, 0x00, packBufTempSize);
     memcpy(packBufTemp, data + 7, packedSize);
 
@@ -40,7 +50,7 @@ static int8_t compareMac(int keyIndex, char* data) {
     if (status != ISO_OK || length != LEN_MAX_ISO_MAC) {
         LOG_ISO("mac:::::::::NO MAC !!!!");
         MEM_FREE(packBufTemp);
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
     }
     LOG_ISO("[mac (%d)] [%s]", length, mac);
     // pedGetMacAscii(keyIndex, 16, packBufTemp, packedSize - 8, (char
@@ -49,16 +59,21 @@ static int8_t compareMac(int keyIndex, char* data) {
     int8_t macCompare = memcmp(mac, asciiMac, 8);
     if (macCompare != 0) {
         LOG_ISO("mac:::::::::check mac failed !!!!");
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(int8_t, (ERR_NOK));
     }
     LOG_ISO("mac:::::::::check mac succeed !!!!");
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(int8_t, (ERR_OK));
 }
 
+/* Contract: Preserve the existing SDK key-handling sequence and local result checking.
+ * Temporary buffers are released by the existing cleanup path; no new key-
+ * processing or authentication behavior is added.
+ */
 static Error_t setWorkingKeys() {
+    ISO_TRACE_ENTER();
     const size_t keysSize = 512;
     uint8_t*     keys     = MEM_ALLOC(keysSize);
-    RETURN_VALUE_IF_NULL(keys, ;, ERR_NOK);
+    RETURN_VALUE_IF_NULL(keys, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
     memset(keys, 0x00, keysSize);
 
     Error_t     result = ERR_NOK;
@@ -91,34 +106,43 @@ cleanup:
     for (size_t i = 0; i < keysSize; ++i)
         ((volatile uint8_t*)keys)[i] = 0;
     MEM_FREE(keys);
-    return result;
+    ISO_TRACE_RETURN_STATUS(Error_t, (result));
 }
 
 /* Read an optional IIN into staging storage. An absent value must not
    overwrite an already configured identifier. */
+/* Contract: Read the optional numeric IIN into staging storage, preserving leading
+ * zeros. Missing field leaves present false; malformed or oversized data fails
+ * locally.
+ */
 static Error_t readIinData(char* out, size_t capacity, bool* present) {
+    ISO_TRACE_ENTER();
     *present = false;
     IsoStatus_t status = iso8583()->getStr(ELEMENT_ACQUIRING_INSTITUTION_ID,
                                           out, capacity);
     if (status == ISO_ERR_FIELD_NOT_EXIST)
-        return ERR_OK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
     if (status != ISO_OK || out[0] == '\0')
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     /* Preserve leading zeros in the numeric identifier. */
     for (size_t i = 0; out[i] != '\0'; ++i)
         if (out[i] < '0' || out[i] > '9')
-            return ERR_NOK;
+            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     *present = true;
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
+/* Contract: Read a required identifier within its actual destination capacity. Reject
+ * missing or entirely blank values; preserve existing field representation.
+ */
 static bool readRequiredId(uint16_t field, char* out, size_t capacity) {
+    ISO_TRACE_ENTER();
     if (iso8583()->getStr(field, out, capacity) != ISO_OK)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     for (size_t i = 0; out[i] != '\0'; ++i)
         if (out[i] != ' ')
-            return true;
-    return false;
+            ISO_TRACE_RETURN_BOOL(bool, (true));
+    ISO_TRACE_RETURN_BOOL(bool, (false));
 }
 
 #define KAHROBA_F116_HEADER_LEN 12u
@@ -131,18 +155,23 @@ static bool readRequiredId(uint16_t field, char* out, size_t capacity) {
  *
  * @return true on successful extraction.
  */
+/* Contract: Validate the existing profile-specific DE116 text span and destination
+ * capacity before copying a permitted masked representation. Input may not
+ * overlap the destination.
+ */
 static bool extractKahrobaPan(const char* field116, size_t fieldLen, char* pan,
                               size_t panSize) {
+    ISO_TRACE_ENTER();
     if (!field116 || !pan)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
 
     if (fieldLen < KAHROBA_F116_HEADER_LEN)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
 
     size_t panLen = fieldLen - KAHROBA_F116_HEADER_LEN;
 
     if (panLen < LEN_MIN_PAN || panLen > LEN_MAX_PAN || panSize <= panLen)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
 
     const char* source = field116 + KAHROBA_F116_HEADER_LEN;
 
@@ -150,13 +179,13 @@ static bool extractKahrobaPan(const char* field116, size_t fieldLen, char* pan,
         char c = source[i];
 
         if ((c < '0' || c > '9') && c != '*')
-            return false;
+            ISO_TRACE_RETURN_BOOL(bool, (false));
     }
 
     memcpy(pan, source, panLen);
     pan[panLen] = '\0';
 
-    return true;
+    ISO_TRACE_RETURN_BOOL(bool, (true));
 }
 
 /*********************************************************************************************
@@ -165,7 +194,12 @@ static bool extractKahrobaPan(const char* field116, size_t fieldLen, char* pan,
  *                                                                                           *
  ********************************************************************************************/
 
+/* Contract: Validate required terminal ID, process optional merchant information, and
+ * invoke the existing SDK operation. Publish terminal ID only after success;
+ * external effects are not guaranteed atomic.
+ */
 static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
     /*
      MASTER		917862ab54de7c916091b5c9a7de0189
      PIN		d15d58bb29135b15f56025b2accc027f
@@ -175,30 +209,38 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
 #if defined CHECK_LOGON_MAC
     result = compareMac(&isoMsg, packBufTemp, TAK_INDEX, packedSize);
     if (result != SDK_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 #endif
     if (!txn || !settings())
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     char terminalId[sizeof(settings()->terminal.terminalId)] = {0};
     if (!readRequiredId(ELEMENT_TERMINAL_ID, terminalId, sizeof terminalId))
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
 
+    ISO_TRACE_POINT("logon-identifier-validated");
     Error_t result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 
     /* Keep the pre-existing working-key SDK calls. Publish the terminal
        identifier only after the existing key handler reports success. */
+    ISO_TRACE_POINT("logon-merchant-data-complete");
     result = setWorkingKeys();
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
+    ISO_TRACE_POINT("logon-sdk-step-complete");
     memset(settings()->terminal.terminalId, 0, sizeof terminalId);
     memcpy(settings()->terminal.terminalId, terminalId, strlen(terminalId) + 1u);
     LOG_DEBUG("terminal number = %s", settings()->terminal.terminalId);
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
+/* Contract: Stage required merchant ID and optional IIN, then process optional DE48.
+ * Publish settings and configuration flag only after successful local
+ * processing.
+ */
 static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
     /*
      MASTER		917862ab54de7c916091b5c9a7de0189
      PIN		d15d58bb29135b15f56025b2accc027f
@@ -208,23 +250,24 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
 #if defined CHECK_LOGON_MAC
     result = compareMac(&isoMsg, packBufTemp, TAK_INDEX, packedSize);
     if (result != SDK_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 #endif
     if (!txn || !settings())
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     char iin[sizeof(settings()->terminal.acquirerIIN)] = {0};
     char merchantId[sizeof(settings()->terminal.merchantId)] = {0};
     bool hasIin;
     Error_t result = readIinData(iin, sizeof iin, &hasIin);
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
     if (!readRequiredId(ELEMENT_CARD_ACCEPTOR_ID, merchantId, sizeof merchantId))
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
 
     result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 
+    ISO_TRACE_POINT("configuration-inputs-validated");
     if (hasIin) {
         memset(settings()->terminal.acquirerIIN, 0, sizeof iin);
         memcpy(settings()->terminal.acquirerIIN, iin, strlen(iin) + 1u);
@@ -234,12 +277,23 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     LOG_ISO("Merchant Id = %s", settings()->terminal.merchantId);
     // compareMac(TAK_INDEX, buf);
     settings()->terminal.isCfgDone = true;
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
-static Error_t isoParseDefault(TxnData* txn, ByteArray* buf) { return ERR_OK; }
+/* Contract: No route-specific processing is required. The common response orchestrator
+ * has already checked framing, correlation and the host response code.
+ */
+static Error_t isoParseDefault(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
+}
 
+/* Contract: Apply only the current transaction-specific optional purchase metadata.
+ * Preserve the existing generic purchase behavior and never infer approval
+ * from this callback alone.
+ */
 static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
     if (txn->core.txnType == TXN_KAHROBA_PURCHASE) {
         DEFINE_STRING(feild, 128);
         IsoStatus_t status = iso8583()->getStr(
@@ -247,25 +301,30 @@ static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
         if (status == ISO_OK) {
             if (!extractKahrobaPan(feild, strlen(feild), txn->core.pan,
                                    sizeof(txn->core.pan)))
-                return ERR_NOK;
+                ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
             LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
-            return ERR_OK;
+            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
         }
         LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
         if (status != ISO_ERR_FIELD_NOT_EXIST)
-            return ERR_NOK;
+            ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     }
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
+/* Contract: Stage checked DE54/DE4 amounts and any optional returned metadata, then
+ * process merchant data. Commit the balance union only after all local checks
+ * succeed.
+ */
 static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
     (void)buf;
     if (!txn)
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     IsoBalanceAmounts amounts;
     Error_t result = isoReadBalanceAmounts(iso8583(), &amounts);
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 
     /* Stage any optional returned PAN; preserve request PAN if absent. */
     char pan[sizeof(txn->core.pan)] = {0};
@@ -275,27 +334,28 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
         if (status == ISO_OK) {
             size_t len = strlen(pan);
             if (len < LEN_MIN_PAN || len > LEN_MAX_PAN)
-                return ERR_NOK;
+                ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
             for (size_t i = 0; i < len; ++i)
                 if ((pan[i] < '0' || pan[i] > '9') && pan[i] != '*')
-                    return ERR_NOK;
+                    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
             hasPan = true;
         } else {
             LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
             if (status != ISO_ERR_FIELD_NOT_EXIST)
-                return ERR_NOK;
+                ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
         }
     }
 
     result = isoDecodeMerchantField(txn, true);
     if (result != ERR_OK)
-        return result;
+        ISO_TRACE_RETURN_STATUS(Error_t, (result));
 
     if (hasPan) {
         memset(txn->core.pan, 0, sizeof txn->core.pan);
         memcpy(txn->core.pan, pan, strlen(pan) + 1u);
         LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
     }
+    ISO_TRACE_POINT("balance-inputs-validated");
     txn->extention.balance.available = amounts.available;
     txn->extention.balance.ledger = amounts.ledger;
     if (amounts.fromAdditionalAmounts) {
@@ -305,12 +365,16 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
         LOG_ISO("Parser: balance txn amount is in Bit 4. available = %llu",
                 (unsigned long long)amounts.available);
     }
-    return ERR_OK;
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
+/* Contract: Delegate optional DE48 parsing to the staged merchant decoder. Propagate its
+ * local error without independently changing the host response code.
+ */
 static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
+    ISO_TRACE_ENTER();
     (void)buf;
-    return isoDecodeMerchantField(txn, true);
+    ISO_TRACE_RETURN_STATUS(Error_t, (isoDecodeMerchantField(txn, true)));
 }
 
 /*********************************************************************************************
@@ -319,7 +383,12 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
  *                                                                                           *
  ********************************************************************************************/
 
+/* Contract: Legacy inactive MAC helper retained exactly as part of the original
+ * application. This diagnostic revision does not enable, certify or alter
+ * verification behavior.
+ */
 static Error_t checkMac(const char* data, size_t len) {
+    ISO_TRACE_ENTER();
     DEFINE_BYTE_ARRAY(isoMac, 128);
     DEFINE_BYTE_ARRAY(mac, LEN_MAX_ISO_MAC);
     ped()->getMac(16, data, len, mac);
@@ -337,10 +406,10 @@ static Error_t checkMac(const char* data, size_t len) {
         }
     }
     if (!isMacRetrived || size != LEN_MAX_ISO_MAC)
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     int res = memcmp(isoMac, mac, LEN_MAX_ISO_MAC);
-    RETURN_VALUE_IF_NOT(res, 0, ;, ERR_NOK);
-    return ERR_OK;
+    RETURN_VALUE_IF_NOT(res, 0, ISO_TRACE_GUARD_STATUS(ERR_NOK), ERR_NOK);
+    ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
 }
 
 static const IsoTransaction templates[] = {
@@ -408,12 +477,16 @@ static const IsoTransaction templates[] = {
      .builder = NULL,
      .parser  = isoParseBalanceResponse}};
 
+/* Contract: Find an immutable descriptor for the requested MTI and processing-code
+ * route. Return NULL when the combination is not registered.
+ */
 const IsoTransaction* isoFindTransaction(Mti_t mti, PrCode_t prcode) {
+    ISO_TRACE_ENTER();
     for (size_t i = 0; i < ARRAY_SIZE(templates); i++) {
         if (templates[i].mti == mti && templates[i].prcode == prcode) {
-            return &templates[i];
+            ISO_TRACE_RETURN(const IsoTransaction*, (&templates[i]));
         }
     }
-    return NULL;
+    ISO_TRACE_RETURN(const IsoTransaction*, (NULL));
 }
 

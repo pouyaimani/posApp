@@ -1,5 +1,10 @@
+/* Application trace revision (diagnostics only): DE48 structural validation, bounded per-item staging and checked SDK
+ * results. No heap scratch is required after ISO field storage is available.
+ * Define ISO8583_TRACE_ENABLED=1 for metadata-only control-flow tracing.
+ */
 /* Transaction-private DE48 decoding, separate from the request setters. */
 #include "isoHelper.h"
+#include "isoTrace.h"
 #include "isoResponseFields.h"
 #include "isoFieldView.h"
 #include "settings/settings.h"
@@ -37,64 +42,91 @@ typedef struct {
     char dateTime[7];
 } MerchantUpdate;
 
+/* Contract: Erase the given writable span using volatile byte stores. The caller
+ * supplies the actual extent; this does not release or transfer storage
+ * ownership.
+ */
 static void clearBytes(void* ptr, size_t size) {
+    ISO_TRACE_ENTER();
     volatile unsigned char* p = ptr;
     while (size--)
         *p++ = 0;
+    ISO_TRACE_LEAVE();
 }
 
+/* Contract: Track recognized state-changing tags in the staging object. Reject ambiguous
+ * repeated known tags without applying external updates.
+ */
 static bool addTag(MerchantUpdate* update, unsigned flag) {
+    ISO_TRACE_ENTER();
     if (update->seen & flag)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     update->seen |= flag;
-    return true;
+    ISO_TRACE_RETURN_BOOL(bool, (true));
 }
 
+/* Contract: Check the unpacked LTV logical length and exact terminated hex
+ * representation against the actual item storage before decoding.
+ */
 static bool valueLength(const LtvStructInfo* tag, size_t* length) {
+    ISO_TRACE_ENTER();
     if (tag->len < 1 || (size_t)tag->len > LTV_MAX_VALUE + 1u)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     *length = ((size_t)tag->len - 1u) * 2u;
     if (*length >= sizeof tag->data)
-        return false;
-    return tag->data[*length] == '\0' &&
-           memchr(tag->data, '\0', *length) == NULL;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
+    ISO_TRACE_RETURN_BOOL(bool, (tag->data[*length] == '\0' &&
+           memchr(tag->data, '\0', *length) == NULL));
 }
 
+/* Contract: Decode bounded merchant text, honor its existing delimiter, and convert only
+ * the selected source span into staged name storage. Reject values that do not
+ * fit.
+ */
 static bool readName(const LtvStructInfo* tag, size_t length, MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     char source[LTV_MAX_VALUE + 1u];
     if (!isoReadHexText(tag->data, length, source, sizeof source))
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     char* end = strchr(source, '\\');
     size_t inputLen = end ? (size_t)(end - source) : strlen(source);
     LOG_ISO("merchantFa (%zu): %.*s", inputLen, (int)inputLen, source);
-    return isoConvertMerchantName(source, inputLen, update->name, sizeof update->name);
+    ISO_TRACE_RETURN_BOOL(bool, (isoConvertMerchantName(source, inputLen, update->name, sizeof update->name)));
 }
 
+/* Contract: Validate the fixed date/time text and basic range checks, then stage the
+ * existing SDK representation. Do not update the RTC here.
+ */
 static bool readDateTime(const LtvStructInfo* tag, size_t length, MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     char date[15];
     if (length != 28u || !isoReadHexText(tag->data, length, date, sizeof date))
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     unsigned part[7];
     for (size_t i = 0; i < 7u; ++i) {
         uint64_t value;
         if (!isoReadDecimal(date + 2u * i, 2u, &value))
-            return false;
+            ISO_TRACE_RETURN_BOOL(bool, (false));
         part[i] = (unsigned)value;
     }
     /* Preserve century omission in the existing SDK format. Check basic
        component ranges only; don't assume a particular calendar. */
     if (part[2] == 0u || part[2] > 12u || part[3] == 0u || part[3] > 31u ||
         part[4] > 23u || part[5] > 59u || part[6] > 59u)
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     for (size_t i = 0; i < 6u; ++i) {
         unsigned n = part[i + 1u];
         update->dateTime[i] = (char)(((n / 10u) << 4u) | (n % 10u));
     }
     update->dateTime[6] = 0;
-    return true;
+    ISO_TRACE_RETURN_BOOL(bool, (true));
 }
 
+/* Contract: Validate the existing voucher input format in bounded staging storage. No
+ * SDK operation or transaction update occurs in this preflight helper.
+ */
 static bool readPinInput(const LtvStructInfo* tag, size_t length, MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     unsigned char text[33] = {0};
     /* Validate the format expected by the existing SDK path before reading
        or invoking it. Do not change the supplied PED cryptographic call. */
@@ -102,16 +134,21 @@ static bool readPinInput(const LtvStructInfo* tag, size_t length, MerchantUpdate
     if (ok)
         ok = hex2data(update->pinInput, text, sizeof update->pinInput) == 0;
     clearBytes(text, sizeof text);
-    return ok;
+    ISO_TRACE_RETURN_BOOL(bool, (ok));
 }
 
+/* Contract: Invoke the existing voucher SDK operation after validation. Check return
+ * status and output capacity before copying into staging; clear temporary
+ * storage.
+ */
 static Error_t completePin(MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     unsigned char output[32] = {0};
     Error_t result = ERR_NOK;
     /* Same existing operation and input length, but honor the SDK result
        and check destination capacity before publishing any output. */
     if (!ped())
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     PedErr_t status = OOP_CALL(ped(), encryptAccountData, update->pinInput,
                                (int)sizeof update->pinInput, output);
     if (status == PED_ERR_OK) {
@@ -125,42 +162,47 @@ static Error_t completePin(MerchantUpdate* update) {
         }
     }
     clearBytes(output, sizeof output);
-    return result;
+    ISO_TRACE_RETURN_STATUS(Error_t, (result));
 }
 
+/* Contract: Dispatch a single already-decoded LTV item by the registered tag. Stage
+ * supported fields, reject invalid/duplicate or wrong-transaction tags, and
+ * ignore unknown tags.
+ */
 static bool readTag(const LtvStructInfo* tag, TxnData* txn, MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     size_t length;
     if (!valueLength(tag, &length))
-        return false;
+        ISO_TRACE_RETURN_BOOL(bool, (false));
     /* Current registered tag IDs are decimal text; other valid hex tags
        remain unknown and are ignored, never used as uninitialized IDs. */
     uint64_t id;
     if (!isoReadDecimal(tag->tag, 2u, &id)) {
         LOG_ISO("Unknown tag %s", tag->tag);
-        return true;
+        ISO_TRACE_RETURN_BOOL(bool, (true));
     }
     switch (id) {
     case TAG_MERCHANT_NAME:
-        return addTag(update, HAS_NAME) && readName(tag, length, update);
+        ISO_TRACE_RETURN_BOOL(bool, (addTag(update, HAS_NAME) && readName(tag, length, update)));
     case TAG_MERCHANT_PHONE:
-        return addTag(update, HAS_PHONE) &&
-               isoReadHexText(tag->data, length, update->phone, sizeof update->phone);
+        ISO_TRACE_RETURN_BOOL(bool, (addTag(update, HAS_PHONE) &&
+               isoReadHexText(tag->data, length, update->phone, sizeof update->phone)));
     case TAG_MERCHANT_UNIQUE_ID:
-        return addTag(update, HAS_ID) &&
-               isoReadHexText(tag->data, length, update->uniqueId, sizeof update->uniqueId);
+        ISO_TRACE_RETURN_BOOL(bool, (addTag(update, HAS_ID) &&
+               isoReadHexText(tag->data, length, update->uniqueId, sizeof update->uniqueId)));
     case TAG_VOUCHER_SERIAL:
-        return txn->core.txnType == TXN_VOUCHER && addTag(update, HAS_SERIAL) &&
-               length != 0u && isoReadHexText(tag->data, length, update->serial, sizeof update->serial);
+        ISO_TRACE_RETURN_BOOL(bool, (txn->core.txnType == TXN_VOUCHER && addTag(update, HAS_SERIAL) &&
+               length != 0u && isoReadHexText(tag->data, length, update->serial, sizeof update->serial)));
     case TAG_VOUCHER_PIN:
-        return txn->core.txnType == TXN_VOUCHER && addTag(update, HAS_PIN) &&
-               readPinInput(tag, length, update);
+        ISO_TRACE_RETURN_BOOL(bool, (txn->core.txnType == TXN_VOUCHER && addTag(update, HAS_PIN) &&
+               readPinInput(tag, length, update)));
     case TAG_SWITCH_DATETIME:
-        return addTag(update, HAS_TIME) && readDateTime(tag, length, update);
+        ISO_TRACE_RETURN_BOOL(bool, (addTag(update, HAS_TIME) && readDateTime(tag, length, update)));
     case TAG_FORCE_TMS:
-        return addTag(update, HAS_TMS);
+        ISO_TRACE_RETURN_BOOL(bool, (addTag(update, HAS_TMS)));
     default:
         LOG_ISO("Unknown tag %d", (int)id);
-        return true;
+        ISO_TRACE_RETURN_BOOL(bool, (true));
     }
 }
 
@@ -169,8 +211,13 @@ static bool readTag(const LtvStructInfo* tag, TxnData* txn, MerchantUpdate* upda
    their hex contents and populates the same structure as before. The first
    pass checks the entire structure and 15-item limit before any semantic
    processing or per-tag diagnostic output. The second pass stages updates. */
+/* Contract: Walk bounded complete record spans with one reusable item. First pass
+ * performs structural validation; second pass stages recognized values.
+ * Enforce the item limit and final marker rule.
+ */
 static Error_t visitLtv(const char* buffer, size_t size, TxnData* txn,
                         MerchantUpdate* update) {
+    ISO_TRACE_ENTER();
     LtvStructInfo item = {0};
     size_t pos = 0, count = 0;
     LtvError_t error = LTV_OK;
@@ -227,30 +274,47 @@ cleanup:
     if (error != LTV_OK)
         LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", (int)error);
     clearBytes(&item, sizeof item);
-    return result;
+    ISO_TRACE_RETURN_STATUS(Error_t, (result));
 }
 
+/* Contract: Validate the complete private-data payload, stage updates, then perform
+ * checked SDK operations. Publish in-memory fields only on success and wipe
+ * temporary staging. External effects may not be reversible.
+ */
 Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn) {
+    ISO_TRACE_ENTER();
     if (!buffer || !txn)
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     DevSettings* cfg = settings();
     if (!cfg)
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     if (size == 0u)
-        return ERR_OK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
     MerchantUpdate update = {0};
     Error_t result = ERR_NOK;
-    if (visitLtv(buffer, size, txn, NULL) != ERR_OK ||
-        visitLtv(buffer, size, txn, &update) != ERR_OK)
+    if (visitLtv(buffer, size, txn, NULL) != ERR_OK) {
+        ISO_TRACE_POINT("ltv-structure-invalid");
         goto cleanup;
+    }
+    ISO_TRACE_POINT("ltv-structure-validated");
+    if (visitLtv(buffer, size, txn, &update) != ERR_OK) {
+        ISO_TRACE_POINT("ltv-values-invalid");
+        goto cleanup;
+    }
+    ISO_TRACE_POINT("ltv-values-staged");
     /* Complete checked SDK operations only after all tags are validated.
        RTC changes cannot be rolled back by this function. */
-    if ((update.seen & HAS_PIN) && completePin(&update) != ERR_OK)
+    if ((update.seen & HAS_PIN) && completePin(&update) != ERR_OK) {
+        ISO_TRACE_POINT("merchant-sdk-step-failed");
         goto cleanup;
+    }
     if ((update.seen & HAS_TIME) &&
-        (!sys() || OOP_CALL(sys(), setDateTimeBcd, update.dateTime) != SYS_ERR_OK))
+        (!sys() || OOP_CALL(sys(), setDateTimeBcd, update.dateTime) != SYS_ERR_OK)) {
+        ISO_TRACE_POINT("merchant-rtc-failed");
         goto cleanup;
+    }
 
+    ISO_TRACE_POINT("merchant-sdk-steps-complete");
     /* Commit in-memory fields only after every requested operation succeeded.
        Missing tags leave previously stored values untouched. */
     if (update.seen & HAS_NAME) {
@@ -275,28 +339,35 @@ Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn) {
     }
     if (update.seen & HAS_TMS)
         cfg->server.forceTMS = 1;
+    ISO_TRACE_POINT("merchant-updates-committed");
     result = ERR_OK;
 cleanup:
+    ISO_TRACE_POINT("merchant-staging-cleanup");
     clearBytes(&update, sizeof update);
-    return result;
+    ISO_TRACE_RETURN_STATUS(Error_t, (result));
 }
 
 /* DE48 is already owned by the parsed message. Synchronous decoding reads
    the borrowed bytes only during the two validation/staging passes; the
    existing SDK calls occur after all reads from this span have finished. */
+/* Contract: Synchronously consume a read-only view of the current DE48 bytes. Keep
+ * required/optional semantics and text validation; finish all borrowed reads
+ * before external operations.
+ */
 Error_t isoDecodeMerchantField(TxnData* txn, bool optional) {
+    ISO_TRACE_ENTER();
     if (!txn)
-        return ERR_NULL_PARAMETER;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NULL_PARAMETER));
     IsoFieldView view;
     IsoStatus_t status = isoGetFieldView(iso8583(), ELEMENT_ADDITIONAL_DATA_PRIVATE, &view);
     if (status == ISO_ERR_FIELD_NOT_EXIST)
-        return optional ? ERR_OK : ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (optional ? ERR_OK : ERR_NOK));
     if (status != ISO_OK || view.length >= 1028u)
-        return ERR_NOK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
     if (view.length == 0u)
-        return ERR_OK;
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_OK));
     /* Preserve getStr's exact text validation and previous receive cap. */
     if (!view.data || memchr(view.data, 0, view.length) != NULL)
-        return ERR_NOK;
-    return decodeMerchantDesc((const char*)view.data, view.length, txn);
+        ISO_TRACE_RETURN_STATUS(Error_t, (ERR_NOK));
+    ISO_TRACE_RETURN_STATUS(Error_t, (decodeMerchantDesc((const char*)view.data, view.length, txn)));
 }
