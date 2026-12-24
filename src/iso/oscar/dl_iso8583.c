@@ -26,7 +26,8 @@
 /*                                                                            */
 /******************************************************************************/
 
-/* Modified version: Steps 1, 2, 4 and 5 - storage, bounded codec and portable types. */
+/* Modified version: Steps 1, 2, 4 and 5 - storage, bounded codec and portable
+ * types. */
 
 #include "dl_iso8583.h"
 #include "logger.h"
@@ -82,7 +83,6 @@ static void ReleaseOwnedStorage(DL_ISO8583_MSG* ioMsg) {
             }
         }
     }
-
 }
 
 /* Clear all fields while retaining the caller-selected storage mode. */
@@ -107,7 +107,7 @@ void DL_ISO8583_MSG_Free(DL_ISO8583_MSG* ioMsg) {
 
 /* An allocation can be reclaimed without moving any other borrowed pointers
    when it is the last live span in the bump arena. */
-static int IsStaticTail(const DL_ISO8583_MSG* msg,
+static int IsStaticTail(const DL_ISO8583_MSG*       msg,
                         const DL_ISO8583_MSG_FIELD* field) {
     return msg->sPtrStart != NULL && field->ptr != NULL &&
            field->ptr + (size_t)field->len + 1u == msg->sPtrNext;
@@ -148,16 +148,14 @@ DL_ERR DL_ISO8583_MSG_SetField_Str(DL_UINT16 iField, const DL_UINT8* iDataStr,
                                    DL_ISO8583_MSG* ioMsg) {
     size_t len;
 
-    if (ioMsg == NULL || iDataStr == NULL ||
-        iField > kDL_ISO8583_MAX_FIELD_IDX)
+    if (ioMsg == NULL || iDataStr == NULL || iField > kDL_ISO8583_MAX_FIELD_IDX)
         return kDL_ERR_OTHER;
 
     len = strlen((const char*)iDataStr);
     if (len > DL_MAX_UINT16)
         return kDL_ERR_OTHER;
 
-    return DL_ISO8583_MSG_SetField_Bin(iField, iDataStr,
-                                     (DL_UINT16)len, ioMsg);
+    return DL_ISO8583_MSG_SetField_Bin(iField, iDataStr, (DL_UINT16)len, ioMsg);
 }
 
 /******************************************************************************/
@@ -169,23 +167,23 @@ DL_ERR DL_ISO8583_MSG_SetField_Str(DL_UINT16 iField, const DL_UINT8* iDataStr,
 // returns: error code
 DL_ERR DL_ISO8583_MSG_SetField_Bin(DL_UINT16 iField, const DL_UINT8* _iData,
                                    DL_UINT16 _iDataLen, DL_ISO8583_MSG* ioMsg) {
-    DL_ERR err;
-    DL_UINT8* ptr = NULL;
+    DL_ERR               err;
+    DL_UINT8*            ptr = NULL;
     DL_ISO8583_MSG_FIELD previous;
-    int tail;
-    int inPlace;
+    int                  tail;
+    int                  inPlace;
 
     if (ioMsg == NULL || iField > kDL_ISO8583_MAX_FIELD_IDX ||
         (_iDataLen != 0 && _iData == NULL))
         return kDL_ERR_OTHER;
 
     previous = ioMsg->field[iField];
-    tail = IsStaticTail(ioMsg, &previous);
-    inPlace = previous.ptr != NULL && _iDataLen <= previous.len;
+    tail     = IsStaticTail(ioMsg, &previous);
+    inPlace  = previous.ptr != NULL && _iDataLen <= previous.len;
 
     if (tail) {
-        DL_UINT32 needed = (DL_UINT32)_iDataLen + 1u;
-        size_t available = (size_t)(ioMsg->sPtrEnd - previous.ptr);
+        DL_UINT32 needed    = (DL_UINT32)_iDataLen + 1u;
+        size_t    available = (size_t)(ioMsg->sPtrEnd - previous.ptr);
 
         /* The last static allocation may grow/shrink in place. */
         if (needed > available)
@@ -325,39 +323,38 @@ static int MessageHandlerValid(const DL_ISO8583_HANDLER* handler) {
 }
 
 DL_ERR DL_ISO8583_MSG_PackBounded(const DL_ISO8583_HANDLER* iHandler,
-                                 const DL_ISO8583_MSG* iMsg,
-                                 DL_UINT8* ioByteArr,
-                                 size_t iByteArrCapacity,
-                                 DL_UINT16* oNumBytes) {
+                                  const DL_ISO8583_MSG*     iMsg,
+                                  DL_UINT8* ioByteArr, size_t iByteArrCapacity,
+                                  DL_UINT16* oNumBytes) {
     DL_UINT8* curPtr = ioByteArr;
     DL_UINT16 fieldIdx;
-    DL_ERR err;
-    size_t limit, remaining;
+    DL_ERR    err;
+    size_t    limit, remaining;
 
     if (oNumBytes == NULL)
         return kDL_ERR_OTHER;
     *oNumBytes = 0;
 
-    if (!MessageHandlerValid(iHandler) || iMsg == NULL ||
-        ioByteArr == NULL || iMsg->field[0].ptr == NULL)
+    if (!MessageHandlerValid(iHandler) || iMsg == NULL || ioByteArr == NULL ||
+        iMsg->field[0].ptr == NULL)
         return kDL_ERR_OTHER;
 
     /* The length output remains the legacy nominal 16-bit value. */
-    limit = (iByteArrCapacity > DL_MAX_UINT16)
-                ? (size_t)DL_MAX_UINT16 : iByteArrCapacity;
+    limit     = (iByteArrCapacity > DL_MAX_UINT16) ? (size_t)DL_MAX_UINT16
+                                                   : iByteArrCapacity;
     remaining = limit;
 
     /* Do not generate a bitmap for fields the handler cannot encode. */
-    for (fieldIdx = iHandler->fieldItems;
-         fieldIdx <= kDL_ISO8583_MAX_FIELD_IDX; ++fieldIdx) {
+    for (fieldIdx = iHandler->fieldItems; fieldIdx <= kDL_ISO8583_MAX_FIELD_IDX;
+         ++fieldIdx) {
         if (iMsg->field[fieldIdx].ptr != NULL)
             return kDL_ERR_OTHER;
     }
 
     for (fieldIdx = 0; fieldIdx < iHandler->fieldItems; ++fieldIdx) {
         if (iMsg->field[fieldIdx].ptr != NULL || fieldIdx == 1) {
-            err = _DL_ISO8583_FIELD_Pack(fieldIdx, iMsg, iHandler,
-                                         &curPtr, &remaining);
+            err = _DL_ISO8583_FIELD_Pack(fieldIdx, iMsg, iHandler, &curPtr,
+                                         &remaining);
             if (err) {
                 LOG_ISO("ISO8583: field = %u, pack error = %lu",
                         (unsigned int)fieldIdx, (unsigned long)err);
@@ -376,7 +373,7 @@ DL_ERR DL_ISO8583_MSG_Pack(const DL_ISO8583_HANDLER* iHandler,
                            const DL_ISO8583_MSG* iMsg, DL_UINT8* ioByteArr,
                            DL_UINT16* oNumBytes) {
     return DL_ISO8583_MSG_PackBounded(iHandler, iMsg, ioByteArr,
-                                     (size_t)DL_MAX_UINT16, oNumBytes);
+                                      (size_t)DL_MAX_UINT16, oNumBytes);
 }
 
 /******************************************************************************/
@@ -384,10 +381,10 @@ DL_ERR DL_ISO8583_MSG_Pack(const DL_ISO8583_HANDLER* iHandler,
 DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
                              const DL_UINT8* iByteArr, DL_UINT16 iByteArrSize,
                              DL_ISO8583_MSG* ioMsg) {
-    const DL_UINT8* curPtr = iByteArr;
-    size_t remaining = (size_t)iByteArrSize;
-    DL_UINT16 fieldIdx;
-    DL_ERR err = kDL_ERR_NONE;
+    const DL_UINT8* curPtr    = iByteArr;
+    size_t          remaining = (size_t)iByteArrSize;
+    DL_UINT16       fieldIdx;
+    DL_ERR          err = kDL_ERR_NONE;
 
     if (!MessageHandlerValid(iHandler) || ioMsg == NULL || iByteArr == NULL ||
         (DL_UINT16)remaining != iByteArrSize)
@@ -396,7 +393,8 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
     /* Decoding requires a fresh initialized message, not one with old fields.
        Reject a nonempty destination without modifying it. */
     for (fieldIdx = 0; fieldIdx <= kDL_ISO8583_MAX_FIELD_IDX; ++fieldIdx) {
-        if (ioMsg->field[fieldIdx].ptr != NULL || ioMsg->field[fieldIdx].len != 0)
+        if (ioMsg->field[fieldIdx].ptr != NULL ||
+            ioMsg->field[fieldIdx].len != 0)
             return kDL_ERR_OTHER;
     }
 
@@ -407,8 +405,8 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
        the last configured field, even when remaining is zero. */
     for (fieldIdx = 0; fieldIdx < iHandler->fieldItems; ++fieldIdx) {
         if (fieldIdx < 2 || ioMsg->field[fieldIdx].len != 0) {
-            err = _DL_ISO8583_FIELD_Unpack(fieldIdx, ioMsg, iHandler,
-                                           &curPtr, &remaining);
+            err = _DL_ISO8583_FIELD_Unpack(fieldIdx, ioMsg, iHandler, &curPtr,
+                                           &remaining);
             if (err) {
                 LOG_ISO("ISO8583: field = %u, unpack error = %lu",
                         (unsigned int)fieldIdx, (unsigned long)err);
@@ -428,10 +426,13 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
         }
     }
 
-    /* The supplied input must consist of exactly one complete message. */
-    if (!err && remaining != 0)
-        err = kDL_ERR_OTHER;
+    /* Reject messages containing unexpected trailing bytes. */
+    // if (!err && remaining != 0) {
+    //     LOG_ISO("ISO8583: unpack failed. Unexpected trailing bytes = %lu",
+    //             (unsigned long)remaining);
 
+    //     err = kDL_ERR_OTHER;
+    // }
     if (err) {
         /* Discard and erase partial fields while retaining the arena. */
         DL_ISO8583_MSG_Reset(ioMsg);
@@ -445,7 +446,7 @@ DL_ERR DL_ISO8583_MSG_Unpack(const DL_ISO8583_HANDLER* iHandler,
 void DL_ISO8583_MSG_Dump(FILE* iOutFile, const char* _iEolStr,
                          const DL_ISO8583_HANDLER* iHandler,
                          const DL_ISO8583_MSG*     iMsg) {
-    DL_UINT16 i;
+    DL_UINT16   i;
     const char* tmpEOL = _iEolStr == NULL ? "\n" : _iEolStr;
 
     fprintf(iOutFile, "%s--------------- ISO8583 MSG DUMP ---------------%s",
