@@ -12,15 +12,7 @@
 #include "txnMgr/magCardTxnCtx.h"
 #include "version.h"
 
-enum {
-    TAG_MERCHANT_NAME      = 31,
-    TAG_MERCHANT_PHONE     = 34,
-    TAG_VOUCHER_SERIAL     = 40,
-    TAG_VOUCHER_PIN        = 41,
-    TAG_SWITCH_DATETIME    = 50,
-    TAG_FORCE_TMS          = 94,
-    TAG_MERCHANT_UNIQUE_ID = 98,
-};
+
 
 /**
  * @brief Convert EMV Track 2 (tag 57) from packed BCD to
@@ -100,177 +92,6 @@ static bool emvTrack2ToString(const uint8_t* input, size_t inputLen,
     output[length] = '\0';
 
     return true;
-}
-
-static int parse2Digits(const unsigned char* p) {
-    char buf[3] = {(char)p[0], (char)p[1], '\0'};
-    int  dig;
-    STRING_TO_U8(buf, (uint8_t*)&dig);
-    return dig;
-}
-
-static int8_t pedDecrypt(void* buffer, int bufLen, void* decryptedData) {
-    RETURN_VALUE_IF_NULL(buffer, ;, ERR_NULL_PARAMETER);
-    RETURN_VALUE_IF_NULL(decryptedData, ;, ERR_NULL_PARAMETER);
-    PedErr_t result =
-        OOP_CALL(ped(), encryptAccountData, buffer, bufLen, decryptedData);
-    return result == PED_ERR_OK ? ERR_OK : ERR_NOK;
-}
-
-static int dtSetSystemDateTime(const int input[6]) {
-    uint8_t dt[7] = {0};
-
-    for (int i = 0; i < 6; i++) {
-        dt[i] = toBcd(input[i]);
-    }
-
-    return OOP_CALL(sys(), setDateTimeBcd, dt);
-}
-
-static void handleMerchantName(LtvStructInfo* tag) {
-    DEFINE_BYTE_ARRAY(tmpBuffer, 512);
-
-    memset(settings()->terminal.merchantName, 0,
-           sizeof(settings()->terminal.merchantName));
-
-    hexStringToBytes(tag->data, tag->len - 1, tmpBuffer);
-
-    char*  end = strchr((char*)tmpBuffer, '\\');
-    size_t len =
-        end ? (size_t)(end - (char*)tmpBuffer) : strlen((char*)tmpBuffer);
-
-    LOG_ISO("merchantFa (%zu): %.*s", len, (int)len, tmpBuffer);
-
-    convertStrNoNumber((char*)tmpBuffer, (int)len, 0, 4, 5,
-                       settings()->terminal.merchantName);
-
-    LOG_ISO("merchantName (%zu): %s", strlen(settings()->terminal.merchantName),
-            settings()->terminal.merchantName);
-}
-
-static void handleMerchantPhone(LtvStructInfo* tag) {
-    memset(settings()->terminal.merchantPhone, 0x00,
-           sizeof(settings()->terminal.merchantPhone));
-    hexStringToBytes(tag->data, tag->len - 1,
-                     (unsigned char*)settings()->terminal.merchantPhone);
-    LOG_ISO("MerchantPhone [%s]", settings()->terminal.merchantPhone);
-}
-
-static void handleSwitchDateTime(LtvStructInfo* tag) {
-    int           dateTime[6] = {0};
-    unsigned char tempBuf[64] = {0};
-
-    hexStringToBytes(tag->data, tag->len - 1, tempBuf);
-
-    for (int i = 0; i < 6; i++) {
-        dateTime[i] = parse2Digits(tempBuf + 2 + (i * 2));
-    }
-
-    dtSetSystemDateTime(dateTime);
-}
-
-static void handleVoucherSerial(LtvStructInfo* tag, TxnData* txn) {
-    hexStringToBytes(tag->data, tag->len - 1,
-                     txn->extention.charge.chargeSerial);
-    LOG_ISO("charge serial = %s", txn->extention.charge.chargeSerial);
-}
-
-static void handleVoucherPin(LtvStructInfo* tag, TxnData* txn) {
-    if (!tag || !txn) {
-        LOG_ISO("handleVoucherPin: rejected: tag or txn is NULL");
-        return;
-    }
-    TRACE_POINT;
-    char          temp[128] = {0};
-    int           pinLen    = 0;
-    unsigned char pinTemp[64];
-    unsigned char pinBytes[32];
-    unsigned char pinData[32];
-    unsigned int  outLen = 0;
-    TRACE_POINT;
-    strcpy(temp, tag->data);
-    TRACE_POINT;
-    pinLen = strlen(temp) / 2;
-    memset(pinTemp, 0x00, sizeof(pinTemp));
-    memset(pinBytes, 0x00, sizeof(pinBytes));
-    memset(pinData, 0x00, sizeof(pinData));
-    TRACE_POINT;
-    hexStringToBytes(temp, pinLen, pinTemp); // Pin
-    TRACE_POINT;
-    pinLen /= 2;
-    hex2data(pinBytes, pinTemp, pinLen);
-    TRACE_POINT;
-    pedDecrypt(pinBytes, 16, pinData);
-    TRACE_POINT;
-    strcpy(txn->extention.charge.chargePin, (const char*)pinData);
-    TRACE_POINT;
-    LOG_ISO("charge pin = %s", pinData);
-}
-
-static void handleMerchantUniqueId(LtvStructInfo* tag) {
-    memset(settings()->terminal.merchantUniqueId, 0x00,
-           sizeof(settings()->terminal.merchantUniqueId));
-    hexStringToBytes(tag->data, tag->len - 1,
-                     (unsigned char*)settings()->terminal.merchantUniqueId);
-    LOG_ISO("settings()->terminal.merchantUniqueId = %s",
-            settings()->terminal.merchantUniqueId);
-}
-
-void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn) {
-    uint16_t ltvInfoSize = 15 * sizeof(LtvStructInfo);
-
-    LtvStructInfo* tags = MEM_ALLOC(ltvInfoSize);
-    if (tags == NULL) {
-        LOG_ERROR(" allocating memory failed");
-        return;
-    }
-    memset(tags, 0, ltvInfoSize);
-    size_t     itemCount = 0;
-    LtvError_t err = unpackLtv(buffer, size, tags, 15, &itemCount);
-    if (err != LTV_OK || itemCount > 15u) {
-        LOG_ERROR("decodeMerchantDesc: unpack tlv failed. err = %d", err);
-        MEM_FREE(tags);
-        return;
-    }
-
-    for (int i = 0; i < itemCount; i++) {
-        uint16_t tag;
-        STRING_TO_U16(tags[i].tag, (uint16_t*)&tag);
-        LOG_ISO("decodeMerchantDesc: i = %d, tag = %s , itag = %d", i,
-                tags[i].tag, tag);
-        switch (tag) {
-        case TAG_MERCHANT_NAME:
-            handleMerchantName(&tags[i]);
-            break;
-
-        case TAG_MERCHANT_PHONE:
-            handleMerchantPhone(&tags[i]);
-            break;
-
-        case TAG_SWITCH_DATETIME:
-            handleSwitchDateTime(&tags[i]);
-            break;
-        case TAG_VOUCHER_SERIAL:
-            handleVoucherSerial(&tags[i], txn);
-            break;
-        case TAG_VOUCHER_PIN:
-            handleVoucherPin(&tags[i], txn);
-            break;
-
-        case TAG_FORCE_TMS:
-            settings()->server.forceTMS = 1;
-            break;
-
-        case TAG_MERCHANT_UNIQUE_ID:
-            handleMerchantUniqueId(&tags[i]);
-            break;
-
-        default:
-            LOG_ISO("Unknown tag %d", tag);
-            break;
-        }
-    }
-    MEM_FREE(tags);
 }
 
 /*********************************************************************************************
@@ -731,10 +552,11 @@ static int8_t getBit48(TxnData* data, void* userData) {
         return ERR_NOK;
     IsoStatus_t status = iso8583()->getStr(ELEMENT_ADDITIONAL_DATA_PRIVATE,
                                           feild, feildSize);
+    Error_t result = status == ISO_OK ? ERR_OK : ERR_NOK;
     if (status == ISO_OK && feild[0] != 0)
-        decodeMerchantDesc(feild, strlen(feild), data);
+        result = decodeMerchantDesc(feild, strlen(feild), data);
     MEM_FREE(feild);
-    return status == ISO_OK ? ERR_OK : ERR_NOK;
+    return result;
 }
 
 static int8_t setMac(TxnData* data, uint8_t feild) {

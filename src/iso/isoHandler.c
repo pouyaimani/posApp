@@ -7,6 +7,8 @@
 #include "utility/arith.h"
 #include "magReader/magReader.h"
 #include "isoHelper.h"
+#include "isoResponseFields.h"
+#include "logger.h"
 
 /*********************************************************************************************
  *                                                                                           *
@@ -92,46 +94,31 @@ cleanup:
     return result;
 }
 
-static void decodeBalanceValue(char* str, char* out, size_t len) {
-    int  index          = 0;
-    char accountType[3] = {0};
-    char balanceType[3] = {0};
-    char currency[5]    = {0};
-    char debitType[2]   = {0};
-    char balance[13]    = {0};
-
-    LOG_ISO("decodeBalanceValue::str[%s]", str);
-
-    memcpy(accountType, str + index, 2);
-    index += 2;
-    memcpy(balanceType, str + index, 2);
-    index += 2;
-    memcpy(currency, str + index, 3);
-    index += 3;
-    memcpy(debitType, str + index, 1);
-    index += 1;
-    memcpy(balance, str + index, 12);
-    index += 12;
-    memset(out, 0, len);
-    removeLeadingZeros(balance, out, len);
-}
-
-static Error_t checkIinData(void) {
-    DEFINE_STRING(feild, 128);
+/* Read an optional IIN into staging storage. An absent value must not
+   overwrite an already configured identifier. */
+static Error_t readIinData(char* out, size_t capacity, bool* present) {
+    *present = false;
     IsoStatus_t status = iso8583()->getStr(ELEMENT_ACQUIRING_INSTITUTION_ID,
-                                          feild, sizeof(feild));
-    /* Preserve prior optional-IIN behavior when the field is absent. */
+                                          out, capacity);
     if (status == ISO_ERR_FIELD_NOT_EXIST)
         return ERR_OK;
-    if (status != ISO_OK)
+    if (status != ISO_OK || out[0] == '\0')
         return ERR_NOK;
-    size_t len = strlen(feild);
-    if (len >= sizeof(settings()->terminal.acquirerIIN))
-        return ERR_NOK;
-    memset(settings()->terminal.acquirerIIN, 0,
-           sizeof(settings()->terminal.acquirerIIN));
-    memcpy(settings()->terminal.acquirerIIN, feild, len + 1u);
+    /* Preserve leading zeros in the numeric identifier. */
+    for (size_t i = 0; out[i] != '\0'; ++i)
+        if (out[i] < '0' || out[i] > '9')
+            return ERR_NOK;
+    *present = true;
     return ERR_OK;
+}
+
+static bool readRequiredId(uint16_t field, char* out, size_t capacity) {
+    if (iso8583()->getStr(field, out, capacity) != ISO_OK)
+        return false;
+    for (size_t i = 0; out[i] != '\0'; ++i)
+        if (out[i] != ' ')
+            return true;
+    return false;
 }
 
 /* Merchant description is optional. Only call the decoder for an actual,
@@ -143,9 +130,8 @@ static Error_t readMerchantDesc(TxnData* txn, char* buffer, size_t capacity) {
         return ERR_OK;
     if (status != ISO_OK)
         return ERR_NOK;
-    if (buffer[0] != 0)
-        decodeMerchantDesc(buffer, strlen(buffer), txn);
-    return ERR_OK;
+    return buffer[0] != 0 ? decodeMerchantDesc(buffer, strlen(buffer), txn)
+                          : ERR_OK;
 }
 
 #define KAHROBA_F116_HEADER_LEN 12u
@@ -204,26 +190,29 @@ static Error_t isoParseLogOnResponse(TxnData* txn, ByteArray* buf) {
     if (result != SDK_OK)
         return result;
 #endif
-    const size_t feildSize = 1028;
-    char*        feild     = MEM_ALLOC(feildSize);
-    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
-    memset(feild, 0, feildSize);
-    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
-        MEM_FREE(feild);
+    if (!txn || !settings())
+        return ERR_NULL_PARAMETER;
+    char terminalId[sizeof(settings()->terminal.terminalId)] = {0};
+    if (!readRequiredId(ELEMENT_TERMINAL_ID, terminalId, sizeof terminalId))
         return ERR_NOK;
-    }
-    memset(feild, 0, feildSize);
-    if (iso8583()->getStr(ELEMENT_TERMINAL_ID, feild, feildSize) != ISO_OK ||
-        strlen(feild) >= sizeof(settings()->terminal.terminalId)) {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
-    size_t terminalNumSize = sizeof(settings()->terminal.terminalId);
-    memset(settings()->terminal.terminalId, 0, terminalNumSize);
-    memcpy(settings()->terminal.terminalId, feild, strlen(feild) + 1u);
-    LOG_DEBUG("terminal number = %s", feild);
-    MEM_FREE(feild);
-    RETURN_VALUE_IF_NOT(setWorkingKeys(), ERR_OK, ;, ERR_NOK);
+
+    const size_t fieldSize = 1028;
+    char* field = MEM_ALLOC(fieldSize);
+    if (!field)
+        return ERR_MEMORY_ALLOCATION;
+    Error_t result = readMerchantDesc(txn, field, fieldSize);
+    MEM_FREE(field);
+    if (result != ERR_OK)
+        return result;
+
+    /* Keep the pre-existing working-key SDK calls. Publish the terminal
+       identifier only after the existing key handler reports success. */
+    result = setWorkingKeys();
+    if (result != ERR_OK)
+        return result;
+    memset(settings()->terminal.terminalId, 0, sizeof terminalId);
+    memcpy(settings()->terminal.terminalId, terminalId, strlen(terminalId) + 1u);
+    LOG_DEBUG("terminal number = %s", settings()->terminal.terminalId);
     return ERR_OK;
 }
 
@@ -239,30 +228,34 @@ static Error_t isoParseCfgResponse(TxnData* txn, ByteArray* buf) {
     if (result != SDK_OK)
         return result;
 #endif
-    const size_t feildSize = 1028;
-    char*        feild     = MEM_ALLOC(feildSize);
-    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
-    memset(feild, 0, feildSize);
-    if (checkIinData() != ERR_OK) {
-        MEM_FREE(feild);
+    if (!txn || !settings())
+        return ERR_NULL_PARAMETER;
+    char iin[sizeof(settings()->terminal.acquirerIIN)] = {0};
+    char merchantId[sizeof(settings()->terminal.merchantId)] = {0};
+    bool hasIin;
+    Error_t result = readIinData(iin, sizeof iin, &hasIin);
+    if (result != ERR_OK)
+        return result;
+    if (!readRequiredId(ELEMENT_CARD_ACCEPTOR_ID, merchantId, sizeof merchantId))
         return ERR_NOK;
+
+    const size_t fieldSize = 1028;
+    char* field = MEM_ALLOC(fieldSize);
+    if (!field)
+        return ERR_MEMORY_ALLOCATION;
+    result = readMerchantDesc(txn, field, fieldSize);
+    MEM_FREE(field);
+    if (result != ERR_OK)
+        return result;
+
+    if (hasIin) {
+        memset(settings()->terminal.acquirerIIN, 0, sizeof iin);
+        memcpy(settings()->terminal.acquirerIIN, iin, strlen(iin) + 1u);
     }
-    memset(feild, 0, feildSize);
-    if (iso8583()->getStr(ELEMENT_CARD_ACCEPTOR_ID, feild, feildSize) != ISO_OK ||
-        strlen(feild) >= sizeof(settings()->terminal.merchantId)) {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
-    RESET_STRING(settings()->terminal.merchantId);
-    memcpy(settings()->terminal.merchantId, feild, strlen(feild) + 1u);
+    memset(settings()->terminal.merchantId, 0, sizeof merchantId);
+    memcpy(settings()->terminal.merchantId, merchantId, strlen(merchantId) + 1u);
     LOG_ISO("Merchant Id = %s", settings()->terminal.merchantId);
-    memset(feild, 0, feildSize);
-    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
     // compareMac(TAK_INDEX, buf);
-    MEM_FREE(feild);
     settings()->terminal.isCfgDone = true;
     return ERR_OK;
 }
@@ -289,53 +282,27 @@ static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
 }
 
 static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
-    const size_t feildSize = 1028;
-    char*        feild     = MEM_ALLOC(feildSize);
-    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
-    memset(feild, 0, feildSize);
-    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
-    memset(feild, 0, feildSize);
-    DEFINE_STRING(available, 16);
-    DEFINE_STRING(ledger, 16);
-    IsoStatus_t amountStatus =
-        iso8583()->getStr(ELEMENT_ADDITIONAL_AMOUNTS, feild, feildSize);
-    if (amountStatus == ISO_OK) {
-        /* Both decoded entries need their complete source text. */
-        if (strlen(feild) < 40u) {
-            MEM_FREE(feild);
-            return ERR_NOK;
-        }
-        decodeBalanceValue(feild, available, sizeof(available));
-        decodeBalanceValue(feild + 20, ledger, sizeof(ledger));
-        LOG_ISO("Parser: balance txn amount is in Bit 54. available = %s, "
-                "ledger = %s",
-                available, ledger);
-    } else if (amountStatus == ISO_ERR_FIELD_NOT_EXIST &&
-               iso8583()->getStr(ELEMENT_AMOUNT_TRANSACTION, feild,
-                                  feildSize) == ISO_OK) {
-        removeLeadingZeros(feild, available, sizeof(available));
-        LOG_ISO("Parser: balance txn amount is in Bit 4. available = %s",
-                available);
-    } else {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
-    MEM_FREE(feild);
+    (void)buf;
+    if (!txn)
+        return ERR_NULL_PARAMETER;
+    IsoBalanceAmounts amounts;
+    Error_t result = isoReadBalanceAmounts(iso8583(), &amounts);
+    if (result != ERR_OK)
+        return result;
 
+    /* Stage any optional returned PAN; preserve request PAN if absent. */
+    char pan[sizeof(txn->core.pan)] = {0};
+    bool hasPan = false;
     if (txn->core.txnType == TXN_KAHROBA_BALANCE) {
-        DEFINE_STRING(feild, 128);
-        IsoStatus_t status = iso8583()->getStr(ELEMENT_PAN, feild,
-                                               sizeof(feild));
+        IsoStatus_t status = iso8583()->getStr(ELEMENT_PAN, pan, sizeof pan);
         if (status == ISO_OK) {
-            size_t len = strlen(feild);
-            if (len >= sizeof(txn->core.pan))
+            size_t len = strlen(pan);
+            if (len < LEN_MIN_PAN || len > LEN_MAX_PAN)
                 return ERR_NOK;
-            memset(txn->core.pan, 0, sizeof(txn->core.pan));
-            memcpy(txn->core.pan, feild, len + 1u);
-            LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
+            for (size_t i = 0; i < len; ++i)
+                if ((pan[i] < '0' || pan[i] > '9') && pan[i] != '*')
+                    return ERR_NOK;
+            hasPan = true;
         } else {
             LOG_ISO("Parser: failed to extracted pan for kahroba purchase");
             if (status != ISO_ERR_FIELD_NOT_EXIST)
@@ -343,22 +310,41 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
         }
     }
 
-    str2u64(available, &txn->extention.balance.available);
-    str2u64(ledger, &txn->extention.balance.ledger);
+    const size_t fieldSize = 1028;
+    char* field = MEM_ALLOC(fieldSize);
+    if (!field)
+        return ERR_MEMORY_ALLOCATION;
+    result = readMerchantDesc(txn, field, fieldSize);
+    MEM_FREE(field);
+    if (result != ERR_OK)
+        return result;
+
+    if (hasPan) {
+        memset(txn->core.pan, 0, sizeof txn->core.pan);
+        memcpy(txn->core.pan, pan, strlen(pan) + 1u);
+        LOG_ISO("Parser: Kahroba extracted pan = %s", txn->core.pan);
+    }
+    txn->extention.balance.available = amounts.available;
+    txn->extention.balance.ledger = amounts.ledger;
+    if (amounts.fromAdditionalAmounts) {
+        LOG_ISO("Parser: balance txn amount is in Bit 54. available = %llu, ledger = %llu",
+                (unsigned long long)amounts.available, (unsigned long long)amounts.ledger);
+    } else {
+        LOG_ISO("Parser: balance txn amount is in Bit 4. available = %llu",
+                (unsigned long long)amounts.available);
+    }
     return ERR_OK;
 }
 
 static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
-    const size_t feildSize = 1028;
-    char*        feild     = MEM_ALLOC(feildSize);
-    RETURN_VALUE_IF_NULL(feild, ;, ERR_NOK);
-    memset(feild, 0, feildSize);
-    if (readMerchantDesc(txn, feild, feildSize) != ERR_OK) {
-        MEM_FREE(feild);
-        return ERR_NOK;
-    }
-    MEM_FREE(feild);
-    return ERR_OK;
+    (void)buf;
+    const size_t fieldSize = 1028;
+    char* field = MEM_ALLOC(fieldSize);
+    if (!field)
+        return ERR_MEMORY_ALLOCATION;
+    Error_t result = readMerchantDesc(txn, field, fieldSize);
+    MEM_FREE(field);
+    return result;
 }
 
 /*********************************************************************************************

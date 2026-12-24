@@ -15,7 +15,8 @@ typedef struct {
     FeildGetter get;
 } IsoFeildsFunc;
 
-void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn);
+/* Validate the full LTV payload before applying supported updates. */
+Error_t decodeMerchantDesc(const char* buffer, size_t size, TxnData* txn);
 
 Error_t setMti(uint16_t mti);
 
