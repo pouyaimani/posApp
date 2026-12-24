@@ -288,8 +288,6 @@ static Error_t isoParsePurchase(TxnData* txn, ByteArray* buf) {
     return ERR_OK;
 }
 
-static Error_t isoParseBillResponse(TxnData* txn, ByteArray* buf) {}
-
 static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
     const size_t feildSize = 1028;
     char*        feild     = MEM_ALLOC(feildSize);
@@ -350,8 +348,6 @@ static Error_t isoParseBalanceResponse(TxnData* txn, ByteArray* buf) {
     return ERR_OK;
 }
 
-static Error_t isoParsePayResponse(TxnData* txn, ByteArray* buf) {}
-
 static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
     const size_t feildSize = 1028;
     char*        feild     = MEM_ALLOC(feildSize);
@@ -370,30 +366,6 @@ static Error_t isoParseVoucherResponse(TxnData* txn, ByteArray* buf) {
  *                                      Common
  *                                                                                           *
  ********************************************************************************************/
-
-static Error_t isoPack(ByteArray* buf) {
-    size_t capacity, packedLen = 0;
-    IsoHeaderData_t hd;
-    IsoStatus_t ret;
-
-    if (!buf)
-        return ERR_NOK;
-    buf->len = 0;
-    if (!buf->data)
-        return ERR_NOK;
-    capacity = (size_t)buf->capacity;
-    if ((uint32_t)capacity != buf->capacity)
-        return ERR_NOK;
-
-    hd = (IsoHeaderData_t){.nii = settings()->server.mainServerNii};
-    ret = iso8583()->packFrame(buf->data, capacity, &packedLen, &hd);
-    RETURN_VALUE_IF_NOT(ret, ISO_OK, ;, ERR_NOK);
-
-    /* packFrame guarantees packedLen <= capacity; ByteArray capacity
-       is uint32_t, so the length fits without narrowing loss. */
-    buf->len = (uint32_t)packedLen;
-    return ERR_OK;
-}
 
 static Error_t checkMac(const char* data, size_t len) {
     DEFINE_BYTE_ARRAY(isoMac, 128);
@@ -461,7 +433,7 @@ static const IsoTransaction templates[] = {
     {.mti     = MTI_FIN_REQ,
      .prcode  = PRC_BILL_PAYMENT,
      .builder = NULL,
-     .parser  = isoParseBillResponse},
+     .parser  = isoParseDefault},
     /******************************************************************/
     /*Topup*/
     /******************************************************************/
@@ -493,88 +465,14 @@ const IsoTransaction* isoFindTransaction(Mti_t mti, PrCode_t prcode) {
     return NULL;
 }
 
-Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* fields,
-                 uint16_t fieldsCnt, TxnData* txn, ByteArray* buf,
-                 void* userData) {
-    if (buf)
-        buf->len = 0;
-    if (!txn || !buf || !buf->data ||
-        buf->capacity <= ISO_FRAME_HEADER_SIZE ||
-        (uint32_t)(size_t)buf->capacity != buf->capacity ||
-        (fieldsCnt > 0u && !fields)) {
-        LOG_ISO("ISO Builder: invalid arguments");
-        return ERR_NOK;
-    }
-
-    if (txn->core.txnType == TXN_KAHROBA_PURCHASE && !userData) {
-        LOG_ISO("ISO Builder: Kahroba context missing");
-        return ERR_NOK;
-    }
-
-    LOG_ISO("ISO Builder: MTI=%u PRCode=%u fieldCount=%u", (unsigned)mti,
-            (unsigned)prcode, (unsigned)fieldsCnt);
-
-    IsoTransaction* itxn = isoFindTransaction(mti, prcode);
-    if (!itxn)
-        return ERR_NOK;
-
-    iso8583()->reset();
-    if (setMti(mti) != ERR_OK)
-        return ERR_NOK;
-
-    for (size_t i = 0u; i < fieldsCnt; ++i) {
-        bool found = false;
-
-        for (size_t j = 0u; j < ARRAY_SIZE(isoHelper); ++j) {
-            if (isoHelper[j].feild != fields[i])
-                continue;
-
-            found = true;
-
-            if (!isoHelper[j].set) {
-                LOG_ISO("ISO Builder: setter unavailable field=%u",
-                        (unsigned)fields[i]);
-                iso8583()->reset();
-                return ERR_NOK;
-            }
-
-            int8_t rc = isoHelper[j].set(txn, userData);
-
-            if (rc != ERR_OK) {
-                LOG_ERROR("ISO Builder: field=%u failed, rc=%d",
-                          (unsigned)fields[i], (int)rc);
-                iso8583()->reset();
-                return ERR_NOK;
-            }
-
-            break;
-        }
-
-        if (!found) {
-            LOG_ISO("ISO Builder: unsupported field=%u", (unsigned)fields[i]);
-            iso8583()->reset();
-            return ERR_NOK;
-        }
-    }
-
-    if (itxn->builder) {
-        if (itxn->builder(txn, buf) != ERR_OK) {
-            buf->len = 0;
-            return ERR_NOK;
-        }
-    }
-
-    Error_t rc = isoPack(buf);
-
-    LOG_ISO("ISO Builder: pack result=%d length=%lu", (int)rc,
-            (unsigned long)buf->len);
-
-    return rc;
-}
-
 RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf) {
     RETURN_VALUE_IF_NULL(buf, ;, ERR_NULL_PARAMETER);
     RETURN_VALUE_IF_NULL(txn, ;, ERR_NULL_PARAMETER);
+    const IsoTransaction* itxn = isoFindTransaction(mti, prcode);
+    if (!itxn || !itxn->parser) {
+        iso8583()->reset();
+        return ERR_NOK;
+    }
     /* The receive length must describe accessible ByteArray storage. */
     if (!buf->data || buf->len > buf->capacity ||
         (uint32_t)(size_t)buf->len != buf->len) {
@@ -616,20 +514,6 @@ RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf) {
     LOG_ISO("Iso Parser: txn rrn = %llu", txn->core.rrn);
     LOG_ISO("Iso Parser: txn trace = %lu", txn->core.trace);
     RETURN_VALUE_IF_NOT(respCode, RESP_CODE_SUCESS, ;, respCode);
-    // for (int i = 0; i < iso8583()->handler.fieldItems; i++) {
-    //     if (iso8583()->msg.field[i].ptr != NULL) {
-    //         for (size_t j = 0; j < sizeof(isoHelper); j++) {
-    //             if (isoHelper[j].feild == i) {
-    //                 if (isoHelper[j].get) {
-    //                     isoHelper[j].get(txn);
-    //                 }
-    //                 break;
-    //             }
-    //         }
-    //     }
-    // }
-    IsoTransaction* itxn = isoFindTransaction(mti, prcode);
-    RETURN_VALUE_IF_NULL(itxn, ;, ERR_NOK);
     RETURN_VALUE_IF_NOT(itxn->parser(txn, buf), ERR_OK, ;, ERR_NOK);
     return respCode;
 }

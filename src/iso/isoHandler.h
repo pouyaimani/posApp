@@ -5,13 +5,17 @@
 #include "common.h"
 #include "byteArray.h"
 #include "txn.h"
+#include "error.h"
 
-Error_t isoBuild(Mti_t mti, PrCode_t prcode, uint8_t* feild, uint16_t feildsCnt,
-                 TxnData* txn, ByteArray* buf, void* userData);
+/* Build one request. The field list must remain unchanged during the call.
+   On failure the output length is zero and the ISO message is reset. */
+Error_t isoBuild(Mti_t mti, PrCode_t prcode, const uint8_t* fields,
+                 uint16_t fieldsCnt, TxnData* txn, ByteArray* buf,
+                 void* userData);
 RespCode_t isoParse(Mti_t mti, PrCode_t prcode, TxnData* txn, ByteArray* buf);
 
-typedef int8_t (*TxnIsoBuilder)(TxnData* txn, ByteArray*);
-typedef int8_t (*TxnIsoParser)(TxnData* txn, ByteArray*);
+typedef Error_t (*TxnIsoBuilder)(TxnData* txn, ByteArray*);
+typedef Error_t (*TxnIsoParser)(TxnData* txn, ByteArray*);
 
 typedef struct {
     Mti_t         mti;
@@ -19,5 +23,8 @@ typedef struct {
     TxnIsoBuilder builder;
     TxnIsoParser  parser;
 } IsoTransaction;
+
+/* A read-only template or NULL for an unsupported route. */
+const IsoTransaction* isoFindTransaction(Mti_t mti, PrCode_t prcode);
 
 #endif

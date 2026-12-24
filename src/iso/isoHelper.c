@@ -1,4 +1,6 @@
 #include "isoHelper.h"
+#include "isoPrivateData.h"
+#include "isoBuildFormat.h"
 #include "sys/sys.h"
 #include "settings/settings.h"
 #include "ped/ped.h"
@@ -278,11 +280,9 @@ void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn) {
  ********************************************************************************************/
 
 Error_t setMti(uint16_t mti) {
-    if (mti > 9999u)
+    char mtistr[5];
+    if (!isoFormatFixedDecimal((uint64_t)mti, mtistr, sizeof(mtistr), 4u))
         return ERR_NOK;
-    DEFINE_STRING(mtistr, (LEN_MAX_MTI + 1));
-    prependZerosInt(mti, LEN_MAX_MTI, mtistr, sizeof(mtistr));
-    mtistr[LEN_MAX_MTI] = 0;
     return iso8583()->setMTI((const char*)mtistr) == ISO_OK
                ? ERR_OK : ERR_NOK;
 }
@@ -297,10 +297,10 @@ static int8_t setBit2(TxnData* data, void* userData) {
 }
 
 static int8_t setBit3(TxnData* data, void* userData) {
-    uint32_t code = data->core.processCode;
     DEFINE_STRING(prcode, (LEN_MAX_PRCODE + 1));
-    prependZerosInt(code, LEN_MAX_PRCODE, prcode, sizeof(prcode));
-    prcode[LEN_MAX_PRCODE] = 0;
+    if (!isoFormatFixedDecimal((uint64_t)data->core.processCode,
+                                prcode, sizeof(prcode), LEN_MAX_PRCODE))
+        return ERR_NOK;
     LOG_ISO("| Bit 3 - (Process Code) | -> %s", prcode);
     if (iso8583()->setStrBounded(ELEMENT_PROCESSING_CODE, prcode, sizeof(prcode))
         != ISO_OK)
@@ -310,7 +310,9 @@ static int8_t setBit3(TxnData* data, void* userData) {
 
 static int8_t setBit4(TxnData* data, void* userData) {
     DEFINE_STRING(amount, (LEN_MAX_AMOUNT + 1));
-    prependZerosInt(data->core.amount, LEN_MAX_AMOUNT, amount, sizeof(amount));
+    if (!isoFormatFixedDecimal((uint64_t)data->core.amount,
+                                amount, sizeof(amount), LEN_MAX_AMOUNT))
+        return ERR_NOK;
     LOG_ISO("| Bit 4 - (Txn Amount) | -> %s", amount);
     if (iso8583()->setStrBounded(ELEMENT_AMOUNT_TRANSACTION, amount, sizeof(amount))
         != ISO_OK)
@@ -319,11 +321,10 @@ static int8_t setBit4(TxnData* data, void* userData) {
 }
 
 static int8_t setBit11(TxnData* data, void* userData) {
-    (void)data;
-    uint16_t istan = data->core.stan;
     DEFINE_STRING(stan, (LEN_MAX_STAN + 1));
-    prependZerosInt(istan, LEN_MAX_STAN, stan, sizeof(stan));
-    stan[LEN_MAX_STAN] = 0;
+    if (!isoFormatFixedDecimal((uint64_t)data->core.stan,
+                                stan, sizeof(stan), LEN_MAX_STAN))
+        return ERR_NOK;
     LOG_ISO("| Bit 11 - (Stan) | -> %s", stan);
     if (iso8583()->setStrBounded(ELEMENT_STAN, stan, sizeof(stan))
         != ISO_OK)
@@ -403,7 +404,9 @@ static int8_t setBit23(TxnData* data, void* userData) {
 static int8_t setBit24(TxnData* data, void* userData) {
     (void)data;
     DEFINE_STRING(nii, 8);
-    prependZerosInt(settings()->server.mainServerNii, 4, nii, sizeof(nii));
+    if (!isoFormatFixedDecimal((uint64_t)settings()->server.mainServerNii,
+                                nii, sizeof(nii), 4u))
+        return ERR_NOK;
     if (iso8583()->setStrBounded(ELEMENT_NETWORK_INTL_ID, nii, sizeof(nii))
         != ISO_OK)
         return ERR_NOK;
@@ -557,60 +560,46 @@ static int8_t setBit42(TxnData* data, void* userData) {
     return ERR_OK;
 }
 
-static int8_t buildChargeF48(TxnData* data, const char* sn, char* privateData,
-                             size_t size) {
-    DEFINE_STRING(code, 32);
-    DEFINE_STRING(opCode, 4);
-    uint16_t op = data->extention.charge.op;
-    U16_TO_STRING((uint16_t*)&op, opCode);
-    size_t encodedLen;
-    if (data->core.processCode == PRC_VOUCHER) {
-        uint64_t amount = data->core.amount;
-        int      count  = 0;
-        while (amount > 0) {
-            if ((amount % 10) == 0) {
-                count += 1;
-                amount = amount / 10;
-            } else {
-                break;
-            }
-        }
-        sprintf(code, "%s%d%ld", opCode, count, amount);
-        setVoucherLtv(sn, APP_VERSION, 0 /*language*/, code, privateData, size,
-                      &encodedLen);
-    } else if (data->core.processCode == PRC_TOPUP) {
-        sprintf(code, "%s0", opCode);
-        LOG_ISO("Phone number = %s", data->extention.charge.phoneNumber);
-        setTopupLtv(sn, APP_VERSION, 0 /*language*/, code,
-                    data->extention.charge.phoneNumber, privateData, size,
-                    &encodedLen);
-    }
-}
-
-static int8_t buildBillF48(TxnData* data, const char* sn, char* privateData,
-                           size_t size) {
-    size_t encodedLen;
-    setBillLtv(sn, APP_VERSION, 0 /*language*/, data->extention.bill.billId,
-               data->extention.bill.paymentId, privateData, size, &encodedLen);
-}
-
 static int8_t setBit48(TxnData* data, void* userData) {
-    (void)data;
+    (void)userData;
+    if (!data || !sys())
+        return ERR_NOK;
+
     DEFINE_STRING(sn, 32);
     OOP_CALL(sys(), getSN, sn, sizeof(sn));
+    if (sn[0] == 0 || memchr(sn, 0, sizeof(sn)) == NULL)
+        return ERR_NOK;
+
     DEFINE_STRING(privateData, 128);
-    size_t encodedLen;
+    size_t encodedLen = 0;
+    IsoPrivateDataRequest request = {
+        .kind = ISO_PRIVATE_COMMON,
+        .serial = sn,
+        .version = APP_VERSION,
+    };
+
     if (data->core.processCode == PRC_BILL_PAYMENT) {
-        buildBillF48(data, sn, privateData, sizeof(privateData));
+        request.kind = ISO_PRIVATE_BILL;
+        request.billId = data->extention.bill.billId;
+        request.paymentId = data->extention.bill.paymentId;
     } else if (data->core.processCode == PRC_VOUCHER ||
                data->core.processCode == PRC_TOPUP) {
-        buildChargeF48(data, sn, privateData, sizeof(privateData));
-    } else {
-        setCommonLtv(sn, APP_VERSION, 0 /*language*/, privateData,
-                     sizeof(privateData), &encodedLen);
+        request.kind = data->core.processCode == PRC_VOUCHER
+                           ? ISO_PRIVATE_VOUCHER : ISO_PRIVATE_TOPUP;
+        request.operatorCode = (uintmax_t)data->extention.charge.op;
+        request.amount = data->core.amount;
+        if (request.kind == ISO_PRIVATE_TOPUP) {
+            request.phone = data->extention.charge.phoneNumber;
+            LOG_ISO("Phone number = %s", data->extention.charge.phoneNumber);
+        }
     }
-    if (iso8583()->setStrBounded(ELEMENT_ADDITIONAL_DATA_PRIVATE, privateData, sizeof(privateData))
-        != ISO_OK)
+
+    LtvError_t status = isoBuildPrivateData(&request, privateData,
+                                            sizeof(privateData), &encodedLen);
+    if (status != LTV_OK)
+        return ERR_NOK;
+    if (iso8583()->setBin(ELEMENT_ADDITIONAL_DATA_PRIVATE, privateData,
+                          encodedLen) != ISO_OK)
         return ERR_NOK;
     LOG_ISO("Bit 48 | (Private Data): %s", privateData);
     return ERR_OK;
@@ -959,7 +948,7 @@ static int8_t setBit128(TxnData* data, void* userData) {
     return setMac(data, ELEMENT_MAC_2);
 }
 
-const IsoFeildsFunc isoHelper[ISO_MAX_FIELDS] = {
+const IsoFeildsFunc isoHelper[] = {
     /******************************************************************/
     /*BIT 2: ELEMENT_PAN */
     /******************************************************************/
@@ -1057,3 +1046,5 @@ const IsoFeildsFunc isoHelper[ISO_MAX_FIELDS] = {
     /******************************************************************/
     {.feild = 128, .set = setBit128, .get = NULL},
 };
+
+const size_t isoHelperCount = sizeof(isoHelper) / sizeof(isoHelper[0]);

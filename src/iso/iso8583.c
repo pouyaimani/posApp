@@ -9,6 +9,8 @@
 
 #define USE_DUMP 0
 
+/* The singleton has permanent lifetime; no fallible heap allocation. */
+static Iso8583 instance;
 static Iso8583* __iso8583;
 
 #define SELF Iso8583* self = __iso8583
@@ -17,6 +19,10 @@ static Iso8583* __iso8583;
 
 static void init(void) {
     SELF;
+    /* Static storage is initially zeroed. Repeated init also releases
+       previously owned fields rather than abandoning them. */
+    if (self->handler.fieldArr != NULL)
+        DL_ISO8583_MSG_Free(&self->msg);
     DL_ISO8583_DEFS_1993_GetHandler(&self->handler);
     DL_ISO8583_MSG_Init(NULL, 0, &self->msg);
     memset(self->mti, 0, sizeof(self->mti));
@@ -437,8 +443,8 @@ OOP_CTOR(Iso8583) {
     init();
 }
 
-Iso8583* iso8583() {
-    CALL_ONCE(__iso8583 = MEM_ALLOC(sizeof(Iso8583));
+Iso8583* iso8583(void) {
+    CALL_ONCE(__iso8583 = &instance;
               OOP_CALL_CTOR(Iso8583, __iso8583););
     return __iso8583;
 }

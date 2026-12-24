@@ -258,7 +258,8 @@ OOP_CLASS(Iso8583) {
     DL_ISO8583_HANDLER handler;
 };
 
-Iso8583* iso8583();
+/* Borrowed singleton; do not free. destroy/reset release message fields. */
+Iso8583* iso8583(void);
 
 #define ISO_RESET()                   iso8583()->reset()
 #define ISO_SET_MTI(MTI)              iso8583()->setMTI(MTI)

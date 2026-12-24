@@ -4,6 +4,7 @@
 #include "iso8583.h"
 #include "txn.h"
 #include "error.h"
+#include <stddef.h>
 
 typedef int8_t (*FeildSetter)(TxnData* txn, void* userData);
 typedef int8_t (*FeildGetter)(TxnData* txn);
@@ -18,6 +19,9 @@ void decodeMerchantDesc(char* buffer, size_t size, TxnData* txn);
 
 Error_t setMti(uint16_t mti);
 
-extern const IsoFeildsFunc isoHelper[ISO_MAX_FIELDS];
+/* Compact table containing registered field callbacks only.
+   Iterate isoHelperCount entries, not ISO_MAX_FIELDS. */
+extern const IsoFeildsFunc isoHelper[];
+extern const size_t isoHelperCount;
 
 #endif
